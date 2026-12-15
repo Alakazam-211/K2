@@ -42,15 +42,12 @@ own dev-dependency turns it on.
 | `session_stream_routing.rs` | Delivery enum + roster + routing matrix (pure logic) |
 | `session_stream_registry.rs` | SessionRegistry lifecycle + broadcast fanout |
 | `session_stream_archive.rs` | NDJSON archive writer task |
-| `session_stream_apc.rs` | APC extractor, all 8 verbs + split-mid-sequence |
 | `session_stream_egress.rs` | Egress composer: four-cell matrix + audit |
 | `session_stream_bus.rs` | Awareness bus singleton subscribe/publish |
-| `session_stream_line_mux.rs` | LineMux vte::Perform state machine |
-| `session_stream_claude_recognizer.rs` | Claude Code T0.5 box recognition |
 | `session_stream_setting.rs` | `use_session_stream` project setting |
 | `session_stream_inbox.rs` | Filesystem inbox write/drain + concurrency |
 | `session_stream_types.rs` | Frame / Line / SemanticKind / Session round-trip |
-| `session_stream_ingress.rs` | APC → egress pipeline end-to-end |
+| `session_stream_ingress.rs` | Session signal → egress pipeline end-to-end |
 | `session_stream_awareness.rs` | AgentSignal / SignalKind serde |
 
 ### Running

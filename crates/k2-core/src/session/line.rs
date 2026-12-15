@@ -48,7 +48,7 @@ impl Line {
 }
 
 /// Monotonic sequence generator. Cheap to clone (wraps an `Arc`).
-/// One generator per `LineMux`; multiple consumers of the same
+/// One generator per producer; multiple consumers of the same
 /// session share the same counter through the Arc.
 #[derive(Debug, Clone, Default)]
 pub struct SeqnoGen {

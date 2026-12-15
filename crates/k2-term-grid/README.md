@@ -1,4 +1,4 @@
-k2-term-grid is a terminal grid model for remote rendering: it turns a live `alacritty_terminal` Term into snapshots and deltas that viewers can render, and reflows a screen to another width.
+k2-term-grid is a terminal grid model for remote rendering: it turns a live `alacritty_terminal` Term into snapshots and deltas that viewers can render.
 
 # k2-term-grid
 
@@ -17,10 +17,6 @@ k2-term-grid is a terminal grid model for remote rendering: it turns a live `ala
   state right while nobody is watching.
 - **`grid_types`**: a compact line model (`GridUpdate`): per-row plain text,
   sparse style spans and a `wrapped` flag.
-- **`reflow`**: re-wraps a `GridUpdate` at another width. It joins
-  soft-wrapped rows into logical lines and wraps them again, keeping styles,
-  so a narrow viewer gets real line breaks. The algorithm follows WezTerm's
-  `rewrap_lines` (MIT).
 
 Everything serializes with `serde` as camelCase JSON. The companion wire crate
 (`k2-term-wire`, to be published as kessel-wire) has a compact binary
@@ -40,7 +36,7 @@ viewers can watch and type into over a websocket:
 2. Their output feeds an [`alacritty_terminal`](https://crates.io/crates/alacritty_terminal)
    `Term`, which runs the terminal emulation.
 3. **kessel-grid** (`k2-term-grid`) turns that `Term` into snapshots and
-   deltas (and reflows them to another width).
+   deltas.
 4. **kessel-wire** (`k2-term-wire`) encodes the snapshots and deltas as
    compact binary websocket messages.
 

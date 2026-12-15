@@ -29,8 +29,8 @@ pub enum Frame {
     /// Text run with optional style attributes. Produced by the VTE
     /// parser (T0), stream-json content events (T1), or native
     /// emitters (T2). Bytes are UTF-8; `style` stays `None` during
-    /// Phase 1 and gets populated once Phase 2 wires full SGR
-    /// parsing into the line-mux.
+    /// Phase 1 and gets populated once a producer wires full SGR
+    /// parsing.
     Text {
         bytes: Vec<u8>,
         style: Option<Style>,
@@ -147,7 +147,7 @@ pub enum SemanticKind {
 }
 
 /// Cursor and screen operations lifted from ECMA-48 CSI sequences.
-/// Only the ops the line-mux surfaces in Phase 1 — additional ops
+/// Only the ops a line producer surfaced in Phase 1 — additional ops
 /// land alongside the harnesses that need them.
 ///
 /// Adjacent tagging (`{"op": "Up", "value": 3}`) rather than internal

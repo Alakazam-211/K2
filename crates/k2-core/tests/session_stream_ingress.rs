@@ -1,9 +1,8 @@
-//! E5 ingress tests — APC → bus/egress pipeline.
+//! E5 ingress tests — session signal → bus/egress pipeline.
 //!
 //! Covers:
-//!   - Parsing `"delivery":"inbox"` from APC payloads
 //!   - `ingress::from_session` enriches signal.from and signal.session
-//!   - End-to-end: APC bytes → line_mux → ingress → egress →
+//!   - End-to-end: a session's bare signal → ingress → egress →
 //!     (inbox file OR inject call) + activity_feed row
 
 #![cfg(feature = "test-util")]
@@ -16,8 +15,7 @@ use k2_core::awareness::{
     InjectProvider, SignalKind, WakeProvider, WorkspaceId,
 };
 use k2_core::db::init_for_tests;
-use k2_core::session::{Frame, SessionId};
-use k2_core::term::LineMux;
+use k2_core::session::SessionId;
 
 /// Global provider slots — serialize tests.
 static INGRESS_TEST_LOCK: StdMutex<()> = StdMutex::new(());
@@ -94,64 +92,19 @@ fn ensure_project(pid: &str) {
     .unwrap();
 }
 
-fn apc_bytes(verb: &str, json: &str) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.push(0x1B); // ESC
-    out.push(b'_');
-    out.extend_from_slice(format!("k2so:{verb} {json}").as_bytes());
-    out.push(0x07); // BEL
-    out
-}
-
-// ─────────────────────────────────────────────────────────────────────
-// Delivery parsing from APC
-// ─────────────────────────────────────────────────────────────────────
-
-#[test]
-fn apc_without_delivery_defaults_to_live() {
-    let _g = lock();
-    let mut mux = LineMux::new();
-    let frames = mux.feed(&apc_bytes(
-        "msg",
-        r#"{"to":"bar","text":"hello"}"#,
-    ));
-    let signal = first_agent_signal(&frames).expect("one signal");
-    assert_eq!(signal.delivery, Delivery::Live);
-}
-
-#[test]
-fn apc_with_delivery_inbox_routes_inbox() {
-    let _g = lock();
-    let mut mux = LineMux::new();
-    let frames = mux.feed(&apc_bytes(
-        "msg",
-        r#"{"to":"bar","text":"fyi","delivery":"inbox"}"#,
-    ));
-    let signal = first_agent_signal(&frames).expect("one signal");
-    assert_eq!(signal.delivery, Delivery::Inbox);
-}
-
-#[test]
-fn apc_with_unknown_delivery_falls_back_to_live() {
-    let _g = lock();
-    let mut mux = LineMux::new();
-    let frames = mux.feed(&apc_bytes(
-        "msg",
-        r#"{"to":"bar","text":"oops","delivery":"galaxy"}"#,
-    ));
-    let signal = first_agent_signal(&frames).expect("one signal");
-    assert_eq!(
-        signal.delivery,
-        Delivery::Live,
-        "unknown delivery string must fall back to Live (don't drop sender intent)"
+/// A session's bare `msg` signal to agent "bar": `from` and the target's
+/// workspace are left for ingress to fill in from the session context.
+fn msg_to_bar(text: &str, delivery: Delivery) -> AgentSignal {
+    let mut signal = AgentSignal::new(
+        AgentAddress::Broadcast,
+        AgentAddress::Agent {
+            workspace: WorkspaceId(String::new()),
+            name: "bar".into(),
+        },
+        SignalKind::Msg { text: text.into() },
     );
-}
-
-fn first_agent_signal(frames: &[Frame]) -> Option<AgentSignal> {
-    frames.iter().find_map(|f| match f {
-        Frame::AgentSignal(s) => Some(s.clone()),
-        _ => None,
-    })
+    signal.delivery = delivery;
+    signal
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -168,8 +121,8 @@ fn from_session_sets_session_id_and_from_address() {
 
     let session_id = SessionId::new();
     let ws = WorkspaceId("k2-ws".into());
-    // Build a signal as APC would — from=Broadcast placeholder,
-    // to=Agent with empty workspace.
+    // A bare session signal — from=Broadcast placeholder, to=Agent
+    // with empty workspace.
     let bare_signal = AgentSignal::new(
         AgentAddress::Broadcast,
         AgentAddress::Agent {
@@ -241,7 +194,7 @@ fn from_session_sets_session_id_and_from_address() {
 }
 
 #[test]
-fn apc_msg_with_live_delivery_triggers_inject_through_ingress() {
+fn msg_with_live_delivery_triggers_inject_through_ingress() {
     let _g = lock();
     init_for_tests();
     ensure_project("k2-ws");
@@ -254,17 +207,11 @@ fn apc_msg_with_live_delivery_triggers_inject_through_ingress() {
     let bar_entry = registry::register(bar_sid);
     bar_entry.set_agent_name("bar");
 
-    // Build APC from "foo" (the sending session) to "bar".
+    // A signal from "foo" (the sending session) to "bar".
     let ws = WorkspaceId("k2-ws".into());
     let from_session_id = SessionId::new();
 
-    // First produce the signal via line_mux.
-    let mut mux = LineMux::new();
-    let frames = mux.feed(&apc_bytes(
-        "msg",
-        r#"{"to":"bar","text":"inject me"}"#,
-    ));
-    let signal = first_agent_signal(&frames).expect("one signal");
+    let signal = msg_to_bar("inject me", Delivery::Live);
 
     let _report = ingress::from_session(
         from_session_id,
@@ -295,7 +242,7 @@ fn apc_msg_with_live_delivery_triggers_inject_through_ingress() {
 }
 
 #[test]
-fn apc_msg_with_delivery_inbox_writes_inbox_no_inject_even_when_live() {
+fn msg_with_delivery_inbox_writes_inbox_no_inject_even_when_live() {
     let _g = lock();
     init_for_tests();
     ensure_project("k2-ws");
@@ -307,12 +254,7 @@ fn apc_msg_with_delivery_inbox_writes_inbox_no_inject_even_when_live() {
     let bar_entry = registry::register(bar_sid);
     bar_entry.set_agent_name("bar");
 
-    let mut mux = LineMux::new();
-    let frames = mux.feed(&apc_bytes(
-        "msg",
-        r#"{"to":"bar","text":"fyi","delivery":"inbox"}"#,
-    ));
-    let signal = first_agent_signal(&frames).expect("one signal");
+    let signal = msg_to_bar("fyi", Delivery::Inbox);
 
     let ws = WorkspaceId("k2-ws".into());
     let report = ingress::from_session(
@@ -335,7 +277,7 @@ fn apc_msg_with_delivery_inbox_writes_inbox_no_inject_even_when_live() {
 }
 
 #[test]
-fn apc_with_offline_target_triggers_wake() {
+fn msg_with_offline_target_triggers_wake() {
     let _g = lock();
     init_for_tests();
     ensure_project("k2-ws");
@@ -343,12 +285,7 @@ fn apc_with_offline_target_triggers_wake() {
     let _inbox = tmp_inbox("live-offline-wake");
 
     // No session registered for "bar".
-    let mut mux = LineMux::new();
-    let frames = mux.feed(&apc_bytes(
-        "msg",
-        r#"{"to":"bar","text":"wake up"}"#,
-    ));
-    let signal = first_agent_signal(&frames).expect("one signal");
+    let signal = msg_to_bar("wake up", Delivery::Live);
 
     let ws = WorkspaceId("k2-ws".into());
     let report = ingress::from_session(

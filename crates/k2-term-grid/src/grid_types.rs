@@ -2,9 +2,8 @@
 //! sparse style spans ([`GridUpdate`], [`CompactLine`], [`StyleSpan`]).
 //!
 //! This is the shape a host sends to simple renderers (a DOM grid, a
-//! phone) and the input to [`crate::reflow`]. Each row carries a `wrapped`
-//! flag so soft-wrapped lines can be re-joined and re-wrapped at another
-//! width.
+//! phone). Each row carries a `wrapped` flag so a reader can re-join
+//! soft-wrapped lines.
 
 use serde::Serialize;
 
@@ -48,8 +47,8 @@ pub struct CompactLine {
     /// Style spans for non-default cells. Empty array = all default styling.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spans: Vec<StyleSpan>,
-    /// True if this line is a soft-wrap continuation of the previous line.
-    /// Used by the reflow engine to reconstruct logical lines at another width.
+    /// True if this line is a soft-wrap continuation of the previous line,
+    /// so a reader can rebuild logical lines.
     #[serde(skip_serializing_if = "is_false")]
     pub wrapped: bool,
 }

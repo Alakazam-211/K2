@@ -2,7 +2,7 @@
 //!
 //! Minimum viable terminal: PTY + alacritty Term on the daemon,
 //! driven by alacritty_terminal's built-in `EventLoop::spawn()`.
-//! No LineMux, no byte broadcast, no ring, no APC coordination —
+//! No line producer, no byte broadcast, no ring, no APC coordination —
 //! single-subscriber by design.
 //!
 //! Conceptually this is Alacritty_v1 with the PTY and Term moved

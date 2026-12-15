@@ -36,7 +36,7 @@ viewers can watch and type into over a websocket:
 2. Their output feeds an [`alacritty_terminal`](https://crates.io/crates/alacritty_terminal)
    `Term`, which runs the terminal emulation.
 3. **kessel-grid** (`k2-term-grid`) turns that `Term` into snapshots and
-   deltas (and reflows them to another width).
+   deltas.
 4. **kessel-wire** (`k2-term-wire`) encodes the snapshots and deltas as
    compact binary websocket messages.
 

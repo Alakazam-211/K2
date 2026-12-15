@@ -1,6 +1,5 @@
 //! A terminal grid model for remote rendering: snapshots and deltas of an
-//! [`alacritty_terminal`] `Term`, a compact line model, and reflow of that
-//! model to another width.
+//! [`alacritty_terminal`] `Term`, and a compact line model.
 //!
 //! A host runs the terminal emulator next to the PTY and sends what it
 //! shows to any number of viewers. This crate is the shape of what gets
@@ -14,9 +13,6 @@
 //!   turns the Term's damage into the next frame (full, delta or nothing).
 //! - The [`grid_types`] module: the compact line model ([`GridUpdate`](grid_types::GridUpdate)):
 //!   plain text per row plus sparse style spans and a soft-wrap flag.
-//! - The [`reflow`] module re-wraps a [`GridUpdate`](grid_types::GridUpdate) at a
-//!   different width, so a narrow viewer (a phone) gets real line breaks
-//!   instead of a clipped or scaled screen.
 //!
 //! The types serialize with `serde` (camelCase JSON). For a compact
 //! binary encoding of the snapshot and delta types, see the companion wire
@@ -71,4 +67,3 @@
 
 pub mod grid_snapshot;
 pub mod grid_types;
-pub mod reflow;

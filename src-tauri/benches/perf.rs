@@ -19,7 +19,6 @@
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use k2_core::terminal::grid_types::{CompactLine, GridUpdate, StyleSpan};
-use k2_core::terminal::reflow;
 use std::hash::{Hash, Hasher};
 
 // ── Fixtures ──────────────────────────────────────────────────────────────
@@ -162,40 +161,6 @@ fn bench_grid_change_detection(c: &mut Criterion) {
             },
         );
     }
-
-    group.finish();
-}
-
-// ── Bench 2: reflow cache ────────────────────────────────────────────────
-//
-// P2.3 caches the reflowed grid by `(desktop_seqno, mobile_cols, mobile_rows)`.
-// This bench shows the raw `reflow_grid` cost (which runs per-client per-tick
-// today) vs a cache-hit path (one HashMap lookup).
-
-fn bench_reflow(c: &mut Criterion) {
-    let mut group = c.benchmark_group("reflow");
-
-    // Typical desktop → mobile case: 120×40 desktop, 60×100 mobile
-    let desktop = make_grid(120, 40);
-
-    group.bench_function("uncached_reflow", |b| {
-        b.iter(|| {
-            let reflowed = reflow::reflow_grid(black_box(&desktop), 60, 100);
-            black_box(reflowed);
-        });
-    });
-
-    // Simulate the cache path: a precomputed reflowed grid, one Arc clone.
-    // That's what a cache hit reduces to — the actual cache data structure
-    // is a HashMap which has similar lookup cost, so Arc::clone is a fair
-    // lower bound.
-    let precomputed = std::sync::Arc::new(reflow::reflow_grid(&desktop, 60, 100));
-    group.bench_function("cached_reflow_hit", |b| {
-        b.iter(|| {
-            let hit = std::sync::Arc::clone(black_box(&precomputed));
-            black_box(hit);
-        });
-    });
 
     group.finish();
 }
@@ -414,7 +379,6 @@ fn bench_poll_simulation(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_grid_change_detection,
-    bench_reflow,
     bench_file_walker,
     bench_sqlite_insert,
     bench_poll_simulation,

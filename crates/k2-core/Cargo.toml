@@ -222,20 +222,12 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # 601 KiB / ~110 ms; JSON is 85 MiB / 251 ms.
 bincode = "1.3"
 
-# Terminal backend — VT-compliant parser + PTY management + reflow.
+# Terminal backend — VT-compliant parser + PTY management.
 alacritty_terminal = "0.26.0-rc1"
 # The poller types in alacritty's `EventedReadWrite` (the in-process PTY is
 # wrapped to read OSC 7501 beside the parser). Same version alacritty uses.
 polling = "3.11"
 
-# ANSI tokenizer used by the line-mux producer (`term::line_mux`).
-# Pinned to "0.15" to match alacritty_terminal's transitive pin
-# — single `vte` entry in Cargo.lock. `ansi` feature unlocks
-# `vte::ansi::Processor` + `vte::ansi::Handler`, which alacritty's
-# `Term` implements so we can drive the grid ourselves from a custom
-# reader thread without going through alacritty's private
-# `EventLoop::spawn()`.
-vte = { version = "0.15", features = ["std", "ansi"] }
 
 # Glyph rendering (bitmap renderer path).
 fontdue = "0.9"
@@ -253,7 +245,7 @@ quick-xml = "0.38"
 # blocking client, shared with the daemon's ptyd backend. The lib is tiny
 # (libc/serde/hmac/sha2/getrandom), no tokio or alacritty.
 k2-ptyd = { path = "../k2-ptyd" }
-# The terminal grid model (snapshots, deltas, compact lines, reflow) and
+# The terminal grid model (snapshots, deltas, compact lines) and
 # its "k1" binary wire codec, split out for open source (kessel-grid,
 # kessel-wire). terminal::{grid_types, grid_snapshot, grid_wire} re-export
 # them at their old paths.

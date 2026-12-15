@@ -31,7 +31,7 @@ use crate::session::Frame;
 /// breaks down for `claude --resume <id>` (and similar harness
 /// resumes) where the child process replays the entire prior
 /// conversation to the PTY in a burst of tens of thousands of bytes.
-/// LineMux emits a fresh Frame::Text on every SGR change, and
+/// The line producer emitted a fresh Frame::Text on every SGR change, and
 /// Claude's markdown output is heavily styled — a medium
 /// conversation can produce ~5-10 frames per visible line, and a
 /// resume burst easily overflows a 1000-cap ring before the Tauri
@@ -74,7 +74,7 @@ pub struct SessionEntry {
     replay_cap: usize,
     /// Canvas Plan Phase 2: live broadcast of raw PTY bytes. Every
     /// chunk read from the PTY master is published here (in
-    /// addition to being driven through LineMux into the Frame
+    /// addition to being turned into Frames on the Frame
     /// channel). Subscribers that want pixel-perfect reflow (a
     /// local alacritty_terminal::Term) read from this channel +
     /// the `bytes_ring` + on-disk byte archive.

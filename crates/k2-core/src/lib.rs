@@ -611,7 +611,6 @@ pub mod zen;
 pub mod awareness;
 pub use k2_client::browser_notes;
 pub mod session;
-pub mod term;
 
 // Process bootstrap (login-shell PATH, RLIMIT_NOFILE) lives in
 // `k2_client::process` so the thin client runs the same code; re-exported

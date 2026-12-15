@@ -45,7 +45,7 @@ use crate::session_lookup;
 ///      session UUID.
 ///   3. **Sub-terminal SessionId** — the older `terminal spawn`
 ///      facility's session-stream registry. Reads the replay ring
-///      (LineMux-emitted Frame::Text). Used by tooling that
+///      (Frame::Text entries). Used by tooling that
 ///      spawned a one-off command via `terminal spawn --command`.
 ///
 /// All three forms produce the same response shape:
@@ -502,15 +502,15 @@ fn resolve_screen(params: &HashMap<String, String>) -> Result<Screen, CliRespons
 
 /// The last `requested_lines` of a sub-terminal's replay ring as text.
 fn stream_lines(entry: &k2_core::session::SessionEntry, requested_lines: usize) -> Vec<String> {
-    // Decode every Frame::Text's bytes. LineMux emits a Frame::Text
-    // at each commit_line / flush_pending_text boundary — the raw
+    // Decode every Frame::Text's bytes. The line producer emitted a
+    // Frame::Text at each commit_line / flush_pending_text boundary — the raw
     // `\n` delimiter is CONSUMED on commit and isn't included in
     // any frame's bytes. To reconstruct displayable lines we:
     //   1. Insert `\n` between Frame::Text entries (each frame ends
     //      on a commit-line or flush boundary).
     //   2. Then split on `\n` / `\r\n` so any accidentally embedded
     //      newline inside a single frame (shouldn't happen with
-    //      LineMux but handled defensively) still splits cleanly.
+    //      that producer but handled defensively) still splits cleanly.
     //
     // Non-text frames (CursorOp, SemanticEvent, AgentSignal,
     // RawPtyFrame) don't contribute to the "read" output — the
@@ -521,7 +521,7 @@ fn stream_lines(entry: &k2_core::session::SessionEntry, requested_lines: usize) 
             parts.push(bytes);
         }
     }
-    // Some producers (real LineMux today) emit Frame::Text WITHOUT
+    // Some producers (the retired line producer) emit Frame::Text WITHOUT
     // a trailing `\n` — it was the commit-line delimiter. Other
     // producers (tests, future producers that pass bytes through
     // verbatim) may leave `\n` in the frame's bytes. Stripping a

@@ -5,15 +5,13 @@ pub mod event_sink;
 // The grid model moved to k2-term-grid (to be published as kessel-grid);
 // re-exported so `k2_core::terminal::grid_types` keeps working.
 pub use k2_term_grid::grid_types;
-// Thin wrapper over k2_term_grid::reflow that adds K2's perf histogram.
-pub mod reflow;
 mod font_renderer;
 // 0.34.0 Session Stream PTY reader (Phase 2) was retired in 0.39.0
 // alongside the Kessel-T0 renderer. The Kessel `daemon_pty`
 // module below is now the only daemon-side terminal type.
 
 // Kessel daemon-hosted PTY + Term module (Phase A1 of the
-// .k2/prds/alacritty-v2.md plan). Minimal: no LineMux, no byte
+// .k2/prds/alacritty-v2.md plan). Minimal: no line producer, no byte
 // broadcast, no ring, no APC. Uses alacritty's built-in
 // EventLoop::spawn() rather than a custom reader.
 pub mod daemon_pty;

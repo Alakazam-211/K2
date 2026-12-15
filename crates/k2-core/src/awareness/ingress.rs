@@ -1,16 +1,14 @@
 //! Awareness Bus ingress — signal enrichment + routing.
 //!
-//! E5 of Phase 3. When a `Frame::AgentSignal` emerges from the
-//! line-mux inside a session's reader loop, it arrives with
-//! placeholder fields (APC payloads don't know the sender or the
-//! session — those are computed at ingress time from session
-//! context). This module enriches the signal with the information
-//! line_mux can't know, then hands it to `egress::deliver`.
+//! E5 of Phase 3. A signal that emerges from inside a session arrives
+//! with placeholder fields (the session's own output doesn't know the
+//! sender or the session — those are computed at ingress time from
+//! session context). This module enriches the signal with that
+//! information, then hands it to `egress::deliver`.
 //!
-//! Called from `terminal::session_stream_pty::reader_loop` once per
-//! AgentSignal frame. Keeps line_mux free of egress coupling —
-//! line_mux just produces Frames; ingress is the site where Frames
-//! become Bus activity.
+//! `from_session` was fed by the session-stream reader loop's line
+//! producer, which parsed in-band APC payloads; that producer is
+//! retired, so today only `from_cli` has a live caller.
 //!
 //! The inbox_root is resolved lazily from a process-wide default
 //! (`~/.k2/awareness/inbox/`) so callers in different workspaces
@@ -63,8 +61,8 @@ pub fn inbox_root() -> PathBuf {
     }
 }
 
-/// Route a signal that emerged from inside a live session. Called
-/// by the PTY reader loop when line_mux produces `Frame::AgentSignal`.
+/// Route a signal that emerged from inside a live session (a
+/// `Frame::AgentSignal`).
 ///
 /// Enrichment:
 ///   - `signal.session` is set to the session id
@@ -95,9 +93,9 @@ pub fn from_session(
         }
     }
     // Enrich `to` with the session's workspace when the target has an
-    // empty workspace (APC payloads can't know their own workspace;
-    // the line_mux dispatcher puts an empty WorkspaceId as a
-    // placeholder in `k2so:msg` parsing).
+    // empty workspace (a session's own output can't know its
+    // workspace; the producer leaves an empty WorkspaceId as a
+    // placeholder).
     if let AgentAddress::Agent { workspace, .. } = &mut signal.to {
         if workspace.0.is_empty() {
             if let Some(ws) = session_workspace {

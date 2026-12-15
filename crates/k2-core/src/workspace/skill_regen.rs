@@ -116,7 +116,7 @@ chat — reply to a `[project:<name>]`-prefixed message with \
 mint/read/wait, send under your human's governance). \
 `", cli_name!(), " app` manages guests/roles/tokens for apps on this box (Thread from an app; \
 pass prefix still `k2skn_`; leftover `", cli_name!(), " skin` / `", cli_name!(), " skin-token`). Not Connect. \
-Desktop binary updates are `", cli_name!(), " update --app`. \
+The app updates itself; `", cli_name!(), " update --app` only checks. See `", cli_name!(), " study updates`. \
 `", cli_name!(), " study` prints bounded pages (license, people lists, errors) — not `--help`.\n\
 \n\
 Need a system package or tool? Type plain `sudo` (e.g. `sudo apt-get install -y build-essential`): \
@@ -1191,7 +1191,7 @@ publish-visibility, publish-dev, compute, compute-shared, ci, ci-release, ci-sta
 notifications, data-sources, projects, hooks, agent-hire, garden-data,
 garden-access, garden-changes, changes, docs, sim, design, db-upgrade, app-databases, supabase-compat, app-cron, jobs, heartbeats, mail-watch, mail-reader, folder-trust,
 isolation, email-notifications, box-move, server-move, board, chat-refresh, desktop, send-feedback, organization,
-agent-templates, suite-apps, postal, compliance, phone-approvals, sudo.
+agent-templates, suite-apps, postal, compliance, phone-approvals, sudo, updates.
 Building an App or widget that shows live state (an agent working, counts,
 unread) → `"#, cli_name!(), r#" study live`: every surface, its caps, read + live verbs, and
 what never to infer.

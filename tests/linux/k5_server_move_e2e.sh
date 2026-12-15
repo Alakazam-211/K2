@@ -82,7 +82,7 @@ UNIT=k2-daemon.service
 UNITF="$ROOT/etc/systemd/system/$UNIT"
 ARCH="$(uname -m)"
 case "$ARCH" in x86_64|amd64) ARCH=x86_64 ;; aarch64|arm64) ARCH=aarch64 ;; *) fail "arch $ARCH" ;; esac
-VER="$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$REPO/crates/k2-daemon/Cargo.toml" | head -n1)"
+VER="$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)"$/\1/p' "$REPO/crates/k2-daemon/Cargo.toml" | head -n1)"
 [ -n "$VER" ] || fail "no daemon version"
 REALPATH_PATH="$PATH"
 REAL_CP="$(command -v cp)"

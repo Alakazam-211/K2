@@ -243,24 +243,63 @@ pub fn parse(rest: &[String]) -> Words {
 }
 
 /// `_daemon_version_lt <a> <b>`: `a` is an older `x.y.z` than `b`; a
-/// version that is not `x.y.z` (a `v` before it allowed) is older. Each
-/// part is compared as awk compares `x + 0`: as a number.
+/// version that is not `x.y.z` or `x.y.z-<pre>` (a `v` before it allowed)
+/// is older. Each core part is compared as awk compares `x + 0`: as a
+/// number. A pre-release orders as semver does: `x.y.z-rc.4` is newer than
+/// every `x.y.(z-1)` and older than `x.y.z`; its dot-separated parts compare
+/// numerically when both are digits (rc.2 < rc.10), as text otherwise, a
+/// number before a word, and a shorter list first when one starts the other.
 pub fn version_lt(a: &str, b: &str) -> bool {
-    fn parts(s: &str) -> Option<[f64; 3]> {
+    use std::cmp::Ordering;
+    struct V<'a> {
+        core: [f64; 3],
+        pre: Option<Vec<&'a str>>,
+    }
+    fn digits(x: &str) -> bool {
+        !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit())
+    }
+    fn parse(s: &str) -> Option<V<'_>> {
         let s = s.strip_prefix('v').unwrap_or(s);
-        let p: Vec<&str> = s.split('.').collect();
-        if p.len() != 3
-            || p.iter()
-                .any(|x| x.is_empty() || !x.bytes().all(|c| c.is_ascii_digit()))
-        {
+        let (core, pre) = match s.split_once('-') {
+            Some((c, p)) => (c, Some(p)),
+            None => (s, None),
+        };
+        let p: Vec<&str> = core.split('.').collect();
+        if p.len() != 3 || !p.iter().all(|x| digits(x)) {
             return None;
         }
-        Some([p[0].parse().ok()?, p[1].parse().ok()?, p[2].parse().ok()?])
+        let pre = match pre {
+            None => None,
+            Some(p) => {
+                let ids: Vec<&str> = p.split('.').collect();
+                if ids.iter().any(|x| {
+                    x.is_empty() || !x.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                }) {
+                    return None;
+                }
+                Some(ids)
+            }
+        };
+        Some(V {
+            core: [p[0].parse().ok()?, p[1].parse().ok()?, p[2].parse().ok()?],
+            pre,
+        })
     }
-    let (Some(x), Some(y)) = (parts(a), parts(b)) else {
+    fn ident(x: &str, y: &str) -> Ordering {
+        match (digits(x), digits(y)) {
+            (true, true) => {
+                let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+                x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+            }
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => x.cmp(y),
+        }
+    }
+    let (Some(x), Some(y)) = (parse(a), parse(b)) else {
         return true;
     };
-    for (p, q) in x.iter().zip(y.iter()) {
+    for (p, q) in x.core.iter().zip(y.core.iter()) {
         if p < q {
             return true;
         }
@@ -268,7 +307,20 @@ pub fn version_lt(a: &str, b: &str) -> bool {
             return false;
         }
     }
-    false
+    match (&x.pre, &y.pre) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(p), Some(q)) => {
+            for (i, j) in p.iter().zip(q.iter()) {
+                match ident(i, j) {
+                    Ordering::Less => return true,
+                    Ordering::Greater => return false,
+                    Ordering::Equal => {}
+                }
+            }
+            p.len() < q.len()
+        }
+    }
 }
 
 /// `[[:space:]]` in the C locale, less the newline `tr` already turned
@@ -1834,6 +1886,38 @@ mod tests {
         assert!(version_lt("0.46", "0.46.6"));
         assert!(version_lt("0.46.6.1", "0.46.6"));
         assert!(!version_lt("00.46.010", "0.46.6"));
+    }
+
+    #[test]
+    fn version_lt_orders_a_pre_release_like_semver() {
+        // An rc sits after every earlier release and before its own.
+        assert!(!version_lt("0.47.5-rc.4", "0.47.0"));
+        assert!(!version_lt("0.47.5-rc.4", "0.47.4"));
+        assert!(version_lt("0.47.0", "0.47.5-rc.4"));
+        assert!(version_lt("0.47.4", "0.47.5-rc.4"));
+        assert!(version_lt("0.47.5-rc.4", "0.47.5"));
+        assert!(!version_lt("0.47.5", "0.47.5-rc.4"));
+        assert!(version_lt("0.47.5-rc.4", "0.47.5-rc.10"));
+        assert!(!version_lt("0.47.5-rc.10", "0.47.5-rc.4"));
+        assert!(version_lt("0.47.5-rc.2", "0.47.5-rc.10"));
+        assert!(!version_lt("0.47.5-rc.4", "0.47.5-rc.4"));
+        assert!(version_lt("0.47.5-rc", "0.47.5-rc.1"));
+        assert!(version_lt("0.47.5-rc.9", "0.47.5-rc.10"));
+        // The callers' floors.
+        assert!(!version_lt("0.47.5-rc.4", FIRST_U2_VERSION));
+        assert!(!version_lt("0.47.5-rc.4", FIRST_K5_VERSION));
+        assert!(version_lt("0.46.6-rc.1", FIRST_U2_VERSION));
+        assert!(version_lt("0.46.17-rc.1", FIRST_K5_VERSION));
+        // A v before it.
+        assert!(!version_lt("v0.47.5-rc.4", "0.47.4"));
+        assert!(version_lt("v0.47.5-rc.4", "v0.47.5"));
+        assert!(version_lt("v0.47.5-rc.2", "0.47.5-rc.10"));
+        // Not x.y.z or x.y.z-<pre>: older, as before.
+        for bad in [
+            "banana", "0.47.5-", "0.47.5-rc..4", "0.47.5-rc.4+b1", "0.47-rc.4", "0.47.5.1-rc.4", "0.47.5-rc_4", "-rc.4", "",
+        ] {
+            assert!(version_lt(bad, "0.46.6"), "{bad}");
+        }
     }
 
     #[test]

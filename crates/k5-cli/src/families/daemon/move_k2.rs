@@ -2176,6 +2176,16 @@ mod tests {
     }
 
     #[test]
+    fn the_release_may_be_a_k5_release_candidate_but_never_k2s() {
+        assert!(check_release_version("0.47.5-rc.4").is_ok());
+        assert!(check_release_version("0.47.5-rc.10").is_ok());
+        assert!(check_release_version("0.47.1-rc.1").is_ok());
+        for bad in ["0.46.21-rc.1", "0.47.0-rc.1", "0.47.5-rc.", "0.47.5-rc.4+x"] {
+            assert!(check_release_version(bad).unwrap_err()[0].contains(FIRST_KEEPING_VERSION), "{bad}");
+        }
+    }
+
+    #[test]
     fn the_homes_must_be_k2s_to_keep_with_no_k5() {
         use k2_client::k5_bridge::home_choice::HomeChoice::*;
         let (k2, k5) = (Path::new("/home/k2/.k2"), Path::new("/home/k2/.k5"));

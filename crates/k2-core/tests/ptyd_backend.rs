@@ -398,7 +398,7 @@ struct OwnPtyd {
 
 impl Drop for OwnPtyd {
     fn drop(&mut self) {
-        let paths = k2_ptyd::paths::Paths::from_home(&self.home);
+        let paths = k2_ptyd::paths::Paths::from_home(&self.home, &k2_ptyd::NAMES);
         if let Ok(mut c) = k2_ptyd::client::Client::connect_owner(&paths, "test-cleanup", true) {
             let _ = c.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true });
         }
@@ -435,7 +435,7 @@ fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() 
     let done = home3.join("done");
     k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home3, &[]).expect("launch ptyd for home3");
     let _cleanup = OwnPtyd { home: home3.clone() };
-    let paths = k2_ptyd::paths::Paths::from_home(&home3);
+    let paths = k2_ptyd::paths::Paths::from_home(&home3, &k2_ptyd::NAMES);
     let connect = |name: &str| {
         let t = Instant::now();
         loop {
@@ -588,7 +588,7 @@ fn copies_from_before_a_restart_are_never_sent_again() {
     let done = home4.join("done");
     k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home4, &[]).expect("launch ptyd for home4");
     let _cleanup = OwnPtyd { home: home4.clone() };
-    let paths = k2_ptyd::paths::Paths::from_home(&home4);
+    let paths = k2_ptyd::paths::Paths::from_home(&home4, &k2_ptyd::NAMES);
     let t = Instant::now();
     let mut spawner = loop {
         match k2_ptyd::client::Client::connect_owner(&paths, "spawning-daemon", true) {
@@ -925,7 +925,7 @@ fn an_adopted_session_shows_only_reports_made_after_it_is_ready() {
     let _ = std::fs::remove_dir_all(&home2);
     std::fs::create_dir_all(&home2).unwrap();
     k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home2, &[]).expect("launch ptyd for home3");
-    let paths = k2_ptyd::paths::Paths::from_home(&home2);
+    let paths = k2_ptyd::paths::Paths::from_home(&home2, &k2_ptyd::NAMES);
     let t = Instant::now();
     let mut old = loop {
         match k2_ptyd::client::Client::connect_owner(&paths, "previous-daemon", true) {

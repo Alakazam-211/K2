@@ -833,6 +833,13 @@ fn messages_py(py_: &mut Py) -> R<()> {
             let from = print::fmt_addr(g(&m, "from", l)?.as_ref()).within(l, MODULE)?;
             let subject = p::or(g(&m, "subject", l)?, p::sv("(no subject)"));
             let date = g(&m, "date", l)?;
+            // The every-folder search (0.47.6) names each result's folder:
+            // the shell's `extras + (" · in %s" % m["folder"] if
+            // m.get("folder") else "")` on the same line.
+            let folder = g(&m, "folder", l)?;
+            if let Some(f) = folder.as_ref().filter(|f| py::truthy(f)) {
+                extras.push_str(&format!(" · in {}", py::str_of(f)));
+            }
             py_.print(&format!(
                 "{id} · {from} · {} · {}{extras}",
                 py::str_of(&subject),

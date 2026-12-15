@@ -2729,6 +2729,27 @@ impl StalwartClient {
         parse_email_summaries(&args)
     }
 
+    /// [`Self::email_get_summaries`] plus `mailboxIds`, for the every-folder
+    /// search: each summary's `folder` is the id of its first mailbox (by
+    /// id order), which the caller turns into a name.
+    pub fn email_get_summaries_with_mailbox(
+        &self,
+        account_id: &str,
+        ids: &[String],
+    ) -> Result<Vec<EmailSummary>, String> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut props: Vec<&str> = SUMMARY_PROPERTIES.to_vec();
+        props.push("mailboxIds");
+        let args = self.mail_call(
+            account_id,
+            "Email/get",
+            serde_json::json!({ "ids": ids, "properties": props }),
+        )?;
+        parse_email_summaries(&args)
+    }
+
     /// S4 — one full message: envelope + text AND html bodyValues +
     /// attachment metadata + the raw-message `blobId` + the
     /// `Authentication-Results` headers (SPF/DKIM/DMARC verdicts on
@@ -3927,6 +3948,10 @@ pub struct EmailSummary {
     pub received_at: String,
     pub unread: bool,
     pub has_attachment: bool,
+    /// The folder it was found in, set only by the every-folder search
+    /// (`MailFolder::All`, 0.47.6): a path (`Inbox/Quotes`) or a mailbox
+    /// name. `None` in a one-folder read.
+    pub folder: Option<String>,
 }
 
 /// Attachment metadata (§8.1 — bytes only move on explicit
@@ -4041,6 +4066,12 @@ fn parse_email_summary_entry(entry: &serde_json::Value) -> Result<EmailSummary, 
             .get("hasAttachment")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        // Only when `mailboxIds` was asked for (the every-folder search):
+        // the first mailbox id; the caller names it.
+        folder: entry
+            .get("mailboxIds")
+            .and_then(|m| m.as_object())
+            .and_then(|m| m.iter().filter(|(_, on)| on.as_bool() == Some(true)).map(|(id, _)| id.clone()).min()),
     })
 }
 

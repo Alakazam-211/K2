@@ -51,6 +51,20 @@ fn summaries_parse_envelope_unread_and_attachments() {
     assert!(parse_email_summaries(&serde_json::json!({})).is_err());
     let bad = serde_json::json!({ "list": [{ "subject": "x" }] });
     assert!(parse_email_summaries(&bad).is_err());
+    // Without `mailboxIds` (every one-folder read) there is no folder.
+    assert!(list.iter().all(|s| s.folder.is_none()));
+}
+
+#[test]
+fn summaries_with_mailbox_ids_carry_the_first_mailbox() {
+    // The every-folder search asks for `mailboxIds` (0.47.6); the summary
+    // keeps the first mailbox's id for the backend to name.
+    let v = serde_json::json!({ "list": [
+        { "id": "M1", "receivedAt": "2026-07-08T10:15:00Z", "keywords": {},
+          "mailboxIds": { "mb-quotes": true, "mb-z": true, "mb-a-off": false } }
+    ]});
+    let list = parse_email_summaries(&v).expect("parsed");
+    assert_eq!(list[0].folder.as_deref(), Some("mb-quotes"));
 }
 
 /// A realistic full `Email/get` reply: multipart text+html with

@@ -25,12 +25,16 @@ FLAGS
                          e.g. "Inbox/Quotes"; an unknown name lists the folders
                          that DO exist; a name two folders share asks for the path)
   --junk                 Read the Junk/Spam folder (shorthand for --folder)
-  --query <text>         Match subject AND body
+  --query <text>         Match subject AND body. Searches EVERY folder unless
+                         --folder/--junk narrows it (linked IMAP: the server's
+                         All Mail folder when it has one, else the Inbox); each
+                         result names its folder (" · in Inbox/Quotes")
   --from <substr>        Match the From header (address + display name)
   --json                 JSON output (carries "nextOffset" when more remain)
 
 EXAMPLES
   k2 mail messages --since 7d --unread
+  k2 mail messages --query "quote 1142"         # every folder
   k2 mail messages --junk --limit 50
   k2 mail messages --folder "[Gmail]/All Mail" --before 2026-07-01
   k2 mail messages --limit 50 --offset 50        # the second page

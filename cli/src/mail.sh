@@ -749,7 +749,7 @@ elif verb == "messages":
             if m.get("unread"):
                 extras += " · UNREAD"
             print("%s · %s · %s · %s%s" % (m.get("id", ""), fmt_addr(m.get("from")),
-                  m.get("subject") or "(no subject)", iso_ago(m.get("date")), extras))
+                  m.get("subject") or "(no subject)", iso_ago(m.get("date")), extras + (" · in %s" % m["folder"] if m.get("folder") else "")))
         print()
         print("read one: k2 mail read <id>")
         if next_offset is not None:

@@ -62425,7 +62425,7 @@ cmd_schema() {
         {"name": "--before", "arg": "date", "description": "Only mail before <date> (same forms as --since). Linked IMAP: pair with --since to close a ≤30-day window."},
         {"name": "--folder", "arg": "name", "description": "Read a mailbox other than the Inbox (case-insensitive; unknown name lists the real folders)."},
         {"name": "--junk", "arg": null, "description": "Read the Junk/Spam folder (shorthand for --folder)."},
-        {"name": "--query", "arg": "text", "description": "Match subject AND body."},
+        {"name": "--query", "arg": "text", "description": "Match subject AND body. Searches every folder unless --folder or --junk narrows it (linked IMAP: the All Mail folder when the server has one, else the Inbox); each result names its folder."},
         {"name": "--from", "arg": "substr", "description": "Match the From header (address + display name)."},
         {"name": "--json", "arg": null, "description": "JSON output (carries nextOffset when more remain)."}
       ]
@@ -95805,7 +95805,7 @@ elif verb == "messages":
             if m.get("unread"):
                 extras += " · UNREAD"
             print("%s · %s · %s · %s%s" % (m.get("id", ""), fmt_addr(m.get("from")),
-                  m.get("subject") or "(no subject)", iso_ago(m.get("date")), extras))
+                  m.get("subject") or "(no subject)", iso_ago(m.get("date")), extras + (" · in %s" % m["folder"] if m.get("folder") else "")))
         print()
         print("read one: k2 mail read <id>")
         if next_offset is not None:
@@ -107969,12 +107969,16 @@ FLAGS
                          e.g. "Inbox/Quotes"; an unknown name lists the folders
                          that DO exist; a name two folders share asks for the path)
   --junk                 Read the Junk/Spam folder (shorthand for --folder)
-  --query <text>         Match subject AND body
+  --query <text>         Match subject AND body. Searches EVERY folder unless
+                         --folder/--junk narrows it (linked IMAP: the server's
+                         All Mail folder when it has one, else the Inbox); each
+                         result names its folder (" · in Inbox/Quotes")
   --from <substr>        Match the From header (address + display name)
   --json                 JSON output (carries "nextOffset" when more remain)
 
 EXAMPLES
   k2 mail messages --since 7d --unread
+  k2 mail messages --query "quote 1142"         # every folder
   k2 mail messages --junk --limit 50
   k2 mail messages --folder "[Gmail]/All Mail" --before 2026-07-01
   k2 mail messages --limit 50 --offset 50        # the second page

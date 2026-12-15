@@ -623,6 +623,7 @@ fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
         MailFolder::Inbox => "inbox".to_string(),
         MailFolder::Junk => "junk".to_string(),
         MailFolder::Named(n) => n.clone(),
+        MailFolder::All => "all".to_string(),
     };
     let mut body = serde_json::json!({
         "ok": true,

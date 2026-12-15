@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# `k2 mail messages` names the folder each result came from (0.47.6): a
+# search with --query looks in every folder, and the daemon puts the
+# folder on each message it found outside a one-folder read. The plain
+# line ends " · in <folder>"; a message without one prints as before.
+# The flags pass through as given (--folder, --query). No live daemon: a
+# stub answers on loopback and logs the request line.
+# Run with: bash tests/cli/mail_messages_folder.sh
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$SCRIPT_DIR/_cli_under_test.sh"; K2_CLI="$CLI_UNDER_TEST"
+
+[ -x "$K2_CLI" ] || { echo "FAIL: $K2_CLI not executable" >&2; exit 1; }
+
+pass=0
+fail=0
+
+assert_contains() {
+    local label="$1" hay="$2" needle="$3"
+    if <<<"$hay" grep -Fq -- "$needle"; then
+        echo "  PASS: $label"
+        pass=$((pass + 1))
+    else
+        echo "  FAIL: $label: missing '$needle' in: $hay" >&2
+        fail=$((fail + 1))
+    fi
+}
+
+assert_absent() {
+    local label="$1" hay="$2" needle="$3"
+    if <<<"$hay" grep -Fq -- "$needle"; then
+        echo "  FAIL: $label: unexpected '$needle' in: $hay" >&2
+        fail=$((fail + 1))
+    else
+        echo "  PASS: $label"
+        pass=$((pass + 1))
+    fi
+}
+
+WORKDIR="$(mktemp -d -t k2-mail-folder-XXXXXX)"
+STUB_PID=""
+# Stop the stub before the result line (no trap kill: on bash the killed
+# job's status could leak into the test's own exit code).
+trap 'rm -rf "$WORKDIR"' EXIT
+
+python3 - "$WORKDIR" <<'PY' &
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+root = sys.argv[1]
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+    def do_GET(self):
+        with open(os.path.join(root, "requests.log"), "a") as f:
+            f.write(self.path + "\n")
+        body = json.dumps({"ok": True, "count": 2, "messages": [
+            {"id": "m_one", "address": "me@example.com",
+             "from": {"name": "Supplier", "address": "sales@example.net"},
+             "subject": "Quote 1142", "date": "2026-12-01T10:00:00Z",
+             "unread": True, "hasAttachment": False, "threadId": None,
+             "folder": "Inbox/Quotes"},
+            {"id": "m_two", "address": "me@example.com",
+             "from": {"name": None, "address": "ops@example.org"},
+             "subject": "Plain", "date": "2026-12-01T09:00:00Z",
+             "unread": False, "hasAttachment": False, "threadId": None},
+        ]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+httpd = HTTPServer(("127.0.0.1", 0), H)
+with open(os.path.join(root, "port"), "w") as f:
+    f.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
+STUB_PID=$!
+for _ in $(seq 1 100); do
+    [ -f "$WORKDIR/port" ] && break
+    sleep 0.05
+done
+[ -f "$WORKDIR/port" ] || { echo "FAIL: stub never bound" >&2; exit 1; }
+PORT_NUM="$(cat "$WORKDIR/port")"
+
+RUN=(env K2_PORT="$PORT_NUM" K2_HOOK_TOKEN=fake K2_PROJECT_PATH="$WORKDIR" HOME="$WORKDIR")
+
+echo "== a search result names its folder =="
+out="$("${RUN[@]}" "$K2_CLI" mail messages --query "quote 1142" 2>&1)"
+one="$(<<<"$out" grep -F 'm_one' || true)"
+two="$(<<<"$out" grep -F 'm_two' || true)"
+assert_contains "the found message's line ends with its folder" "$one" " · UNREAD · in Inbox/Quotes"
+assert_absent "a message without a folder has no folder part" "$two" " · in "
+assert_contains "the query went to the daemon" "$(cat "$WORKDIR/requests.log")" "query=quote+1142"
+assert_absent "no folder was sent with a bare search" "$(cat "$WORKDIR/requests.log")" "folder="
+
+echo "== --folder narrows it, and passes the name as typed =="
+: > "$WORKDIR/requests.log"
+"${RUN[@]}" "$K2_CLI" mail messages --folder "Inbox/Quotes" --query x >/dev/null 2>&1
+assert_contains "the folder went to the daemon" "$(cat "$WORKDIR/requests.log")" "folder=Inbox%2FQuotes"
+
+echo "== --json carries the field as the daemon sent it =="
+out="$("${RUN[@]}" "$K2_CLI" mail messages --query x --json 2>&1)"
+assert_contains "json folder" "$out" '"folder":"Inbox/Quotes"'
+
+kill "$STUB_PID" 2>/dev/null || true
+wait "$STUB_PID" 2>/dev/null || true
+
+echo ""
+echo "Results: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

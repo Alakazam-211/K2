@@ -540,6 +540,7 @@ fn well_known_id(folder: &MailFolder) -> Option<&'static str> {
         MailFolder::Inbox => Some("inbox"),
         MailFolder::Junk => Some("junkemail"),
         MailFolder::Named(name) => well_known_folder(name),
+        MailFolder::All => None,
     }
 }
 
@@ -643,6 +644,9 @@ fn summary_from_message(m: &serde_json::Value) -> Option<EmailSummary> {
         received_at: normalize_received(m.get("receivedDateTime").and_then(|s| s.as_str())),
         unread: !m.get("isRead").and_then(|b| b.as_bool()).unwrap_or(false),
         has_attachment: m.get("hasAttachments").and_then(|b| b.as_bool()).unwrap_or(false),
+        // Only the every-folder search selects `parentFolderId`; the
+        // backend turns the id into the folder's path.
+        folder: m.get("parentFolderId").and_then(|s| s.as_str()).map(str::to_string),
     })
 }
 
@@ -890,7 +894,9 @@ impl GraphBackend {
             return Ok((id.to_string(), id.to_string()));
         }
         let MailFolder::Named(name) = folder else {
-            return Err(ListError::Usage("a folder name is needed here".to_string()));
+            // `All` (every folder) is a search, never one folder to read
+            // or move to.
+            return Err(ListError::Usage("a message moves to one folder, not every folder".to_string()));
         };
         let tree = self.folder_tree()?;
         let i = match_folder(&tree, name)?;
@@ -905,6 +911,36 @@ impl GraphBackend {
     fn folder_tree(&self) -> Result<Vec<GraphFolder>, ListError> {
         let mut out = Vec::new();
         self.collect_folders(&Self::url("/me/mailFolders"), "", 1, &mut out)?;
+        Ok(out)
+    }
+
+    /// The every-folder search (`MailFolder::All`): `/me/messages` spans
+    /// every folder of the mailbox. `parentFolderId` rides the `$select`,
+    /// and each summary's folder becomes its path from the folder tree
+    /// (read once, only when something was found).
+    fn search_every_folder(&self, filter: &ListFilter, limit: usize) -> Result<Vec<EmailSummary>, ListError> {
+        let mut pairs = build_list_query(filter, limit);
+        for (k, v) in pairs.iter_mut() {
+            if *k == "$select" {
+                v.push_str(",parentFolderId");
+            }
+        }
+        let url = with_query(&Self::url("/me/messages"), &pairs);
+        let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
+        let v = self
+            .json_ok(resp, "search messages")
+            .map_err(ListError::Engine)?
+            .unwrap_or(serde_json::Value::Null);
+        let mut out = parse_message_list(&v);
+        if out.iter().any(|s| s.folder.is_some()) {
+            let tree = self.folder_tree()?;
+            for s in &mut out {
+                s.folder = s
+                    .folder
+                    .take()
+                    .and_then(|id| tree.iter().find(|f| f.id == id).map(|f| f.path.clone()));
+            }
+        }
         Ok(out)
     }
 
@@ -1324,6 +1360,9 @@ impl ReadBackend for GraphBackend {
         limit: usize,
     ) -> Result<Vec<EmailSummary>, ListError> {
         self.check_handle(account_id)?;
+        if filter.folder == MailFolder::All {
+            return self.search_every_folder(filter, limit);
+        }
         // A folder the person made is looked up by name (Graph takes only
         // its id); an unknown or shared name is the uniform teaching error.
         let (folder, _) = self.resolve_folder_id(&filter.folder)?;
@@ -2355,5 +2394,61 @@ mod tests {
             names,
             vec!["Inbox".to_string(), "Inbox/Quotes".to_string(), "Inbox/Quotes/2024".to_string(), "Archive".to_string()]
         );
+    }
+
+    // ── the every-folder search (0.47.6) ──
+
+    #[test]
+    fn an_every_folder_search_spans_the_mailbox_and_names_each_folder() {
+        let found = r#"{"value":[
+            {"id":"M1","subject":"Quote 1142","receivedDateTime":"2026-12-01T10:00:00Z","isRead":false,
+             "hasAttachments":false,"parentFolderId":"ID-Q",
+             "from":{"emailAddress":{"address":"sales@example.net"}}},
+            {"id":"M2","subject":"Re: quote","receivedDateTime":"2026-12-01T09:00:00Z","isRead":true,
+             "hasAttachments":false,"parentFolderId":"ID-INBOX",
+             "from":{"emailAddress":{"address":"me@example.com"}}}
+        ]}"#;
+        let top = folder_page(&[("ID-INBOX", "Inbox", 1)]);
+        let kids = folder_page(&[("ID-Q", "Quotes", 0)]);
+        let mock = MockGraph::new(vec![(200, None, found), (200, None, &top), (200, None, &kids)]);
+        let be = backend(mock.clone());
+        let f = ListFilter { query: Some("quote".into()), folder: MailFolder::All, ..Default::default() };
+        let out = be.list_inbox("row-1", &f, 10).expect("search");
+        let seen = mock.seen();
+        assert!(seen[0].url.contains("/me/messages?"), "every folder, not one: {}", seen[0].url);
+        assert!(!seen[0].url.contains("/mailFolders/"), "{}", seen[0].url);
+        assert!(seen[0].url.contains("$search="), "{}", seen[0].url);
+        assert!(seen[0].url.contains("parentFolderId"), "{}", seen[0].url);
+        assert_eq!(out[0].folder.as_deref(), Some("Inbox/Quotes"));
+        assert_eq!(out[1].folder.as_deref(), Some("Inbox"));
+    }
+
+    #[test]
+    fn an_every_folder_search_with_no_hits_reads_no_folder_tree() {
+        let mock = MockGraph::new(vec![(200, None, r#"{"value":[]}"#)]);
+        let be = backend(mock.clone());
+        let f = ListFilter { query: Some("nothing".into()), folder: MailFolder::All, ..Default::default() };
+        assert!(be.list_inbox("row-1", &f, 10).expect("search").is_empty());
+        assert_eq!(mock.seen().len(), 1);
+    }
+
+    #[test]
+    fn a_one_folder_list_names_no_folder() {
+        let reply = r#"{"value":[{"id":"AAA","subject":"Hi","receivedDateTime":"2026-07-08T10:15:00Z","isRead":true,
+            "from":{"emailAddress":{"address":"noreply@github.com"}}}]}"#;
+        let mock = MockGraph::new(vec![(200, None, reply)]);
+        let be = backend(mock.clone());
+        let out = be.list_inbox("row-1", &ListFilter::default(), 5).expect("list");
+        assert_eq!(out[0].folder, None);
+        assert!(!mock.seen()[0].url.contains("parentFolderId"));
+    }
+
+    #[test]
+    fn every_folder_is_not_a_move_destination() {
+        let mock = MockGraph::new(vec![]);
+        let be = backend(mock.clone());
+        let err = be.move_message("row-1", "graph:AAA", &MailFolder::All).expect_err("not a destination");
+        assert!(matches!(err, ListError::Usage(_)), "{err:?}");
+        assert!(mock.seen().is_empty());
     }
 }

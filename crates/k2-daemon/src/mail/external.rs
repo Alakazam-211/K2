@@ -824,6 +824,7 @@ pub fn full_from_raw(uid_token: &str, raw: &RawEmail) -> Result<EmailFull, Strin
         received_at: raw.received_at_iso.clone(),
         unread: raw.unread,
         has_attachment: !attachments.is_empty(),
+        folder: None,
     };
     Ok(EmailFull {
         summary,
@@ -2557,6 +2558,11 @@ pub(crate) mod tests {
                             }
                         })?,
                         MailFolder::Named(n) => named(n)?,
+                        MailFolder::All => {
+                            return Err(ListError::Usage(
+                                "a message moves to one folder, not every folder".to_string(),
+                            ))
+                        }
                     };
                     rec.push(format!("move {uid_token} -> {folder}"));
                     Ok(ManageOutcome { folder: Some(folder), ..Default::default() })

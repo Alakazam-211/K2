@@ -37,7 +37,7 @@
         {"name": "--before", "arg": "date", "description": "Only mail before <date> (same forms as --since). Linked IMAP: pair with --since to close a ≤30-day window."},
         {"name": "--folder", "arg": "name", "description": "Read a mailbox other than the Inbox (case-insensitive; unknown name lists the real folders)."},
         {"name": "--junk", "arg": null, "description": "Read the Junk/Spam folder (shorthand for --folder)."},
-        {"name": "--query", "arg": "text", "description": "Match subject AND body."},
+        {"name": "--query", "arg": "text", "description": "Match subject AND body. Searches every folder unless --folder or --junk narrows it (linked IMAP: the All Mail folder when the server has one, else the Inbox); each result names its folder."},
         {"name": "--from", "arg": "substr", "description": "Match the From header (address + display name)."},
         {"name": "--json", "arg": null, "description": "JSON output (carries nextOffset when more remain)."}
       ]

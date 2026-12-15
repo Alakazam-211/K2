@@ -454,10 +454,17 @@ fn resolve_read_folder(
     if let MailFolder::Inbox = folder {
         return Ok("INBOX".to_string());
     }
+    if let MailFolder::All = folder {
+        // IMAP has no search across folders. The server's `\All` folder
+        // (RFC 6154: Gmail's All Mail) holds every message; without one
+        // the search stays in the Inbox, and each result says so.
+        let all = manage_survey_special(session, |a| matches!(a, NameAttribute::All))?;
+        return Ok(all.into_iter().find(|(_, is_all)| *is_all).map(|(n, _)| n).unwrap_or_else(|| "INBOX".to_string()));
+    }
     let folders = survey_read_folders(session)?;
     let names = || folders.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
     match folder {
-        MailFolder::Inbox => unreachable!(),
+        MailFolder::Inbox | MailFolder::All => unreachable!(),
         MailFolder::Junk => external::pick_junk_folder(&folders).ok_or_else(|| {
             ListError::UnknownFolder { requested: "junk".to_string(), available: names() }
         }),
@@ -760,6 +767,17 @@ fn list_on_session(
     let uidvalidity = mailbox.uid_validity.unwrap_or(0);
     let exists = mailbox.exists;
 
+    // The every-folder search names the folder it searched on each result.
+    let found_in = (filter.folder == MailFolder::All).then(|| target.clone());
+    let label = |mut v: Vec<EmailSummary>| {
+        if let Some(f) = &found_in {
+            for s in &mut v {
+                s.folder = Some(f.clone());
+            }
+        }
+        v
+    };
+
     if !filter_has_search_keys(filter) {
         // D2: unfiltered list — sequence FETCH the newest page. No
         // SEARCH / UID SEARCH at all (UID SEARCH ALL on a 60k folder
@@ -776,7 +794,8 @@ fn list_on_session(
             uidvalidity,
             &sequence_set(lo, hi),
             false,
-        );
+        )
+        .map(label);
     }
 
     let mut search_filter = filter.clone();
@@ -806,7 +825,7 @@ fn list_on_session(
         return Ok(Vec::new());
     }
     let set = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-    fetch_summaries(session, cache_key, &target, uidvalidity, &set, true)
+    fetch_summaries(session, cache_key, &target, uidvalidity, &set, true).map(label)
 }
 
 fn fetch_summaries(
@@ -900,6 +919,7 @@ fn summary_from_fetch(
         received_at,
         unread: !fetch.flags().iter().any(|f| matches!(f, Flag::Seen)),
         has_attachment,
+        folder: None,
     })
 }
 
@@ -1436,6 +1456,7 @@ fn store_flag(session: &mut ImapSession, uid: u32, flag: &str, on: bool) -> Resu
 /// live LIST. A mistyped Named/Junk is [`ListError::UnknownFolder`].
 fn resolve_move_dest(session: &mut ImapSession, dest: &MailFolder) -> Result<String, ListError> {
     match dest {
+        MailFolder::All => Err(ListError::Usage("a message moves to one folder, not every folder".to_string())),
         MailFolder::Inbox => Ok("INBOX".to_string()),
         MailFolder::Junk => {
             let folders = manage_survey_special(session, |a| matches!(a, NameAttribute::Junk))?;
@@ -2729,6 +2750,8 @@ mod tests {
         /// `None` = panic on SEARCH (D2 unfiltered path). `Some` = UID SEARCH
         /// returns these UIDs.
         search_uids: Option<Vec<u32>>,
+        /// LIST shows a `\All` folder (`[Gmail]/All Mail`) beside INBOX.
+        all_mail: bool,
     }
 
     fn parse_imap_set(s: &str) -> Vec<u32> {
@@ -2796,6 +2819,14 @@ mod tests {
                     "LOGIN" => {
                         w.write_all(format!("{tag} OK LOGIN done\r\n").as_bytes())
                             .unwrap();
+                    }
+                    "LIST" => {
+                        w.write_all(b"* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n").unwrap();
+                        w.write_all(b"* LIST (\\HasNoChildren) \"/\" \"Quotes\"\r\n").unwrap();
+                        if cfg.all_mail {
+                            w.write_all(b"* LIST (\\HasNoChildren \\All) \"/\" \"[Gmail]/All Mail\"\r\n").unwrap();
+                        }
+                        w.write_all(format!("{tag} OK LIST done\r\n").as_bytes()).unwrap();
                     }
                     "SELECT" => {
                         w.write_all(
@@ -2903,6 +2934,7 @@ mod tests {
                 exists: 10,
                 uidvalidity: 7,
                 search_uids: None,
+                all_mail: false,
             },
             &ListFilter::default(),
             3,
@@ -2935,6 +2967,7 @@ mod tests {
                 exists: 60_000,
                 uidvalidity: 7,
                 search_uids: None,
+                all_mail: false,
             },
             &ListFilter {
                 offset: 2000,
@@ -2968,6 +3001,7 @@ mod tests {
                 exists: 5,
                 uidvalidity: 7,
                 search_uids: None,
+                all_mail: false,
             },
             &ListFilter {
                 offset: 5,
@@ -2996,6 +3030,7 @@ mod tests {
                 exists: 0,
                 uidvalidity: 7,
                 search_uids: None,
+                all_mail: false,
             },
             &ListFilter::default(),
             25,
@@ -3020,6 +3055,7 @@ mod tests {
                 exists: 10,
                 uidvalidity: 7,
                 search_uids: Some(vec![42]),
+                all_mail: false,
             },
             &filter,
             25,
@@ -3070,6 +3106,7 @@ mod tests {
                 exists: 10,
                 uidvalidity: 7,
                 search_uids: None, // panic if SEARCH runs
+                all_mail: false,
             },
             &filter,
             25,
@@ -3106,6 +3143,7 @@ mod tests {
                 exists: 10,
                 uidvalidity: 7,
                 search_uids: Some(vec![42]),
+                all_mail: false,
             },
             &filter,
             25,
@@ -3138,6 +3176,7 @@ mod tests {
                 exists: 10,
                 uidvalidity: 7,
                 search_uids: Some(vec![]),
+                all_mail: false,
             },
             &filter,
             25,
@@ -3158,6 +3197,7 @@ mod tests {
                 exists: 5000,
                 uidvalidity: 7,
                 search_uids: Some(uids),
+                all_mail: false,
             },
             &ListFilter {
                 from: Some("alice@example.com".to_string()),
@@ -3196,6 +3236,7 @@ mod tests {
                 exists: 10,
                 uidvalidity: 7,
                 search_uids: Some(vec![9]),
+                all_mail: false,
             },
             &filter,
             20,
@@ -3216,6 +3257,62 @@ mod tests {
             !search.contains("BEFORE "),
             "wait does not inject BEFORE: {search}"
         );
+    }
+
+    /// The SELECT line's mailbox, from what the mock saw.
+    fn selected(seen: &[String]) -> Vec<String> {
+        seen.iter()
+            .filter(|l| l.split_whitespace().nth(1).is_some_and(|v| v.eq_ignore_ascii_case("SELECT")))
+            .map(|l| mailbox_arg(l))
+            .collect()
+    }
+
+    #[test]
+    fn every_folder_search_uses_the_all_folder_and_names_it() {
+        let (out, seen) = run_list(
+            ListMock { exists: 10, uidvalidity: 7, search_uids: Some(vec![9]), all_mail: true },
+            &ListFilter {
+                query: Some("quote".to_string()),
+                after_unix: Some(1_800_000_000 - 86_400),
+                folder: MailFolder::All,
+                ..Default::default()
+            },
+            20,
+            1_800_000_000,
+        );
+        let msgs = out.expect("search ok");
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(selected(&seen), vec!["[Gmail]/All Mail".to_string()], "{seen:?}");
+        assert_eq!(msgs[0].folder.as_deref(), Some("[Gmail]/All Mail"));
+    }
+
+    #[test]
+    fn every_folder_search_without_an_all_folder_stays_in_the_inbox_and_says_so() {
+        let (out, seen) = run_list(
+            ListMock { exists: 10, uidvalidity: 7, search_uids: Some(vec![9]), all_mail: false },
+            &ListFilter {
+                query: Some("quote".to_string()),
+                after_unix: Some(1_800_000_000 - 86_400),
+                folder: MailFolder::All,
+                ..Default::default()
+            },
+            20,
+            1_800_000_000,
+        );
+        let msgs = out.expect("search ok");
+        assert_eq!(selected(&seen), vec!["INBOX".to_string()], "{seen:?}");
+        assert_eq!(msgs[0].folder.as_deref(), Some("INBOX"));
+    }
+
+    #[test]
+    fn a_one_folder_read_names_no_folder() {
+        let (out, _) = run_list(
+            ListMock { exists: 10, uidvalidity: 7, search_uids: None, all_mail: true },
+            &ListFilter::default(),
+            3,
+            1_800_000_000,
+        );
+        assert!(out.expect("list ok").iter().all(|m| m.folder.is_none()));
     }
 
     // ── O2: SASL XOAUTH2 (no real network, no real Gmail) ───────────────

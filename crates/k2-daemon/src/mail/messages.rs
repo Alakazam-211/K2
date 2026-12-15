@@ -205,10 +205,13 @@ impl StalwartReadBackend {
         if matches!(folder, MailFolder::Inbox) {
             return Ok(self.inbox_id(account_id)?);
         }
+        if matches!(folder, MailFolder::All) {
+            return Err(ListError::Usage("every folder is not one mailbox".to_string()));
+        }
         let boxes = self.client.mailbox_list(account_id).map_err(ListError::Engine)?;
         let names = || boxes.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
         match folder {
-            MailFolder::Inbox => unreachable!(),
+            MailFolder::Inbox | MailFolder::All => unreachable!(),
             MailFolder::Junk => boxes
                 .iter()
                 .find(|m| m.role.as_deref() == Some("junk"))
@@ -239,10 +242,32 @@ impl ReadBackend for StalwartReadBackend {
         filter: &ListFilter,
         limit: usize,
     ) -> Result<Vec<EmailSummary>, ListError> {
+        if filter.folder == MailFolder::All {
+            // Every mailbox: no `inMailbox`, and each summary names its
+            // mailbox (the first, when a message is in several).
+            let ids = self
+                .client
+                .email_query_ids(account_id, jmap_filter_json(None, filter), limit, filter.offset)
+                .map_err(ListError::Engine)?;
+            let mut out = self
+                .client
+                .email_get_summaries_with_mailbox(account_id, &ids)
+                .map_err(ListError::Engine)?;
+            if out.iter().any(|s| s.folder.is_some()) {
+                let boxes = self.client.mailbox_list(account_id).map_err(ListError::Engine)?;
+                for s in &mut out {
+                    s.folder = s
+                        .folder
+                        .take()
+                        .and_then(|id| boxes.iter().find(|m| m.id == id).map(|m| m.name.clone()));
+                }
+            }
+            return Ok(out);
+        }
         let mailbox_id = self.resolve_mailbox_id(account_id, &filter.folder)?;
         let ids = self
             .client
-            .email_query_ids(account_id, jmap_filter_json(&mailbox_id, filter), limit, filter.offset)
+            .email_query_ids(account_id, jmap_filter_json(Some(&mailbox_id), filter), limit, filter.offset)
             .map_err(ListError::Engine)?;
         self.client
             .email_get_summaries(account_id, &ids)
@@ -348,10 +373,13 @@ impl StalwartManageBackend {
             let id = self.client.mailbox_inbox_id(account_id).map_err(ListError::Engine)?;
             return Ok((id, "INBOX".to_string()));
         }
+        if matches!(folder, MailFolder::All) {
+            return Err(ListError::Usage("a message moves to one folder, not every folder".to_string()));
+        }
         let boxes = self.client.mailbox_list(account_id).map_err(ListError::Engine)?;
         let names = || boxes.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
         match folder {
-            MailFolder::Inbox => unreachable!(),
+            MailFolder::Inbox | MailFolder::All => unreachable!(),
             MailFolder::Junk => boxes
                 .iter()
                 .find(|m| m.role.as_deref() == Some("junk"))
@@ -464,12 +492,16 @@ impl ManageBackend for StalwartManageBackend {
 /// IMAP `\Junk` special-use or a Junk/Spam-named folder); `Named` is an
 /// arbitrary `--folder <name>` resolved case-insensitively by the
 /// backend (unknown → [`ListError::UnknownFolder`], never a silent
-/// INBOX fallback).
+/// INBOX fallback). `All` is a search in every folder (0.47.6: `messages
+/// --query` with no `--folder`/`--junk`); each summary it returns names
+/// its folder ([`EmailSummary::folder`]). Only a LIST takes `All`: as a
+/// move destination it is a usage error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MailFolder {
     Inbox,
     Junk,
     Named(String),
+    All,
 }
 
 impl Default for MailFolder {
@@ -546,8 +578,13 @@ impl From<String> for ListError {
 /// properties in one FilterCondition AND together (RFC 8620 §5.5);
 /// `query` needs subject-OR-body, so it nests as an OR operator under
 /// an outer AND.
-pub fn jmap_filter_json(inbox_id: &str, f: &ListFilter) -> serde_json::Value {
-    let mut cond = serde_json::json!({ "inMailbox": inbox_id });
+/// `mailbox_id` `None` = every mailbox (the every-folder search): no
+/// `inMailbox` condition at all.
+pub fn jmap_filter_json(mailbox_id: Option<&str>, f: &ListFilter) -> serde_json::Value {
+    let mut cond = serde_json::json!({});
+    if let Some(id) = mailbox_id {
+        cond["inMailbox"] = serde_json::json!(id);
+    }
     if f.unread_only {
         cond["notKeyword"] = serde_json::json!("$seen");
     }
@@ -1036,7 +1073,7 @@ fn addr_list_json(list: &[crate::mail::jmap::MailAddr]) -> serde_json::Value {
 /// One summaries-list entry (`k2 mail messages`) — envelope only,
 /// no body, hence no markers.
 pub fn shape_summary_json(address: &str, s: &EmailSummary) -> serde_json::Value {
-    serde_json::json!({
+    let mut v = serde_json::json!({
         "id": encode_message_id(address, &s.id),
         "address": address,
         "from": s.from.first().map(addr_json),
@@ -1045,7 +1082,13 @@ pub fn shape_summary_json(address: &str, s: &EmailSummary) -> serde_json::Value 
         "unread": s.unread,
         "hasAttachment": s.has_attachment,
         "threadId": s.thread_id,
-    })
+    });
+    // The every-folder search names where each result was found; a
+    // one-folder read carries no folder (as before 0.47.6).
+    if let Some(f) = &s.folder {
+        v["folder"] = serde_json::json!(f);
+    }
+    v
 }
 
 /// The full `read` shape (§8.1): id, from {name,address}, to, cc,
@@ -1419,6 +1462,7 @@ pub(crate) mod tests {
             received_at: at.to_string(),
             unread: true,
             has_attachment: false,
+            folder: None,
         }
     }
 
@@ -1810,7 +1854,7 @@ pub(crate) mod tests {
     fn jmap_filter_shapes_and_since_boundary() {
         // Bare: single condition.
         let f = ListFilter::default();
-        let v = jmap_filter_json("IB", &f);
+        let v = jmap_filter_json(Some("IB"), &f);
         assert_eq!(v["inMailbox"], "IB");
         assert!(v.get("operator").is_none());
         // Unread + from + since merge into one AND-condition.
@@ -1820,18 +1864,32 @@ pub(crate) mod tests {
             since_unix: Some(1_782_000_000),
             ..Default::default()
         };
-        let v = jmap_filter_json("IB", &f);
+        let v = jmap_filter_json(Some("IB"), &f);
         assert_eq!(v["notKeyword"], "$seen");
         assert_eq!(v["from"], "github");
         assert!(v["after"].as_str().unwrap().ends_with('Z'));
         // query nests subject-OR-body under an outer AND.
         let f = ListFilter { query: Some("verify".to_string()), ..Default::default() };
-        let v = jmap_filter_json("IB", &f);
+        let v = jmap_filter_json(Some("IB"), &f);
         assert_eq!(v["operator"], "AND");
         assert_eq!(v["conditions"][0]["inMailbox"], "IB");
         assert_eq!(v["conditions"][1]["operator"], "OR");
         assert_eq!(v["conditions"][1]["conditions"][0]["subject"], "verify");
         assert_eq!(v["conditions"][1]["conditions"][1]["body"], "verify");
+    }
+
+    #[test]
+    fn an_every_folder_filter_has_no_mailbox_and_a_summary_names_its_folder() {
+        // 0.47.6: the every-folder search has no `inMailbox` anywhere.
+        let f = ListFilter { query: Some("quote".to_string()), folder: MailFolder::All, ..Default::default() };
+        let v = jmap_filter_json(None, &f);
+        assert!(!v.to_string().contains("inMailbox"), "{v}");
+        assert_eq!(v["conditions"][1]["conditions"][0]["subject"], "quote");
+        // A summary from it carries `folder`; a one-folder one doesn't.
+        let mut s = summary("M1", ("", "a@b.c"), "Quote", "2026-12-01T10:00:00Z");
+        assert!(shape_summary_json("me@acme.dev", &s).get("folder").is_none());
+        s.folder = Some("Inbox/Quotes".to_string());
+        assert_eq!(shape_summary_json("me@acme.dev", &s)["folder"], "Inbox/Quotes");
     }
 
     #[test]
@@ -1841,13 +1899,13 @@ pub(crate) mod tests {
             before_unix: Some(1_783_000_000),
             ..Default::default()
         };
-        let v = jmap_filter_json("IB", &f);
+        let v = jmap_filter_json(Some("IB"), &f);
         assert!(v["after"].as_str().unwrap().ends_with('Z'));
         assert!(v["before"].as_str().unwrap().ends_with('Z'));
         // The wait grace and --since window collapse to the TIGHTER
         // (larger) `after`.
         let f = ListFilter { since_unix: Some(100), after_unix: Some(500), ..Default::default() };
-        let v = jmap_filter_json("IB", &f);
+        let v = jmap_filter_json(Some("IB"), &f);
         assert_eq!(v["after"], unix_to_iso(500));
     }
 

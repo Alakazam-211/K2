@@ -398,6 +398,26 @@ fn owned_message(
 
 // ── GET /cli/mail/messages ──────────────────────────────────────────────
 
+/// Which folder `k2 mail messages` reads: `--junk`, or `--folder <name>`
+/// (never both: usage); else a search (`--query`) looks in every folder
+/// (0.47.6: mail a rule moved out of the Inbox is found, and each result
+/// names its folder); else the Inbox. `wait` never comes here: it stays
+/// on the Inbox.
+pub(crate) fn messages_folder(
+    junk: bool,
+    named: Option<String>,
+    query: Option<&str>,
+) -> Result<MailFolder, &'static str> {
+    let searching = query.is_some_and(|q| !q.trim().is_empty());
+    match (junk, named) {
+        (true, Some(_)) => Err("use either --junk or --folder <name>, not both"),
+        (true, None) => Ok(MailFolder::Junk),
+        (false, Some(name)) => Ok(MailFolder::Named(name)),
+        (false, None) if searching => Ok(MailFolder::All),
+        (false, None) => Ok(MailFolder::Inbox),
+    }
+}
+
 /// Newest-first summaries for owned addresses (`k2 mail messages`).
 /// Params: `project` (required) · `address` (optional; default = all
 /// the caller's addresses) · `unread` · `limit` (default 25, max 200)
@@ -468,20 +488,14 @@ pub fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
         Some(Err(hint)) => return error_response("400 Bad Request", "usage", &hint),
     };
     // Folder selection: `--junk` convenience OR an explicit `--folder`
-    // (never both). Default = the Inbox.
-    let junk = crate::cli::bool_param(params, "junk");
-    let named = crate::cli::opt_param(params, "folder");
-    let folder = match (junk, named) {
-        (true, Some(_)) => {
-            return error_response(
-                "400 Bad Request",
-                "usage",
-                "use either --junk or --folder <name>, not both",
-            )
-        }
-        (true, None) => messages::MailFolder::Junk,
-        (false, Some(name)) => messages::MailFolder::Named(name),
-        (false, None) => messages::MailFolder::Inbox,
+    // (never both); a search with neither looks in every folder.
+    let folder = match messages_folder(
+        crate::cli::bool_param(params, "junk"),
+        crate::cli::opt_param(params, "folder"),
+        crate::cli::opt_param(params, "query").as_deref(),
+    ) {
+        Ok(f) => f,
+        Err(hint) => return error_response("400 Bad Request", "usage", hint),
     };
     // Did the caller name ONE explicit address? That path surfaces an
     // error directly; the all-inbox sweep (no address) degrades per
@@ -1613,6 +1627,19 @@ mod tests {
 
     fn body_json(resp: &CliResponse) -> serde_json::Value {
         serde_json::from_str(&resp.body).expect("valid JSON body")
+    }
+
+    #[test]
+    fn a_search_looks_in_every_folder_unless_a_folder_is_named() {
+        // 0.47.6: `--query` alone searches every folder.
+        assert_eq!(messages_folder(false, None, Some("quote 1142")), Ok(MailFolder::All));
+        // A named folder or --junk narrows it, as before.
+        assert_eq!(messages_folder(false, Some("inbox".into()), Some("q")), Ok(MailFolder::Named("inbox".into())));
+        assert_eq!(messages_folder(true, None, Some("q")), Ok(MailFolder::Junk));
+        // No search: the Inbox (a blank query is no search).
+        assert_eq!(messages_folder(false, None, None), Ok(MailFolder::Inbox));
+        assert_eq!(messages_folder(false, None, Some("  ")), Ok(MailFolder::Inbox));
+        assert!(messages_folder(true, Some("Archive".into()), None).is_err());
     }
 
     /// Short names: they double as DOMAIN labels in seeded addresses

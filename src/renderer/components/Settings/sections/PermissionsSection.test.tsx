@@ -38,6 +38,10 @@ const row = (id: string): HTMLElement => {
 const statusOf = (id: string): string | null =>
   row(id).querySelector('[data-permission-status]')?.getAttribute('data-permission-status') ?? null
 
+/** Full Disk Access after its button, every answer but some folders. */
+const FULL_DISK_AFTER =
+  'In System Settings, go to Privacy & Security → Full Disk Access and turn on K2. If K2 isn’t in the list, click + below it and choose K2 from Applications. If macOS asks whether to choose folders instead, it’s your choice. We suggest Bypass System Protections, so your agents can work anywhere on this Mac. Choose Folders is enough for workspaces inside the folders you pick. This row updates when you come back to K2.'
+
 const asked = (): number => invoke.mock.calls.filter(([cmd]) => cmd === 'permissions_get_status').length
 const disk = (fullDiskAccess: Disk): Status => ({ fullDiskAccess, accessibility: true, microphone: true })
 
@@ -118,7 +122,7 @@ describe('PermissionsSection', () => {
 
   const ANSWERS: [Disk, kind: string, word: string, dot: string, line: string | null, button: 'none' | 'filled' | 'quiet'][] = [
     ['all', 'allowed', 'Allowed', 'ok', null, 'none'],
-    ['some', 'some', 'Some folders', 'neutral', 'K2 can open workspaces in the folders you allowed. To add another one, open System Settings.', 'quiet'],
+    ['some', 'some', 'Some folders', 'neutral', 'K2 can open workspaces in the folders you allowed under Privacy & Security → Files & Folders. For your agents to work anywhere on this Mac, turn on Full Disk Access for K2.', 'quiet'],
     ['none', 'not-allowed', 'Not allowed', 'warn', 'Workspaces in Documents, Downloads, Desktop or iCloud Drive may not open.', 'filled'],
     ['unknown', 'unknown', 'Can’t tell', 'neutral', 'K2 couldn’t check this one. System Settings shows what it can open.', 'quiet'],
   ]
@@ -150,7 +154,7 @@ describe('PermissionsSection', () => {
       'If K2 isn’t listed yet, macOS asks you the first time it’s needed. macOS doesn’t tell apps about this one, so this row stays at Can’t tell.'
     const WANT: [id: string, text: string][] = [
       ['microphone', `${go('Microphone')} ${back}`],
-      ['full-disk-access', `${go('Full Disk Access')} If K2 isn’t in the list, click + below it and choose K2 from Applications. ${back}`],
+      ['full-disk-access', FULL_DISK_AFTER],
       ['accessibility', `${go('Accessibility')} ${back}`],
       ['apple-events', `${go('Automation')} ${never}`],
       ['local-network', `${go('Local Network')} ${never}`],
@@ -178,30 +182,17 @@ describe('PermissionsSection', () => {
     expect(row('full-disk-access').textContent).toMatch(/Full Disk Access is on\. Nothing else to do\./)
   })
 
-  it.each<[Disk, boolean]>([
-    ['none', true],
-    ['unknown', true],
-    ['some', false],
-  ])('guard: Full Disk Access at %s: after its button, how to add K2 when the list is empty, unless K2 is listed already', async (answer, says) => {
+  it.each<[Disk, string]>([
+    ['none', FULL_DISK_AFTER],
+    ['unknown', FULL_DISK_AFTER],
+    ['some', 'In System Settings, go to Privacy & Security → Full Disk Access and turn on K2. This row updates when you come back to K2.'],
+  ])('guard: Full Disk Access at %s, after its button: how to add K2, and that folders instead are the person’s choice, unless some are allowed already', async (answer, want) => {
     status = disk(answer)
     render(<PermissionsSection />)
     // The rows show once macOS has answered.
     fireEvent.click(await waitFor(() => within(row('full-disk-access')).getByRole('button')))
     const line = await waitFor(() => within(row('full-disk-access')).getByRole('status').textContent ?? '')
-    expect([answer, line.includes('If K2 isn’t in the list, click + below it and choose K2 from Applications.')]).toEqual([answer, says])
-    expect(line.endsWith('This row updates when you come back to K2.')).toBe(true)
-  })
-
-  it('guard: with some folders allowed, the line after the button doesn’t say to turn on the rest', async () => {
-    status = disk('some')
-    render(<PermissionsSection />)
-    await waitFor(() => expect(statusOf('full-disk-access')).toBe('some'))
-    fireEvent.click(within(row('full-disk-access')).getByRole('button'))
-    await waitFor(() =>
-      expect(within(row('full-disk-access')).getByRole('status').textContent).toBe(
-        'In System Settings, go to Privacy & Security → Full Disk Access. This row updates when you come back to K2.',
-      ),
-    )
+    expect([answer, line]).toEqual([answer, want])
   })
 
   it.each<[string, unknown]>([
@@ -419,5 +410,12 @@ describe('PermissionsSection', () => {
       'Local Network',
     ])
     for (const e of PERMISSIONS_MANIFEST) expect(e.description).not.toMatch(/TCC|~\/|Programmatic|LAN/)
+  })
+
+  it('guard: Full Disk Access says what agents can reach, the same in the row and in search', async () => {
+    const said = 'So your agents can work anywhere on this Mac, including Documents, Downloads, Desktop and iCloud Drive.'
+    expect(PERMISSIONS_MANIFEST.find((e) => e.id === 'permissions-full-disk-access')?.description).toBe(said)
+    render(<PermissionsSection />)
+    await waitFor(() => expect(within(row('full-disk-access')).getByText(said)).toBeTruthy())
   })
 })

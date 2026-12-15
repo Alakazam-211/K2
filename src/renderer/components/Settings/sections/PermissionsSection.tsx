@@ -64,6 +64,9 @@ interface Permission {
   command: string
 }
 
+/** Full Disk Access, in the row and in search: what agents can reach with it. */
+const DISK_PURPOSE = 'So your agents can work anywhere on this Mac, including Documents, Downloads, Desktop and iCloud Drive.'
+
 const PERMISSIONS: Permission[] = [
   {
     id: 'permissions-microphone',
@@ -75,7 +78,7 @@ const PERMISSIONS: Permission[] = [
   {
     id: 'permissions-full-disk-access',
     label: 'Full Disk Access',
-    purpose: `So ${PRODUCT_NAME} can open workspaces in folders macOS guards, like Documents, Downloads, Desktop and iCloud Drive.`,
+    purpose: DISK_PURPOSE,
     field: 'fullDiskAccess',
     command: 'permissions_request_full_disk_access',
   },
@@ -111,7 +114,7 @@ const STATUS: Record<StatusKind, { tone: HealthTone; word: string }> = {
 
 /** Full Disk Access: what the status means, under it. */
 const DISK_LINE: Partial<Record<StatusKind, string>> = {
-  some: `${PRODUCT_NAME} can open workspaces in the folders you allowed. To add another one, open System Settings.`,
+  some: `${PRODUCT_NAME} can open workspaces in the folders you allowed under Privacy & Security → Files & Folders. For your agents to work anywhere on this Mac, turn on Full Disk Access for ${PRODUCT_NAME}.`,
   'not-allowed': 'Workspaces in Documents, Downloads, Desktop or iCloud Drive may not open.',
   unknown: `${PRODUCT_NAME} couldn’t check this one. System Settings shows what it can open.`,
 }
@@ -177,18 +180,19 @@ function Note({ perm, kind, note }: { perm: Permission; kind: StatusKind; note: 
   // True wherever the link lands: macOS moves these pages between versions.
   const where = `In System Settings, go to Privacy & Security → ${perm.label}`
   const updates = `This row updates when you come back to ${PRODUCT_NAME}.`
-  // macOS 27.3's Full Disk Access list is empty until an app has asked, with a
-  // + to add one. (With some folders allowed, the app is listed already.)
-  const add = perm.field === 'fullDiskAccess' ? ` If ${PRODUCT_NAME} isn’t in the list, click + below it and choose ${PRODUCT_NAME} from Applications.` : ''
+  // Full Disk Access on macOS 27.3: the list is empty until an app has asked,
+  // with a + to add one, and macOS may offer single folders instead. With
+  // some folders allowed, the app is listed already and the choice was made.
+  const disk =
+    perm.field === 'fullDiskAccess' && kind !== 'some'
+      ? ` If ${PRODUCT_NAME} isn’t in the list, click + below it and choose ${PRODUCT_NAME} from Applications. If macOS asks whether to choose folders instead, it’s your choice. We suggest Bypass System Protections, so your agents can work anywhere on this Mac. Choose Folders is enough for workspaces inside the folders you pick.`
+      : ''
   const text =
     note.kind === 'asking'
       ? `macOS is asking you now. Choose Allow in its window, and this row updates when you’re back in ${PRODUCT_NAME}.`
       : !perm.field
         ? `${where} and turn on ${PRODUCT_NAME}. If ${PRODUCT_NAME} isn’t listed yet, macOS asks you the first time it’s needed. macOS doesn’t tell apps about this one, so this row stays at Can’t tell.`
-        : // With some folders allowed, turning the app on would open all of them.
-          kind === 'some'
-          ? `${where}. ${updates}`
-          : `${where} and turn on ${PRODUCT_NAME}.${add} ${updates}`
+        : `${where} and turn on ${PRODUCT_NAME}.${disk} ${updates}`
   return (
     <p key="next" role="status" className={`${SETTING_ROW_HINT} mt-1`}>
       {text}
@@ -473,7 +477,7 @@ export const PERMISSIONS_MANIFEST: SettingEntry[] = [
     id: 'permissions-full-disk-access',
     section: 'permissions',
     label: 'Full Disk Access',
-    description: `Lets ${PRODUCT_NAME} open workspaces in Documents, Downloads, Desktop and iCloud Drive.`,
+    description: DISK_PURPOSE,
     keywords: ['full disk access', 'fda', 'tcc', 'documents', 'downloads', 'icloud', 'permission'],
   },
   {

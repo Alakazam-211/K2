@@ -265,6 +265,16 @@ pub fn bare_peer_label_in(host: &str, suffix: &str) -> String {
 /// The names list [`peer_label_zone`] reads: the one held now.
 #[cfg(not(any(test, feature = "test-util")))]
 fn held_names() -> Option<crate::tunnel::names::Names> {
+    box_names()
+}
+
+/// This box's names list, the stored one loaded first when none has been
+/// in this process yet: a bare label dialed at a daemon start (before the
+/// first relay refresh) reads the box's own zone, never the build's by
+/// default. Test builds read their own list instead ([`held_names`]).
+#[cfg_attr(all(not(test), feature = "test-util"), allow(dead_code))]
+fn box_names() -> Option<crate::tunnel::names::Names> {
+    crate::tunnel::names::ensure_loaded();
     crate::tunnel::names::current()
 }
 
@@ -970,6 +980,41 @@ mod tests {
         let _held = hold_list_for_test("k2.dev", &["k2.dev", "k5.dev"]);
         assert_eq!(peer_label_zone(), kept_zone());
         assert_eq!(peer_label_suffix(), format!(".{}", kept_zone()));
+    }
+
+    /// At a daemon start (memory empty, before any relay refresh) the list
+    /// a bare peer label reads is the STORED one: a K5 box that kept its
+    /// k2.dev names dials `rosita` as `rosita.k2.dev` from the first dial.
+    #[test]
+    fn brand_rule_the_peer_label_zone_reads_the_stored_names_before_any_refresh() {
+        let Some(other) = crate::hosts::PLATFORM_ZONES.get(1) else {
+            assert!(crate::hosts::PLATFORM_ZONE.is_none(), "our brands have two platform zones");
+            return; // a brand that isn't ours: no platform zone to keep
+        };
+        crate::tunnel::test_support::with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let cfg = crate::tunnel::config::TunnelConfig {
+                token: "k2c_peer_zone".to_string(),
+                subdomain: "zephyr".to_string(),
+                ..Default::default()
+            };
+            crate::tunnel::config::save(&cfg).expect("save tunnel.json");
+            let body = format!(
+                r#"{{"names":[{{"zone":"{other}","fqdn":"zephyr.{other}"}}],"primaryZone":"{other}","namesVersion":1,"namesStatus":"ok"}}"#
+            );
+            assert_eq!(
+                crate::tunnel::names::apply_json_for_test(&body, &cfg),
+                crate::tunnel::names::ApplyOutcome::Replaced,
+                "the names list is stored"
+            );
+            crate::tunnel::names::reset_for_test(); // a daemon start: the store on disk only
+            let held = box_names().expect("the stored list, before any relay refresh");
+            assert_eq!(held.primary_zone, *other);
+            if crate::hosts::PRIMARY_ZONE != K2_ZONE {
+                assert_eq!(peer_label_zone_in(Some(&held)), "k2.dev", "a bare label is under the kept k2.dev zone");
+            }
+            crate::tunnel::names::reset_for_test();
+        });
     }
 
     /// A K5 box that took over a K2 install keeps its k2.dev names: a peer

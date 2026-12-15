@@ -2762,6 +2762,10 @@ async fn bring_up_tunnel_listeners(state: &DaemonState, port: u16) {
         ),
     }
     tunnel_tls_listener::register_ensure_hook();
+    // The stored names list before the TLS listener and the zone renewer
+    // read a name (the relay refresh comes later): a box that kept its names
+    // in our other zone serves them from the first connection.
+    k2_core::tunnel::names::ensure_loaded();
     // Multi-zone A3: zone certificates (idle unless the names switch is on).
     crate::tunnel_zone_renewer::start();
     if k2_core::airgap::enabled() {

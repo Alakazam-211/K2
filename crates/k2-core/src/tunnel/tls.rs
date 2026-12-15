@@ -447,6 +447,12 @@ fn load_or_provision_broker(subdomain: &str) -> Result<(String, String), String>
         // every browser flagged the site (live bug on a customer box,
         // 2026-07-07). Wrong-name or unparseable falls through to a fresh
         // broker request, same as near-expiry.
+        //
+        // The names are this box's own zone ([`sans_for`]): load the stored
+        // names list first, so at a daemon start (before any relay refresh)
+        // a box that kept its names in our other zone keeps serving its
+        // cert for them instead of asking the broker for the build's zone.
+        super::names::ensure_loaded();
         if !super::cert_broker::cert_covers(&cert_pem, &sans_for(subdomain)) {
             crate::log_debug!(
                 "[tunnel/tls] installed cert does not cover {subdomain} \
@@ -947,6 +953,51 @@ mod tests {
                 .expect("a valid cert inside the renewal window must be served");
             assert_eq!(cert, installed, "the installed cert must be served unchanged");
             server_config(&cert, &key).expect("installed cert + persisted key must build");
+        });
+    }
+
+    /// At a daemon start (memory empty, before any relay refresh) a box
+    /// whose stored names list is in our OTHER platform zone (a K5 box that
+    /// kept its k2.dev name, a K2 box moved to k5.dev) serves its installed
+    /// cert for that zone. The broker is dead: any call to it fails the test.
+    #[test]
+    fn a_cert_in_the_stored_names_zone_is_served_at_boot_without_the_broker() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let Some(other) = crate::hosts::PLATFORM_ZONES.get(1) else {
+            assert!(crate::hosts::PLATFORM_ZONE.is_none(), "our brands have two platform zones");
+            return; // a brand that isn't ours: no legacy cert in another zone
+        };
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let _broker = dead_broker();
+            let cfg = super::super::config::load().expect("seeded config");
+            let body = format!(
+                r#"{{"names":[{{"zone":"{other}","fqdn":"myserver.{other}","features":{{"e2e":true}}}}],"primaryZone":"{other}","namesVersion":1,"namesStatus":"ok"}}"#
+            );
+            assert_eq!(
+                crate::tunnel::names::apply_json_for_test(&body, &cfg),
+                crate::tunnel::names::ApplyOutcome::Replaced,
+                "the names list is stored"
+            );
+            let kp = load_or_generate_keypair().expect("keypair");
+            let mut params = CertificateParams::new(sans_in("myserver", other)).expect("params");
+            let now = time::OffsetDateTime::now_utc();
+            params.not_before = now - time::Duration::days(1);
+            params.not_after = now + time::Duration::days(80);
+            let installed = params.self_signed(&kp).expect("sign").pem();
+            crate::tunnel::cert_broker::install_cert(&installed).expect("install");
+
+            crate::tunnel::names::reset_for_test(); // a daemon start: the store on disk only
+            let (cert, key) = load_or_provision_cert("myserver")
+                .expect("the installed cert for the stored zone must be served without the broker");
+            assert_eq!(cert, installed, "the installed cert must be served unchanged");
+            server_config(&cert, &key).expect("installed cert + persisted key must build");
+            assert_eq!(
+                sans_for("myserver"),
+                [format!("myserver.{other}"), format!("*.myserver.{other}")],
+                "the stored list is held after the check"
+            );
+            crate::tunnel::names::reset_for_test();
         });
     }
 

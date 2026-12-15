@@ -26,6 +26,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
 - **The window's red, yellow and green buttons are back on macOS 15.** In Glass they could stay invisible until you pointed at them.
 - **Calls on macOS 27.3:** the video tiles stay inside their window when the app is zoomed.
+- **Full Disk Access on macOS 27.3:** Settings → Accessibility walks you through macOS's new steps (the empty list and the choice of folders), says Can't tell instead of guessing, and checks again when you come back to K5 rather than every 2 seconds.
 - **A ticket's message box is as tall as the other chats' again,** and its buttons sit on one line.
 - **Scroll bars match your theme.** On a Mac that always shows them, they were white even in a dark theme.
 - **Settings → Themes looks right on macOS 14 and 15.** The colours of each theme showed only as a thin line there.

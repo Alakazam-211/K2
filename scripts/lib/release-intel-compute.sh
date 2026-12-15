@@ -431,7 +431,7 @@ k2_intel_compute_start() {
         return 1
     fi
     K2_INTEL_COMPUTE_JOB="$job"
-    echo "  Intel Mac (x86_64, unsigned) submitted to macOS compute (job ${job}, commit ${commit:0:12}; mail OAuth as job env, preset ${K2IC_PRESET}); collected at Step 7.2."
+    echo "  Intel Mac (x86_64, unsigned) submitted to macOS compute (job ${job}, commit ${commit:0:12}; mail OAuth as job env, preset ${K2IC_PRESET}); collected $([ "${K2_RELEASE_INTEL_COLLECT_BG:-1}" != 0 ] && echo "in the background, joined at Step 7.2" || echo "at Step 7.2")."
 }
 
 k2_intel_compute_cancel() {

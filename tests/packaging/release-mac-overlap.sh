@@ -315,20 +315,27 @@ def at(src, needle, n=1):
     assert src.count(needle) == n, (needle, src.count(needle))
     return src.index(needle)
 
-launch   = at(rmac, 'k2_intel_launch_check "$app" || return 1')
-st_start = at(rmac, 'K2_MAC_TARGET="$K2_INTEL_TARGET" k2_standalone_macos_daemon_start "$PROJECT_DIR/$app" "$x64_stage" "$PROJECT_DIR" || return 1')
-n_sub    = at(rmac, 'NODE_X64_NOTARY_ID="$(k2_notary_submit_nowait "$node_zip")" || { rm -f "$node_zip"; return 1; }')
-app_sub  = at(rmac, 'xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP_X64}" "$@" --wait || return 1')
-dmg_sub  = at(rmac, 'DMG_X64_NOTARY_ID="$(k2_notary_submit_nowait "$out/bundle/dmg/${K2RN_DMG_X64}")" || return 1')
-polls    = [m.start() for m in re.finditer(r'k2_standalone_macos_daemon_poll "\$x64_stage" \|\| return 1', rmac)]
-st_fin   = at(rmac, 'k2_standalone_macos_daemon_finish "$PROJECT_DIR/$app" "$x64_stage" "$dist/k2-daemon-macos-x86_64" || return 1')
+# The parts (each defined once), then the leg's calls in this order.
+at(rmac, 'k2_intel_launch_check "$app" || return 1')
+at(rmac, 'NODE_X64_NOTARY_ID="$(k2_notary_submit_nowait "$node_zip")" || { rm -f "$node_zip"; return 1; }')
+at(rmac, 'xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP_X64}" "$@" --wait || return 1')
+at(rmac, 'DMG_X64_NOTARY_ID="$(k2_notary_submit_nowait "$out/bundle/dmg/${K2RN_DMG_X64}")" || return 1')
+leg_src  = rmac[at(rmac, '\nk2_intel_app_leg() {'):]
+leg_src  = leg_src[:leg_src.index('\n}\n')]
+launch   = at(leg_src, '_k2_intel_sign_check "$app" "$identity" "$ent" "$dent" || return 1')
+st_start = at(leg_src, 'K2_MAC_TARGET="$K2_INTEL_TARGET" k2_standalone_macos_daemon_start "$PROJECT_DIR/$app" "$x64_stage" "$PROJECT_DIR" || return 1')
+n_sub    = at(leg_src, '_k2_intel_node_submit "$app" || return 1')
+app_sub  = at(leg_src, '_k2_intel_notarize "$app" "$dir" "$@" || return 1')
+dmg_sub  = at(leg_src, '_k2_intel_dmg "$app" "$out" || return 1')
+polls    = [m.start() for m in re.finditer(r'k2_standalone_macos_daemon_poll "\$x64_stage" \|\| return 1', leg_src)]
+st_fin   = at(leg_src, 'k2_standalone_macos_daemon_finish "$PROJECT_DIR/$app" "$x64_stage" "$dist/k2-daemon-macos-x86_64" || return 1')
 assert launch < st_start < n_sub < app_sub, (launch, st_start, n_sub, app_sub)
 assert len(polls) == 2 and app_sub < polls[0] < dmg_sub < polls[1] < st_fin, (app_sub, polls, dmg_sub, st_fin)
 
 # release.sh preserves arm64 K2_STANDALONE_RC across Step 7.2, collects ARM DMG before VM smoke,
 # collects Intel DMG after Step 7.9c (before Step 8 signing), and collects NODE_X64_NOTARY_ID at Step 8.55.
 save_rc  = at(rel, '_k2_arm_standalone_rc="$K2_STANDALONE_RC"')
-leg      = at(rel, 'k2_intel_app_leg "$SIGNING_IDENTITY"')
+leg      = at(rel, 'k2_intel_app_step "$SIGNING_IDENTITY"')
 rest_rc  = at(rel, 'K2_STANDALONE_RC="$_k2_arm_standalone_rc"')
 arm_wait = at(rel, 'k2_notary_wait_accepted "$DMG_ARM_NOTARY_ID" "ARM DMG" || exit 1')
 vm_smoke = at(rel, '"$PROJECT_DIR/scripts/vm-newuser-pair-smoke.sh"')

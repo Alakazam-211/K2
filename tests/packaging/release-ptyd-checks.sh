@@ -391,11 +391,21 @@ assert oauth_pos < pad_bb < asm_pos, (oauth_pos, pad_bb, asm_pos)
 step2 = rel.index('k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"')
 step3_sign = rel.index('k2_daemon_helper_sign "target/release/bundle/macos/${K2RN_APP}"')
 assert step2 < step3_sign, (step2, step3_sign)
-# Intel Step 7.2 (both compute-collect and local cross-build): release-mac.sh checks header pad before signing.
-collect_pos = rmac.index('k2_intel_compute_collect "$app"')
-pad_intel = rmac.index('k2_standalone_check_header_pad "$(k2_daemon_helper_exe "$app")" "$PROJECT_DIR" || return 1')
-sign_intel = rmac.index('k2_mac_sign_app "$app" "$identity" "$ent" "$dent" || return 1')
-assert collect_pos < pad_intel < sign_intel, (collect_pos, pad_intel, sign_intel)
+# Intel Step 7.2 (both compute-collect and local cross-build, and the
+# background collect): release-mac.sh's sign part checks header pad before
+# signing, and every path runs that part after the app is collected or built.
+sc = rmac[rmac.index('\n_k2_intel_sign_check() {'):]
+sc = sc[:sc.index('\n}\n')]
+pad_intel = sc.index('k2_standalone_check_header_pad "$(k2_daemon_helper_exe "$app")" "$PROJECT_DIR" || return 1')
+sign_intel = sc.index('k2_mac_sign_app "$app" "$identity" "$ent" "$dent" || return 1')
+assert pad_intel < sign_intel, (pad_intel, sign_intel)
+for fn in ('k2_intel_app_leg', 'k2_intel_collect_bg_start'):
+    body = rmac[rmac.index('\n%s() {' % fn):]
+    body = body[:body.index('\n}\n')]
+    collect_pos = body.index('k2_intel_compute_collect "$app"')
+    sign_call = body.index('_k2_intel_sign_check "$app" "$identity" "$ent" "$dent"')
+    assert collect_pos < sign_call, (fn, collect_pos, sign_call)
+assert rmac.count('k2_mac_sign_app "$app" "$identity" "$ent" "$dent"') == 1
 PY
 
 # (b) _k2_standalone_pack falls back to _k2_standalone_cargo with a loud warning

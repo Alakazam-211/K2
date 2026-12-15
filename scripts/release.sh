@@ -253,6 +253,12 @@
 #   Step 7.2 waits; one that fails or doesn't verify at Step 7.2 is built
 #   here with a banner and a summary line (K2_INTEL_COMPUTE_FALLBACK=stop
 #   stops instead). Settings: scripts/lib/release-intel-compute.sh.
+#   The collect runs in the background from Step 1.6c (0.47.5-rc.6): fetch
+#   and check as soon as the job ends; sign, launch check, notarize, update
+#   bundle and disk image once Step 3.9's gates pass; Step 7.2 joins it and
+#   falls back as above, naming the part that failed.
+#   K2_RELEASE_INTEL_COLLECT_BG=0: all of it at Step 7.2, as before
+#   (scripts/lib/release-mac.sh, k2_intel_collect_bg_start).
 #
 # Pre-flight gates (Step 0.5 + the Linux gate of 0.6), switch K2_RELEASE_GATES:
 #   compute (default)  every gate is its own K2 Compute job at HEAD (plus
@@ -2151,6 +2157,7 @@ k2_arch_gate_on_exit() {
     k2_web_prebuild_kill || true
     k2_mac_build_kill || true
     k2_vm_smoke_bg_kill || true
+    k2_intel_collect_bg_kill || true
     k2cr_rolling_kill || true
     k2rg_mac_check_bg_kill || true
     k2_gates_bg_kill || true
@@ -2437,8 +2444,10 @@ if [ "$K2_SIGNER" = k2sign ]; then
     _rt_start 1.55:approval "Waiting for a person to approve the signing (Touch ID, password or phone)" waiting
     k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1
     _rt_end 1.55:approval
+    K2_SIGN_APPROVAL_DONE=1
 else
     echo "  K2_SIGNER=keychain (rollback): no approval session; the stopgap signs as this user."
+    K2_SIGN_APPROVAL_DONE=1
 fi
 
 # ── The names Steps 3–7.2 share ──
@@ -2587,6 +2596,9 @@ _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
 k2_shadow_start
 k2_windows_bg_start
 k2_intel_compute_start || exit 1
+# The Intel app's collect in the background (K2_RELEASE_INTEL_COLLECT_BG=0:
+# at Step 7.2): it signs and notarizes only after Step 3.9 (k2_intel_collect_bg_go).
+k2_intel_collect_bg_start "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "${NOTARY_AUTH[@]}" || exit 1
 
 # ── Step 2: Build K2.app + every sidecar binary ──
 k2dry_step 2 "Build K2.app + sidecars"
@@ -2825,6 +2837,9 @@ if [ "$K2_GATES_WHERE" = compute ]; then
 else
     echo "  ran here at Steps 0.5 and 0.6."
 fi
+# The gates passed: the Intel app's background collect may now sign and
+# notarize, as Step 4 does for the Apple silicon app.
+k2_intel_collect_bg_go
 
 # ── Step 4: Notarize app via ZIP ──
 k2dry_step 4 "Notarize + staple the app (k2-node submitted)"
@@ -2908,6 +2923,10 @@ else
     # The opted-in Intel compute leg (K2_INTEL_MAC_BUILD=compute) is sent
     # again too: Step 7.2 would otherwise build Intel here without a word.
     k2_intel_compute_start || exit 1
+    # Its background collect; the gates passed in the first run, and this
+    # run's approval (Step 1.55) is in force: it may sign and notarize.
+    k2_intel_collect_bg_start "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "${NOTARY_AUTH[@]}" || exit 1
+    k2_intel_collect_bg_go
 fi
 
 if [ "${RESUME_STEP:-0}" -le 5 ]; then
@@ -3003,6 +3022,10 @@ k2_resume_record_artifact "$K2_BUILD_RECORD" dmg_sha256 "$PROJECT_DIR/target/rel
 else
     _rt_skip 6
 fi
+# The Apple silicon disk image is made: the Intel app's background collect
+# may make its own now (both mount a volume of the product's name while
+# bundle_dmg.sh styles it, so never at once).
+k2_intel_collect_bg_mark arm-dmg-done
 
 # ── Step 7: Notarize DMG ──
 k2dry_step 7 "Notarize + staple the DMG"
@@ -3061,7 +3084,7 @@ if [ -n "$K2_STANDALONE_PID" ]; then
 fi
 _k2_arm_standalone_rc="$K2_STANDALONE_RC"
 K2_STANDALONE_RC=""
-k2_intel_app_leg "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "$PROJECT_DIR/target/release/daemon-dist" "${NOTARY_AUTH[@]}" || exit 1
+k2_intel_app_step "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "$PROJECT_DIR/target/release/daemon-dist" "${NOTARY_AUTH[@]}" || exit 1
 K2_STANDALONE_RC="$_k2_arm_standalone_rc"
 unset _k2_arm_standalone_rc
 fi

@@ -185,7 +185,7 @@ echo "== K2_RELEASE_RESUME=5|6|7 runs Steps 5-7.2 under set -u (release.sh as wr
 python3 -I - "$REL" "$tmp/resume-steps.sh" <<'PY'
 import sys
 s = open(sys.argv[1]).read()
-start = 'echo "  K2_SIGNER=keychain (rollback): no approval session; the stopgap signs as this user."\nfi\n'
+start = 'echo "  K2_SIGNER=keychain (rollback): no approval session; the stopgap signs as this user."\n    K2_SIGN_APPROVAL_DONE=1\nfi\n'
 i = s.index(start) + len(start)
 j = s.index("# ── Step 7.5: Clean-VM new-user pairing smoke", i)
 open(sys.argv[2], "w").write(s[i:j])
@@ -229,7 +229,8 @@ resume_steps() { # <resume step: 5|6|7|7.5|8> [package.json version, default the
             k2_release_pin_sha256() { ev "pin $1 $2"; }
             k2_standalone_macos_daemon_poll() { ev "standalone-poll $*"; }
             k2_standalone_macos_daemon_wait() { ev "standalone-wait $*"; }
-            k2_intel_app_leg() { ev "intel-leg $*"; }
+            k2_intel_collect_bg_start() { ev "intel-collect-bg-start $*"; }; k2_intel_collect_bg_go() { ev intel-collect-bg-go; }; k2_intel_collect_bg_mark() { ev "intel-collect-bg-mark $1"; }
+            k2_intel_app_step() { ev "intel-step $*"; }
             source "$0"
             ev done' "$tmp/resume-steps.sh") > "$rs/out" 2>&1 || rc=$?
     echo "$rc"
@@ -239,7 +240,10 @@ if [ "$rc" = 0 ] && grep -qx "notary-submit-nowait target/release/bundle/dmg/K5_
     && grep -qx "notary-wait notary-arm-dmg-id ARM DMG" "$rs/events" \
     && grep -qx "staple target/release/bundle/dmg/K5_0.47.4_aarch64.dmg" "$rs/events" \
     && grep -qx "pin arm_dmg $rs/proj/target/release/bundle/dmg/K5_0.47.4_aarch64.dmg" "$rs/events" \
-    && grep -qx "intel-leg Developer ID Application: Test $rs/proj/src-tauri/entitlements.plist $rs/proj/src-tauri/entitlements-daemon.plist $rs/proj/target/release/daemon-dist --keychain-profile test-profile" "$rs/events" \
+    && grep -qx "intel-step Developer ID Application: Test $rs/proj/src-tauri/entitlements.plist $rs/proj/src-tauri/entitlements-daemon.plist $rs/proj/target/release/daemon-dist --keychain-profile test-profile" "$rs/events" \
+    && grep -qx "intel-collect-bg-start Developer ID Application: Test $rs/proj/src-tauri/entitlements.plist $rs/proj/src-tauri/entitlements-daemon.plist --keychain-profile test-profile" "$rs/events" \
+    && [ "$(grep -n "^intel-compute-start$" "$rs/events" | cut -d: -f1)" -lt "$(grep -n "^intel-collect-bg-start " "$rs/events" | cut -d: -f1)" ] \
+    && [ "$(grep -n "^intel-collect-bg-start " "$rs/events" | cut -d: -f1)" -lt "$(grep -n "^intel-collect-bg-go$" "$rs/events" | cut -d: -f1)" ] \
     && ! grep -q "^standalone-poll" "$rs/events" && grep -qx done "$rs/events"; then
     pass "K2_RELEASE_RESUME=7: Step 7 submits ARM DMG no-wait, Step 7.2 gets both entitlements, then collects + staples + pins ARM DMG (no unbound name under set -u)"
 else

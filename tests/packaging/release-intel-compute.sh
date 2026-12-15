@@ -160,6 +160,7 @@ case "$1 $2" in
         echo '{"job": "j-intel-123"}'
         exit 0 ;;
     "compute wait")
+        [ -z "${STUB_WAIT_SLEEP:-}" ] || sleep "$STUB_WAIT_SLEEP"
         [ "${STUB_WAIT_ECHO:-0}" = 1 ] && echo "[compute] job j-intel-123: env BUILD_GMAIL_CLIENT_ID=$K2_GMAIL_CLIENT_ID"
         exit "${STUB_WAIT_RC:-0}" ;;
     "compute fetch")
@@ -553,6 +554,141 @@ if run_ic "$LEG_STUBS"'; unset K2_INTEL_MAC_BUILD; k2_intel_app_leg id ent dent 
 else
     fail "7.2 local" "$(cat "$tmp/out")"
 fi
+
+# 11g. The collect in the background (0.47.5-rc.6): started at Step 1.6c,
+#      it fetches and checks at once, signs and notarizes only after the go
+#      (Step 3.9), and Step 7.2 joins it. The signing, notarization, update
+#      bundle and disk image parts are stand-ins that log; the fetch, the
+#      checks and the unpack are the real ones.
+BG_STUBS='source "$ROOT/scripts/lib/release-mac.sh"
+_rt_start() { echo "RT-START $1"; }; _rt_end() { echo "RT-END $1 ${2:-0}"; }; _rt_span() { echo "RT-SPAN $1 rc=${5:-0}"; }
+_k2_intel_sign_check() { echo "SIGN $1"; [ "${STUB_FAIL_PART:-}" != sign ] || [ -z "${K2_LAUNCH_CHECK_OUT:-}" ]; }
+_k2_intel_node_submit() { NODE_X64_NOTARY_ID="11111111-2222-3333-4444-555555555555"; echo "NODE-SUBMIT"; }
+# STUB_FAIL_PART fails that part in the background worker only (its own K2_LAUNCH_CHECK_OUT).
+_k2_intel_notarize() { echo "NOTARIZE $1 $2"; [ "${STUB_FAIL_PART:-}" != notarize ] || [ -z "${K2_LAUNCH_CHECK_OUT:-}" ]; }
+k2_mac_update_bundle() { mkdir -p "$1"; echo tarball > "$1/$K2RN_APP_TARBALL_X64"; echo "UPDATE-BUNDLE $1"; }
+_k2_intel_dmg() { DMG_X64_NOTARY_ID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"; echo "DMG $2"; }
+k2_release_pin_sha256() { echo "PIN $1 expected=${3:-}"; }
+k2_build_standalone_macos_daemon() { echo "STANDALONE $2"; }
+k2_build_mac_binaries() { echo "LOCAL-BUILD $1"; mkdir -p "$1"; }
+k2_assert_mac_app_arch() { return 0; }
+k2_standalone_macos_daemon_start() { echo "LEG-STANDALONE-START"; }
+k2_standalone_macos_daemon_poll() { return 0; }
+k2_standalone_macos_daemon_finish() { echo "LEG-STANDALONE-FINISH"; }
+K2RN_APP_TARBALL_X64="K5_x64.app.tar.gz"; K2_SIGN_APPROVAL_DONE=1; K2_INTEL_BG_POLL_SEC=0.2
+BG_LOG="$PROJECT_DIR/target/x86_64-apple-darwin/release/intel-collect-bg/log"
+bg_part() { cat "$PROJECT_DIR/target/x86_64-apple-darwin/release/intel-collect-bg/part" 2>/dev/null; }
+until_part() { local i=0; while [ "$(bg_part)" != "$1" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done; [ "$(bg_part)" = "$1" ]; }'
+BG_RUN="$BG_STUBS"'
+k2_intel_compute_start
+k2_intel_collect_bg_start id ent dent --keychain-profile p
+until_part wait-go && echo "WAITING-FOR-GO"
+echo "SIGNED-BEFORE-GO=$(grep -c "^SIGN " "$BG_LOG")"
+k2_intel_collect_bg_go
+if [ "${STUB_FAIL_PART:-}" = "" ]; then
+    until_part wait-arm-dmg && echo "WAITING-FOR-ARM-DMG"
+    echo "DMG-BEFORE-ARM-DMG=$(grep -c "^DMG " "$BG_LOG")"
+fi
+echo "== STEP 7.2"
+if k2_intel_app_step id ent dent "$PROJECT_DIR/dist" --keychain-profile p; then echo STEP-OK; else echo STEP-FAILED; fi
+echo "DMG_X64_NOTARY_ID=${DMG_X64_NOTARY_ID:-} NODE_X64_NOTARY_ID=${NODE_X64_NOTARY_ID:-} FELL_BACK=${K2_INTEL_COMPUTE_FELL_BACK:-} JOB=${K2_INTEL_COMPUTE_JOB:-}"'
+if run_ic "$BG_RUN" && grep -qx WAITING-FOR-GO "$tmp/out" && grep -qx "SIGNED-BEFORE-GO=0" "$tmp/out" \
+    && grep -qx WAITING-FOR-ARM-DMG "$tmp/out" && grep -qx "DMG-BEFORE-ARM-DMG=0" "$tmp/out" \
+    && grep -qx STEP-OK "$tmp/out" && grep -q "^  | SIGN " "$tmp/out" && grep -q "^  | NOTARIZE " "$tmp/out" && grep -q "^  | DMG " "$tmp/out" \
+    && grep -qx "DMG_X64_NOTARY_ID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee NODE_X64_NOTARY_ID=11111111-2222-3333-4444-555555555555 FELL_BACK= JOB=" "$tmp/out" \
+    && grep -q "^PIN x64_tarball expected=[0-9a-f]\{64\}$" "$tmp/out" && grep -q "^STANDALONE .*/dist/k2-daemon-macos-x86_64$" "$tmp/out" && grep -q "^PIN x64_daemon " "$tmp/out" \
+    && ! grep -q "^LOCAL-BUILD \|LEG-STANDALONE\|THE INTEL APP IS BUILT ON THIS MAC" "$tmp/out" \
+    && grep -qx "RT-START 7.2:join" "$tmp/out" && grep -qx "RT-END 7.2:join 0" "$tmp/out" && grep -qx "RT-SPAN 7.2:collect-bg rc=0" "$tmp/out" \
+    && [ "$(grep -n "^== STEP 7.2" "$tmp/out" | cut -d: -f1)" -lt "$(grep -n "^RT-START 7.2:join" "$tmp/out" | cut -d: -f1)" ] \
+    && [ "$(grep -n "^k2 compute fetch" "$tmp/k2.log" | wc -l | tr -d ' ')" = 1 ]; then
+    pass "background collect: fetched and checked at once, nothing signed before the go, no disk image before the Apple silicon one; Step 7.2 joins it (7.2:join, 7.2:collect-bg rows), pins the update bundle, builds the standalone daemon; no local build"
+else
+    fail "background collect then join" "$(cat "$tmp/out")"
+fi
+if run_ic "$BG_RUN" STUB_FAIL_PART=notarize \
+    && grep -qx STEP-OK "$tmp/out" && grep -q "background collect failed at 'notarize'" "$tmp/out" \
+    && grep -q "THE INTEL APP IS BUILT ON THIS MAC, NOT ON COMPUTE: the background collect failed at 'notarize'" "$tmp/out" \
+    && grep -q "^LOCAL-BUILD " "$tmp/out" && grep -q "^LEG-STANDALONE-START" "$tmp/out" && grep -q "^DMG " "$tmp/out"; then
+    pass "background collect failed (at notarize): Step 7.2 says which part, then builds here with the banner"
+else
+    fail "background failure then local fallback" "$(cat "$tmp/out")"
+fi
+if run_ic "$BG_RUN" STUB_FAIL_PART=notarize K2_INTEL_COMPUTE_FALLBACK=stop \
+    && grep -qx STEP-FAILED "$tmp/out" && grep -q "K2_INTEL_COMPUTE_FALLBACK=stop, so it is not built here" "$tmp/out" && ! grep -q "^LOCAL-BUILD " "$tmp/out"; then
+    pass "background collect failed with K2_INTEL_COMPUTE_FALLBACK=stop: the release stops, nothing built here"
+else
+    fail "background failure stop" "$(cat "$tmp/out")"
+fi
+if run_ic "$BG_RUN" FAKE_ART="$tmp/art-placeholder-daemon" \
+    && grep -qx STEP-OK "$tmp/out" && grep -q "background collect failed at 'collect'" "$tmp/out" && grep -q "^LOCAL-BUILD " "$tmp/out" \
+    && ! grep -q "^  | SIGN " "$tmp/out"; then
+    pass "a fetched app that doesn't check out: failed at 'collect', never signed, built here"
+else
+    fail "background collect check failure" "$(cat "$tmp/out")"
+fi
+if run_ic "$BG_RUN" K2_RELEASE_INTEL_COLLECT_BG=0 \
+    && grep -qx STEP-OK "$tmp/out" && ! grep -q "background collect" "$tmp/out" && ! grep -q "RT-START 7.2:join" "$tmp/out" \
+    && [ "$(grep -n "^== STEP 7.2" "$tmp/out" | cut -d: -f1)" -lt "$(grep -n "Using unsigned Intel app built on macOS compute" "$tmp/out" | cut -d: -f1)" ] \
+    && grep -q "^SIGN " "$tmp/out" && grep -q "^LEG-STANDALONE-START" "$tmp/out" && ! grep -q "^LOCAL-BUILD " "$tmp/out"; then
+    pass "K2_RELEASE_INTEL_COLLECT_BG=0: no worker; Step 7.2 collects, signs and notarizes in order, as before"
+else
+    fail "off switch" "$(cat "$tmp/out")"
+fi
+if run_ic "$BG_STUBS"'
+k2_intel_compute_start; K2_SIGN_APPROVAL_DONE=0
+k2_intel_collect_bg_start id ent dent p; echo "PID=${K2_INTEL_BG_PID:-none} DIR=${K2_INTEL_BG_DIR:-none}"' \
+    && grep -qx "PID=none DIR=none" "$tmp/out" && grep -q "signing approval (Step 1.55) isn't in force yet" "$tmp/out"; then
+    pass "no signing approval in force: no background worker (Step 7.2 collects it)"
+else
+    fail "approval gate" "$(cat "$tmp/out")"
+fi
+if run_ic "$BG_STUBS"'
+k2_intel_compute_start
+k2_intel_collect_bg_start id ent dent p
+pid="$K2_INTEL_BG_PID"; sleep 0.5
+kill -0 "$pid" 2>/dev/null && echo "RUNNING"
+kids="$(pgrep -P "$pid" | tr "\n" " ")"
+k2_intel_collect_bg_kill
+sleep 0.3
+alive=""; for p in $pid $kids; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done
+echo "ALIVE=[${alive}] PID=[${K2_INTEL_BG_PID}]"' STUB_WAIT_SLEEP=30 \
+    && grep -qx RUNNING "$tmp/out" && grep -qxF "ALIVE=[] PID=[]" "$tmp/out" && ! grep -q "^k2 compute fetch" "$tmp/k2.log"; then
+    pass "the EXIT trap's k2_intel_collect_bg_kill stops the worker and what it runs (k2 compute wait), mid-wait"
+else
+    fail "trap stops the worker" "$(cat "$tmp/out")"
+fi
+python3 -I - "$ROOT/scripts/release.sh" "$ROOT/scripts/lib/release-mac.sh" <<'PY' \
+    && pass "release.sh: started after each k2_intel_compute_start, the go after Step 3.9 (before Step 4), joined at Step 7.2, stopped by the EXIT trap (which deletes no tag)" \
+    || fail "background collect wiring"
+import re, sys
+rel, rmac = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+start = 'k2_intel_collect_bg_start "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "${NOTARY_AUTH[@]}" || exit 1'
+assert rel.count(start) == 2
+for m in re.finditer(re.escape(start), rel):
+    assert 'k2_intel_compute_start || exit 1' in rel[m.start() - 400:m.start()], m.start()
+approval = rel.index('K2_SIGN_APPROVAL_DONE=1')
+assert approval < rel.index(start)
+gates = rel.index('    k2_gates_bg_collect\n')
+go = rel.index('k2_intel_collect_bg_go\n', gates)
+step4 = rel.index('# ── Step 4: Notarize app via ZIP ──')
+assert gates < go < step4
+step6 = rel.index('# ── Step 6: Create DMG from notarized app ──')
+step7 = rel.index('# ── Step 7: Notarize DMG ──')
+mark = rel.index('k2_intel_collect_bg_mark arm-dmg-done')
+assert step6 < mark < step7 and rel.rfind('    _rt_skip 6\nfi\n', 0, mark) > step6
+assert rel.count('k2_intel_app_step "$SIGNING_IDENTITY"') == 1 and 'k2_intel_app_leg "$SIGNING_IDENTITY"' not in rel
+trap = re.search(r'^k2_arch_gate_on_exit\(\) \{(.*?)^\}', rel, re.M | re.S).group(1)
+assert '\n    k2_intel_collect_bg_kill || true\n' in trap
+kill = re.search(r'^k2_intel_collect_bg_kill\(\) \{(.*?)^\}', rmac, re.M | re.S).group(1)
+assert 'tag' not in kill and 'gh ' not in kill and 'git ' not in kill
+# Nothing it signs or notarizes comes before the go file in the worker.
+w = re.search(r'^k2_intel_collect_bg_start\(\) \{(.*?)^\}', rmac, re.M | re.S).group(1)
+gofile = w.index('while [ ! -f "$d/go" ]')
+for part in ('_k2_intel_sign_check', '_k2_intel_node_submit', '_k2_intel_notarize', 'k2_mac_update_bundle', '_k2_intel_dmg'):
+    assert gofile < w.index(part), part
+assert w.index('while [ ! -f "$d/arm-dmg-done" ]') < w.index('_k2_intel_dmg')
+assert 'k2_release_pin_sha256' not in w, "the pins file is the release shell's alone"
+PY
 
 # 11d. The preflight (release.sh, before the approval and the gate jobs): an
 #      opt-in that can't run stops there; no gate job on the Intel node.

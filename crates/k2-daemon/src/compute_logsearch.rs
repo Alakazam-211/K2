@@ -59,7 +59,14 @@ impl Slots {
     /// A slot, or `None` when all are taken.
     pub fn try_take(&self) -> Option<Slot<'_>> {
         use std::sync::atomic::Ordering;
-        self.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.max).then_some(n + 1)).ok().map(|_| Slot(self))
+        let mut n = self.used.load(Ordering::Acquire);
+        while n < self.max {
+            match self.used.compare_exchange_weak(n, n + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some(Slot(self)),
+                Err(now) => n = now,
+            }
+        }
+        None
     }
 
     pub fn in_use(&self) -> usize {

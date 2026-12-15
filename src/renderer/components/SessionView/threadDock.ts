@@ -2,8 +2,8 @@
 // mobile: just above the activity bar, and when the
 // activity bar is collapsed, just above the message
 // box). The column measures its message bar and hands the
-// pill two numbers as CSS variables on the pill's own element, the only
-// thing that reads them (ThreadJumpPill):
+// pill two numbers, written on the pill's own element as its `bottom` and
+// `translate` (ThreadJumpPill), so nothing else restyles:
 //   - box: the list's foot to the message box's top. A growing draft grows
 //     the box, and the pill rises with it at once;
 //   - above: the box's top to the top of what stands on it (the activity
@@ -12,7 +12,7 @@
 // A bar sliding out (its `data-phase="out"`) no longer counts, though it
 // keeps its room until the slide ends: the pill starts down with it.
 
-import { THREAD_DOCK_ABOVE_VAR, THREAD_DOCK_BOX_VAR, THREAD_DOCK_EASE_VAR, type ThreadDockRider } from '@/components/Thread/ThreadJumpPill'
+import { THREAD_DOCK_EASE_VAR, THREAD_JUMP_PILL_GAP, type ThreadDockRider } from '@/components/Thread/ThreadJumpPill'
 import { FOOTER_FADE_TARGETS } from '@/components/Thread/ThreadZenKit'
 import { ZEN_DRAWER_EASE_IN, ZEN_DRAWER_EASE_OUT } from '@/components/Zen/widgets/ZenActivityDrawer'
 import { measuredScale } from '@/lib/app-zoom'
@@ -72,7 +72,8 @@ function inFlow(el: HTMLElement): boolean {
   return pos !== 'absolute' && pos !== 'fixed'
 }
 
-/** A column's dock and the pill that rides it (ThreadDockContext). */
+/** A column's dock and the pill that rides it (ThreadDockContext). The pill
+ *  gets it as its own `bottom` and `translate`. */
 export interface ThreadDockLine extends ThreadDockRider {
   /** Puts `dock` on the pill. The move's curve is the bar's: its slide in
    *  when what stands on the box grows, its slide out when it shrinks (set
@@ -85,14 +86,16 @@ export function createThreadDockLine(): ThreadDockLine {
   const pills = new Set<HTMLElement>()
   let now: ThreadDock | null = null
   let ease: string | null = null
+  // Only what changed, so a measure that finds the same dock writes nothing.
   const put = (pill: HTMLElement): void => {
     const set = (name: string, value: string | null): void => {
       if (value === null) pill.style.removeProperty(name)
-      else pill.style.setProperty(name, value)
+      else if (pill.style.getPropertyValue(name) !== value) pill.style.setProperty(name, value)
     }
+    // The curve first: the move the new place starts takes it.
     set(THREAD_DOCK_EASE_VAR, ease)
-    set(THREAD_DOCK_BOX_VAR, now && `${now.box}px`)
-    set(THREAD_DOCK_ABOVE_VAR, now && `${now.above}px`)
+    set('bottom', now && `${now.box + THREAD_JUMP_PILL_GAP}px`)
+    set('translate', now && now.above !== 0 ? `0px ${-now.above}px` : null)
   }
   return {
     attach: (pill) => {

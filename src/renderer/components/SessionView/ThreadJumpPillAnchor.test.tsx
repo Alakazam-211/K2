@@ -3,8 +3,8 @@
 // THREAD_JUMP_PILL_GAP above the activity bar while it stands on the
 // message box, down to the same gap above the box when the bar slides out
 // (starting with the slide, on its curve), and up with the box as a draft
-// grows. The column measures (threadDock), writes it on the pill's own
-// element, and the pill's CSS reads it there.
+// grows. The column measures (threadDock) and writes it on the pill's own
+// element as its `bottom` and `translate`.
 // Layout is stubbed: a 900px-tall column, the bar's slot on its foot.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, screen } from '@testing-library/react'
@@ -15,9 +15,8 @@ import { renderInRoom, testRoom } from '@/test-utils/room'
 import { primaryScope } from '@/kessel/server-scope'
 import { ThreadComposeBox } from '@/components/Thread/ThreadZenKit'
 import {
-  THREAD_DOCK_ABOVE_VAR,
-  THREAD_DOCK_BOX_VAR,
   THREAD_DOCK_EASE_VAR,
+  THREAD_JUMP_SETTLE_VAR,
   THREAD_JUMP_PILL_CSS,
   THREAD_JUMP_PILL_GAP,
 } from '@/components/Thread/ThreadJumpPill'
@@ -139,11 +138,15 @@ function root(): HTMLElement {
 function pill(): HTMLElement {
   return screen.getByTestId('thread-jump-pill')
 }
+/** The dock as the pill carries it: its `bottom` less the gap, and the lift
+ *  its `translate` gives (none: on the box). */
 function dock(el: HTMLElement = pill()): { box: string; above: string; ease: string } {
   const st = el.style
+  const bottom = st.getPropertyValue('bottom')
+  const lift = st.getPropertyValue('translate').match(/^0(?:px)? (-?[\d.]+)px$/)
   return {
-    box: st.getPropertyValue(THREAD_DOCK_BOX_VAR),
-    above: st.getPropertyValue(THREAD_DOCK_ABOVE_VAR),
+    box: bottom ? `${Number.parseFloat(bottom) - THREAD_JUMP_PILL_GAP}px` : '',
+    above: lift ? `${-Number(lift[1])}px` : bottom ? '0px' : '',
     ease: st.getPropertyValue(THREAD_DOCK_EASE_VAR),
   }
 }
@@ -215,6 +218,55 @@ it('guard: the dock is on the pill alone, never on a box the messages sit in', a
   resize()
   const set = [root(), ...root().querySelectorAll<HTMLElement>('*')].filter((el) => /--thread-dock-/.test(el.getAttribute('style') ?? ''))
   expect(set).toEqual([pill()])
+})
+
+it('guard: the pill’s place is its own bottom and translate, never a variable it reads', () => {
+  renderInRoom(room, column(working()))
+  resize()
+  expect([pill().style.getPropertyValue('bottom'), pill().style.getPropertyValue('translate')]).toEqual(['60px', '0px -31px'])
+  const css = THREAD_JUMP_PILL_CSS.replace(/\s+/g, ' ')
+  expect(css).not.toMatch(/(bottom|translate): [^;]*var\(--thread-dock/)
+})
+
+// WebKit can keep the pill's old style when one of its transitions ends and
+// nothing else restyles it: it fell back under the bar after rising with it,
+// or blinked out after fading in.
+it('guard: the pill restyles itself as each of its own transitions ends, and nothing else does', () => {
+  renderInRoom(room, column(working()))
+  resize()
+  const before = (el: HTMLElement): string => el.getAttribute('style') ?? ''
+  const others = [root(), ...root().querySelectorAll<HTMLElement>('*')].filter((el) => el !== pill())
+  const was = others.map(before)
+  const settle = (): string => pill().style.getPropertyValue(THREAD_JUMP_SETTLE_VAR)
+  const end = (el: Element, propertyName: string): void => {
+    act(() => {
+      el.dispatchEvent(Object.assign(new Event('transitionend', { bubbles: true }), { propertyName }))
+    })
+  }
+  end(pill(), 'translate')
+  const first = settle()
+  end(pill(), 'opacity')
+  expect([first, settle()]).toEqual(['1', '0'])
+  // The words' width ending inside it is not the pill's own.
+  end(pill().querySelector('[data-jump-clip]')!, 'width')
+  expect(settle()).toBe('0')
+  expect(others.map(before)).toEqual(was)
+})
+
+it('guard: a measure that finds the same dock writes nothing on the pill', () => {
+  const el = document.createElement('div')
+  const line = createThreadDockLine()
+  line.attach(el)
+  line.write({ box: 52, above: 31 })
+  const seen: string[] = []
+  const mo = new MutationObserver((ms) => ms.forEach((m) => seen.push(m.attributeName ?? '')))
+  mo.observe(el, { attributes: true })
+  line.write({ box: 52, above: 31 })
+  line.write({ box: 52, above: 31 })
+  return Promise.resolve().then(() => {
+    mo.disconnect()
+    expect(seen).toEqual([])
+  })
 })
 
 describe('threadDock', () => {
@@ -299,11 +351,11 @@ describe('threadDock', () => {
     expect(dock(first).box).toBe('52px')
   })
 
-  it('the pill reads the dock: the gap over the box, the bar’s part on the bar’s slide', () => {
+  it('the pill’s place: the gap over the box, the bar’s part on the bar’s slide', () => {
     expect(THREAD_JUMP_PILL_GAP).toBe(8)
     const css = THREAD_JUMP_PILL_CSS.replace(/\s+/g, ' ')
-    expect(css).toContain(`bottom: calc(var(${THREAD_DOCK_BOX_VAR}, var(--thread-jump-base, 0px)) + 8px)`)
-    expect(css).toContain(`translate: 0 calc(-1 * var(${THREAD_DOCK_ABOVE_VAR}, 0px))`)
+    // Its own place outside a column; the column writes `bottom` and `translate` on it.
+    expect(css).toContain('bottom: calc(var(--thread-jump-base, 0px) + 8px); translate: 0 0;')
     expect(css).toContain(`translate ${ZEN_DRAWER_MS}ms var(${THREAD_DOCK_EASE_VAR}, ${ZEN_DRAWER_EASE_IN})`)
     // Reduced motion: no transition at all (the pill jumps with the bar's fade).
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{[^}]*transition: none !important/)

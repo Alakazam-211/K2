@@ -11,12 +11,19 @@
 // Where it floats ("match mobile"): THREAD_JUMP_PILL_GAP
 // above whatever is topmost on the message box, the activity bar while it
 // stands there, else the box itself. The Thread column measures both and
-// sets, on the pill itself (ThreadDockContext), THREAD_DOCK_BOX_VAR (the list's foot to the box's top: a growing
-// draft moves the pill at once, as the box grows) and THREAD_DOCK_ABOVE_VAR
-// (what stands on the box: the bar, chips). That part moves with the bar's
-// own slide, its length and curve (ZenActivityDrawer), so the two travel as
-// one; THREAD_DOCK_EASE_VAR is the curve of the move under way. Outside a
-// column (no variables) it sits the gap above `bottom`.
+// writes them on the pill itself (ThreadDockContext), as its own `bottom`
+// (the box's top: a growing draft moves the pill at once, as the box grows)
+// and `translate` (up by what stands on the box: the bar, chips). The lift
+// moves with the bar's own slide, its length and curve (ZenActivityDrawer),
+// so the two travel as one; THREAD_DOCK_EASE_VAR is the curve of the move
+// under way. Outside a column it sits the gap above `bottom`.
+//
+// WebKit (18 and 26) can keep an element's old style when one of its
+// transitions ends and nothing else restyles it: the pill fell back under the
+// bar after rising with it, or blinked out for a moment after fading in. The
+// pill restyles itself (THREAD_JUMP_SETTLE_VAR) as each of its own
+// transitions ends; it is the only element that changes, so the Thread still
+// doesn't restyle when the bar moves.
 //
 // A click goes to the bottom (smoothly; a jump under reduced motion). At
 // the bottom the pill fades out and the count resets (the list decides,
@@ -63,12 +70,16 @@ export const THREAD_JUMP_PILL_WIDTH_MS = 220
  *  (ThreadPane: the pill row's `bottom: 8 + drawerCover`), which is also the
  *  message bar's own top padding. */
 export const THREAD_JUMP_PILL_GAP = 8
-/** px from the list frame's foot to the message box's top (the column sets it). */
-export const THREAD_DOCK_BOX_VAR = '--thread-dock-box'
-/** px from the message box's top to the top of what stands on it. */
-export const THREAD_DOCK_ABOVE_VAR = '--thread-dock-above'
 /** The curve of the move under way: the bar's slide in or out. */
 export const THREAD_DOCK_EASE_VAR = '--thread-dock-ease'
+/** Changed on the pill as one of its own transitions ends: read by nothing,
+ *  it only makes the engine work out the pill's style once more. */
+export const THREAD_JUMP_SETTLE_VAR = '--thread-jump-settle'
+
+/** Restyles the pill once (THREAD_JUMP_SETTLE_VAR): see the note above. */
+export function settleJumpPill(pill: HTMLElement): void {
+  pill.style.setProperty(THREAD_JUMP_SETTLE_VAR, pill.style.getPropertyValue(THREAD_JUMP_SETTLE_VAR) === '1' ? '0' : '1')
+}
 /** The Thread column's line to its pill: the pill hands itself over as it
  *  mounts, and gets the dock's variables on its own element, then and with
  *  every measure (SessionView/threadDock). On the pill and not on the
@@ -118,7 +129,7 @@ const LEAVE = `${LEAVE_MS}ms ease-out`
  *  `--jump-*` variables through its chamfer layers; Glass takes the shared
  *  Frost (styles/glass/overrides.css) and the `--k2-jump-*` tokens. */
 export const THREAD_JUMP_PILL_CSS = `
-${P} { left: 50%; bottom: calc(var(${THREAD_DOCK_BOX_VAR}, var(${BASE_VAR}, 0px)) + ${THREAD_JUMP_PILL_GAP}px); translate: 0 calc(-1 * var(${THREAD_DOCK_ABOVE_VAR}, 0px)); z-index: 3; display: inline-flex; max-width: calc(100% - 2 * var(--zen-gap, 12px)); align-items: center; margin: 0; padding: 0; border-radius: var(--zen-pill-radius, 999px); background: var(--jump-fill); border: 1px solid var(--jump-edge); color: var(--jump-ink); font: inherit; font-size: var(--zen-type-sm, 0.8em); line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 6px); transition: opacity ${FADE}, transform ${FADE}, ${RIDE}, visibility 0s linear var(--motion-duration-fast, 140ms); }
+${P} { left: 50%; bottom: calc(var(${BASE_VAR}, 0px) + ${THREAD_JUMP_PILL_GAP}px); translate: 0 0; z-index: 3; display: inline-flex; max-width: calc(100% - 2 * var(--zen-gap, 12px)); align-items: center; margin: 0; padding: 0; border-radius: var(--zen-pill-radius, 999px); background: var(--jump-fill); border: 1px solid var(--jump-edge); color: var(--jump-ink); font: inherit; font-size: var(--zen-type-sm, 0.8em); line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 6px); transition: opacity ${FADE}, transform ${FADE}, ${RIDE}, visibility 0s linear var(--motion-duration-fast, 140ms); }
 ${P}[data-shown] { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: opacity ${FADE}, transform ${FADE}, ${RIDE}, visibility 0s; }
 ${P} [data-jump-clip] { display: block; overflow: hidden; max-width: 100%; }
 ${P} [data-jump-inner] { display: inline-flex; align-items: center; gap: 6px; width: max-content; padding: 4px 10px 4px 12px; }
@@ -148,7 +159,7 @@ export interface ThreadJumpPillProps {
   /** Go to the bottom. */
   onJump: () => void
   /** px from the list frame's bottom to the message bar's top, when no
-   *  Thread column says where the box is (THREAD_DOCK_BOX_VAR wins). */
+   *  Thread column says where the box is (the column's own `bottom` wins). */
   bottom: number
 }
 
@@ -244,6 +255,9 @@ export function ThreadJumpPill({ shown, unseen, sent, reducedMotion, onJump, bot
         tabIndex={shown ? 0 : -1}
         style={style}
         onClick={onJump}
+        onTransitionEnd={(e) => {
+          if (e.target === e.currentTarget) settleJumpPill(e.currentTarget)
+        }}
       >
         <span
           data-jump-clip=""

@@ -443,7 +443,7 @@ tests/packaging/release-gates.sh	220cc190074e8a8b60fdbd7541481e32c1def92607d7ec9
 tests/packaging/release-gates.sh	782207f93c0ab25285e79d8ccd3e2562c84da6f7f96a92decb76ffaf28c6dbd2	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	7b5ddd82babf5e3e6e429eee6738946b34db5ed97e638d0e01380cecdf5d4bc1	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	979b7bfc9dfb34d85026064aa277f22fe61ee3658d373f2293673e148c1d0e42	release path: config or text the release reads; changing it needs K2's OK
-tests/packaging/release-gates.sh	d9556f92a0a07375e1f84042023966103de8d129a18e2b7e5cbc5ae9eec4cd6f	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	0db4a976d00b2a55f297ae5dd9657e10ab0b6df356a862c009bd689874d04050	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	445e5cfe5a241e6fbfd041f3029b12a6522717a9b54555d0510a3e8fbfd05380	our own server or machine name in a test, public since before 0.47.5 or beside names that are
 tests/packaging/release-gates.sh	6a0941172978a9c9375b802a85d85ed2da15dfdcbf496fed989c93ff239334b5	our own server or machine name in a test, public since before 0.47.5 or beside names that are
 tests/release/k2sign-ac.sh	c2ce5444c1abe7a0e02fe0b31b4362a6b44e514206c29f1664cc3d5f75053170	release path: config or text the release reads; changing it needs K2's OK

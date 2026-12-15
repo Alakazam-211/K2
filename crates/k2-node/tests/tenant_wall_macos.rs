@@ -334,7 +334,10 @@ async fn w9_sockets_in_another_servers_root_are_closed() {
             script.push_str(&format!("if /usr/bin/nc -U -w 1 {p} </dev/null 2>/dev/null; then echo C{a}-OK; else echo C{a}-NO; fi; ", p = l.tenant(a).sccache_socket().display()));
         }
         let got = run(n, b, &format!("uds{b}"), &["/bin/sh", "-c", &script]).await;
-        assert!(got.out.contains(&format!("UDS={}", l.tenant(b).sccache_socket().display())), "slot {b}'s own socket: {}", got.out);
+        // 0.47.6: the job's own socket, in its own folder (not its slot's).
+        let own = k2_node::runner::job_sccache_socket(false, &k2_node::runner::JobDirs::new(l.tenant(b).job_dir(&format!("uds{b}"), 1)));
+        assert!(own.starts_with(l.tenant(b).job_dir(&format!("uds{b}"), 1)), "{}", own.display());
+        assert!(got.out.contains(&format!("UDS={}", own.display())), "slot {b}'s job's own socket: {}", got.out);
         for a in [0u8, 1, 2] {
             let want = if a == b { format!("C{a}-OK") } else { format!("C{a}-NO") };
             assert!(got.out.contains(&want), "W9: slot {b} → slot {a}'s socket: {}\n{}", got.out, got.err);

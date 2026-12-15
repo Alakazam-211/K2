@@ -2393,8 +2393,10 @@ NODE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # k2-node-proto env.rs NODE_SET_VARS: names every node sets for every job
 # (they are refused in --env). Every K2_* name is node-set too (--env
 # refuses the prefix), except K2_JOB_CACHE, which means a --cache mount.
+# BUN_INSTALL_CACHE_DIR: k2-node 0.47.6 and later (a release build's is its
+# own, inside the job's folder, like its CARGO_HOME); older receipts lack it.
 COMPUTE_NODE_ENV = {"HOME", "PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "SCCACHE_DIR", "TMPDIR",
-                    "LANG", "CI", "USER", "LOGNAME", "SHELL", "RUSTUP_TOOLCHAIN"}
+                    "LANG", "CI", "USER", "LOGNAME", "SHELL", "RUSTUP_TOOLCHAIN", "BUN_INSTALL_CACHE_DIR"}
 JOB_CACHE_ENV = "K2_JOB_CACHE"
 # The --env a release build job carries: BUILD_COMMIT and BUILD_TREE, set to
 # what it built, and (0.47.3, compute-release.sh k2cr_brand_args) the brand

@@ -399,6 +399,16 @@ pub struct JobStart {
     /// anywhere else. Absent when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_addr_filter: bool,
+    /// 0.47.6: bind the job's checkout (`<root>/src`, a plain folder of
+    /// the node's, [`check_bind_sources`]) at [`crate::runner::UNIT_SRC`]
+    /// in the unit, on its own tmpfs at [`crate::runner::UNIT_WORK`], so
+    /// every job builds from one path. Sent only when `Ready` said
+    /// `fixed_src_mount` and the job has code; an older executor ignores
+    /// the field (and the job's cwd, which is under `/work/src`, is then
+    /// missing: it fails at the start, never builds elsewhere). Absent
+    /// when false (today's start, byte for byte).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_src_mount: bool,
 }
 
 /// systemd's `CPUWeight` range.
@@ -495,6 +505,11 @@ pub enum JobAnswer {
         /// `job-userns`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         userns: bool,
+        /// 0.47.6: this executor binds a start's checkout at `/work/src`
+        /// when it asks ([`JobStart::fixed_src_mount`]). An older one
+        /// omits it (false): the node then runs jobs in their own folder.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fixed_src_mount: bool,
         /// Pool hosts (pool PRD S2): the `microvm` wall, when root's
         /// `jobs.toml` has `[microvm]`. An older executor omits it, and an
         /// older node ignores it: no VM is asked of either.
@@ -859,6 +874,9 @@ pub struct UnitPlan {
     /// unit's address filter lets through beside loopback (they exist only
     /// in the job's own namespace, which has no route out).
     pub allow_ips: Vec<String>,
+    /// 0.47.6: `<root>/src` bound at `/work/src` on a tmpfs at `/work`
+    /// ([`JobStart::fixed_src_mount`]).
+    pub fixed_src_mount: bool,
 }
 
 /// The unit's `RuntimeMaxSec` for a node's `max_secs` (C11): an integer,
@@ -1027,11 +1045,16 @@ pub fn systemd_run_argv(p: &UnitPlan) -> Vec<String> {
     // goes with the job (security review B, F1). Still the job's alone:
     // no other job's unit binds them. No `-`: a missing folder fails the
     // start instead of leaving the host's /tmp in place.
-    prop(format!(
-        "BindPaths={}:/tmp {}:/var/tmp",
-        p.root.join(crate::runner::JOB_TMP).display(),
-        p.root.join(crate::runner::JOB_VAR_TMP).display()
-    ));
+    let mut binds = format!("{}:/tmp {}:/var/tmp", p.root.join(crate::runner::JOB_TMP).display(), p.root.join(crate::runner::JOB_VAR_TMP).display());
+    if p.fixed_src_mount {
+        // 0.47.6: the checkout at one path for every job ([`UnitPlan::fixed_src_mount`]).
+        // `/work` doesn't exist under `ProtectSystem=strict`'s read-only
+        // `/`: the unit gets its own tmpfs there (like `/dev/shm`), and the
+        // bind goes on it, in the unit's mount namespace alone.
+        prop(format!("TemporaryFileSystem={}:mode=0755", crate::runner::UNIT_WORK));
+        binds.push_str(&format!(" {}:{}", p.root.join("src").display(), crate::runner::UNIT_SRC));
+    }
+    prop(format!("BindPaths={binds}"));
     let mut rw = vec![p.root.display().to_string()];
     rw.extend(p.rw.iter().map(|x| x.display().to_string()));
     prop(format!("ReadWritePaths={}", rw.join(" ")));
@@ -1435,10 +1458,13 @@ pub fn check_reclaim(home: &Path, path: &Path, slot: Slot) -> Result<PathBuf, Ad
 /// The folders bound over a job's /tmp and /var/tmp (`BindPaths`) must be
 /// real directories in the checked job root, not links, made by the node
 /// (its uid, or root's): never another path bound read-write over the
-/// job's /tmp (security review C, L1).
-pub fn check_bind_sources(root: &Path, node_uid: u32) -> Result<(), AdminRefusal> {
+/// job's /tmp (security review C, L1). With `src` (the fixed checkout
+/// mount, 0.47.6) its `src` too: a link planted there would bind any
+/// host path at `/work/src`.
+pub fn check_bind_sources(root: &Path, node_uid: u32, src: bool) -> Result<(), AdminRefusal> {
     use std::os::unix::fs::MetadataExt;
-    for name in [crate::runner::JOB_TMP, crate::runner::JOB_VAR_TMP] {
+    let names: &[&str] = if src { &[crate::runner::JOB_TMP, crate::runner::JOB_VAR_TMP, "src"] } else { &[crate::runner::JOB_TMP, crate::runner::JOB_VAR_TMP] };
+    for name in names {
         let p = root.join(name);
         let m = std::fs::symlink_metadata(&p).map_err(|e| refuse(code::BAD_ARGS, format!("{}: {e}", p.display())))?;
         if m.file_type().is_symlink() || !m.is_dir() {
@@ -1857,6 +1883,7 @@ impl Executor {
                     cpu_weight: cfg!(target_os = "linux"),
                     netns: cfg!(target_os = "linux") && super::netns::selftest().map_err(|e| crate::nlog!("job network namespaces: self-test failed: {e}")).is_ok(),
                     userns: cfg!(target_os = "linux"),
+                    fixed_src_mount: cfg!(target_os = "linux"),
                     microvm: self.microvm_ready(),
                 })
             }
@@ -1998,7 +2025,7 @@ impl Executor {
         let unit = unit_name(&s.key).ok_or_else(|| refuse(code::BAD_ARGS, "job key is not a plain name"))?;
         let (root, rw) = check_paths(&self.paths.home, s.tenant, &s.root, &s.rw)?;
         let node_uid = super::server::user_ids(&self.node_user()).map(|(u, _)| u).ok_or_else(|| refuse(code::NOT_CONFIGURED, "the node user is missing"))?;
-        check_bind_sources(&root, node_uid)?;
+        check_bind_sources(&root, node_uid, s.fixed_src_mount)?;
         // C2: a per-job uid writes only its own job root (so its files can
         // only be there when the pool proves it empty for reuse).
         if s.job_uid {
@@ -2111,6 +2138,7 @@ impl Executor {
             gpu: None,
             netns: None,
             allow_ips: s.netns_dummies.iter().map(|d| d.addr.clone()).collect(),
+            fixed_src_mount: s.fixed_src_mount,
         };
         {
             let mut g = starting().lock().unwrap_or_else(|e| e.into_inner());
@@ -2497,6 +2525,7 @@ mod tests {
             gpu: None,
             netns: None,
             allow_ips: Vec::new(),
+            fixed_src_mount: false,
         }
     }
 
@@ -2558,6 +2587,51 @@ mod tests {
         assert_eq!(systemd_run_argv(&plan()), want);
     }
 
+    /// 0.47.6: with the fixed checkout mount the unit gets its own tmpfs at
+    /// /work and the job's `src` bound at /work/src beside its tmp binds;
+    /// without it the argv is today's, byte for byte.
+    #[test]
+    fn the_fixed_src_mount_binds_src_at_work_src_on_its_own_tmpfs() {
+        let plain = systemd_run_argv(&plan());
+        assert!(!plain.iter().any(|x| x.contains("/work")), "without it: no /work at all: {plain:?}");
+        let mut p = plan();
+        p.fixed_src_mount = true;
+        let a = systemd_run_argv(&p);
+        let tmpfs = "TemporaryFileSystem=/work:mode=0755".to_string();
+        let binds = "BindPaths=/var/lib/k2node/jobs/j1-g1/tmp:/tmp /var/lib/k2node/jobs/j1-g1/var-tmp:/var/tmp /var/lib/k2node/jobs/j1-g1/src:/work/src".to_string();
+        assert!(a.contains(&tmpfs) && a.contains(&binds), "{a:?}");
+        assert!(a.iter().any(|x| x == "ProtectSystem=strict"), "still a read-only /");
+        // Nothing else moves: the same argv but for these two.
+        let mut back: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] == "-p" && a.get(i + 1) == Some(&tmpfs) {
+                i += 2;
+                continue;
+            }
+            back.push(if a[i] == binds { "BindPaths=/var/lib/k2node/jobs/j1-g1/tmp:/tmp /var/lib/k2node/jobs/j1-g1/var-tmp:/var/tmp".to_string() } else { a[i].clone() });
+            i += 1;
+        }
+        assert_eq!(back, plain);
+    }
+
+    /// 0.47.6: `fixed_src_mount` is on the wire only when true (an older
+    /// executor's start and `Ready` are byte for byte today's), and an
+    /// older one's JSON reads as false.
+    #[test]
+    fn fixed_src_mount_is_absent_unless_asked_and_reads_false_from_an_older_end() {
+        let s = JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: None, stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false };
+        let plain = serde_json::to_value(&s).unwrap();
+        assert!(plain.get("fixed_src_mount").is_none(), "{plain}");
+        assert_eq!(serde_json::from_value::<JobStart>(plain).unwrap(), s);
+        let on = serde_json::to_value(JobStart { fixed_src_mount: true, ..s }).unwrap();
+        assert_eq!(on["fixed_src_mount"], true);
+        let old: JobAnswer = serde_json::from_str(r#"{"answer":"ready","job_user":"k2job","stdin":true}"#).unwrap();
+        assert!(matches!(old, JobAnswer::Ready { fixed_src_mount: false, .. }));
+        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, fixed_src_mount: true, microvm: None };
+        assert_eq!(serde_json::to_value(&r).unwrap()["fixed_src_mount"], true);
+    }
+
     /// R2 (§4.4.4): a `--cpus 4+8` unit gets `CPUQuota` at the burst and a
     /// `CPUWeight` from its guarantee; root never writes a weight outside
     /// systemd's range. A start without a weight is today's unit.
@@ -2580,7 +2654,7 @@ mod tests {
         assert_eq!(job_cpu_weight(1), 1, "never 0");
         assert_eq!(job_cpu_weight(1_024_000), 10_000);
         // The wire: absent unless asked; an older executor's Ready says no.
-        let s = JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: Some(8000), stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: Some(400), netns_dummies: vec![], userns: false, no_addr_filter: false };
+        let s = JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: Some(8000), stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: Some(400), netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false };
         assert!(serde_json::to_string(&JobOp::Start(s.clone())).unwrap().contains(r#""cpu_weight":400"#));
         let none = JobStart { cpu_weight: None, ..s };
         assert!(!serde_json::to_string(&JobOp::Start(none)).unwrap().contains("cpu_weight"));
@@ -2834,7 +2908,7 @@ mod tests {
         assert!(a.iter().any(|x| x == "--setenv=K2_JOB_NET=lo-only"), "{a:?}");
         assert!(!filtered.iter().any(|x| x.starts_with("--setenv=K2_JOB_NET")), "{filtered:?}");
         // The wire: absent unless asked.
-        let s = JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: None, stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false };
+        let s = JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: None, stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false };
         assert!(!serde_json::to_string(&s).unwrap().contains("userns"));
         let u = JobStart { userns: true, ..s };
         let t = serde_json::to_string(&JobOp::Start(u.clone())).unwrap();
@@ -3100,6 +3174,7 @@ mod tests {
             }],
             userns: false,
             no_addr_filter: false,
+            fixed_src_mount: false,
         };
         let text = serde_json::to_string(&JobOp::Start(s.clone())).unwrap();
         assert!(
@@ -3327,21 +3402,43 @@ mod tests {
         for d in [ok.join("tmp"), ok.join("var-tmp"), elsewhere.clone()] {
             std::fs::create_dir_all(d).unwrap();
         }
-        check_bind_sources(&ok, me).unwrap();
+        check_bind_sources(&ok, me, false).unwrap();
         let linked = base.join("linked-g1");
         std::fs::create_dir_all(linked.join("tmp")).unwrap();
         std::os::unix::fs::symlink(&elsewhere, linked.join("var-tmp")).unwrap();
-        let e = check_bind_sources(&linked, me).unwrap_err();
+        let e = check_bind_sources(&linked, me, false).unwrap_err();
         assert!(e.message.contains("not a link"), "{e:?}");
         let file = base.join("file-g1");
         std::fs::create_dir_all(file.join("var-tmp")).unwrap();
         std::fs::write(file.join("tmp"), "x").unwrap();
-        assert!(check_bind_sources(&file, me).is_err(), "a file isn't a folder");
+        assert!(check_bind_sources(&file, me, false).is_err(), "a file isn't a folder");
         let missing = base.join("missing-g1");
         std::fs::create_dir_all(missing.join("tmp")).unwrap();
-        assert!(check_bind_sources(&missing, me).is_err(), "a missing folder fails the start");
+        assert!(check_bind_sources(&missing, me, false).is_err(), "a missing folder fails the start");
         if me != 0 {
-            assert!(check_bind_sources(&ok, me + 1).is_err(), "another user's folders are refused");
+            assert!(check_bind_sources(&ok, me + 1, false).is_err(), "another user's folders are refused");
+        }
+        // 0.47.6, the fixed checkout mount: `src` is checked too, only then.
+        assert!(check_bind_sources(&ok, me, true).is_err(), "no src: refused with the mount");
+        std::fs::create_dir_all(ok.join("src")).unwrap();
+        check_bind_sources(&ok, me, true).unwrap();
+        let planted = base.join("planted-g1");
+        for d in ["tmp", "var-tmp"] {
+            std::fs::create_dir_all(planted.join(d)).unwrap();
+        }
+        std::os::unix::fs::symlink("/etc", planted.join("src")).unwrap();
+        check_bind_sources(&planted, me, false).unwrap();
+        let e = check_bind_sources(&planted, me, true).unwrap_err();
+        assert_eq!(e.code, code::BAD_ARGS);
+        assert!(e.message.contains("src must be a plain folder (not a link)"), "a link at src would bind /etc at /work/src: {e:?}");
+        let filed = base.join("filed-g1");
+        for d in ["tmp", "var-tmp"] {
+            std::fs::create_dir_all(filed.join(d)).unwrap();
+        }
+        std::fs::write(filed.join("src"), "x").unwrap();
+        assert!(check_bind_sources(&filed, me, true).is_err(), "a file at src isn't a folder");
+        if me != 0 {
+            assert!(check_bind_sources(&ok, me + 1, true).is_err(), "another user's src is refused");
         }
     }
 
@@ -3419,9 +3516,9 @@ mod tests {
     fn ops_round_trip_on_the_wire() {
         let ops = [
             JobOp::Ready,
-            JobOp::Start(JobStart { key: "j-g1".into(), root: "/r".into(), rw: vec![], network_none: true, mem_bytes: Some(1), cpu_millis: None, stop_grace_secs: 10, tenant: 2, no_lan: true, stdin: false, max_secs: Some(60), job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false }),
-            JobOp::Start(JobStart { key: "j-g2".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: Some(1), cpu_millis: None, stop_grace_secs: 10, tenant: 0, no_lan: false, stdin: true, max_secs: None, job_uid: true, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false }),
-            JobOp::Start(JobStart { key: "j-g3".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: Some(1), cpu_millis: None, stop_grace_secs: 10, tenant: 1, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: Some(k2_node_proto::gpu::GpuAsk::one(k2_node_proto::gpu::GpuVendor::Amd)), cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false }),
+            JobOp::Start(JobStart { key: "j-g1".into(), root: "/r".into(), rw: vec![], network_none: true, mem_bytes: Some(1), cpu_millis: None, stop_grace_secs: 10, tenant: 2, no_lan: true, stdin: false, max_secs: Some(60), job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false }),
+            JobOp::Start(JobStart { key: "j-g2".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: Some(1), cpu_millis: None, stop_grace_secs: 10, tenant: 0, no_lan: false, stdin: true, max_secs: None, job_uid: true, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false }),
+            JobOp::Start(JobStart { key: "j-g3".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: Some(1), cpu_millis: None, stop_grace_secs: 10, tenant: 1, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: Some(k2_node_proto::gpu::GpuAsk::one(k2_node_proto::gpu::GpuVendor::Amd)), cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false }),
             JobOp::KeyTaint { node_fp: "a".repeat(64), mark: Some("--dev".into()) },
             JobOp::KeyTaint { node_fp: "a".repeat(64), mark: None },
             JobOp::Tenants,
@@ -3481,18 +3578,18 @@ mod tests {
         let JobOp::Start(s) = old else { panic!() };
         assert_eq!((s.tenant, s.no_lan, s.stdin), (0, false, false));
         // A start without stdin is the 0.46.3 wire, byte for byte.
-        let plain = JobOp::Start(JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: None, stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false });
+        let plain = JobOp::Start(JobStart { key: "k".into(), root: "/r".into(), rw: vec![], network_none: false, mem_bytes: None, cpu_millis: None, stop_grace_secs: 1, tenant: 0, no_lan: false, stdin: false, max_secs: None, job_uid: false, gpu: None, cpu_weight: None, netns_dummies: vec![], userns: false, no_addr_filter: false, fixed_src_mount: false });
         let text = serde_json::to_string(&plain).unwrap();
         assert!(!text.contains("stdin") && !text.contains("job_uid") && !text.contains("gpu") && !text.contains("netns"), "{text}");
         // An older executor's Ready (no stdin) reads as "can't relay stdin",
         // and as "no per-job uids" (C2).
         let a: JobAnswer = serde_json::from_str(r#"{"answer":"ready","job_user":"k2job"}"#).unwrap();
-        assert_eq!(a, JobAnswer::Ready { job_user: "k2job".into(), stdin: false, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: None });
+        assert_eq!(a, JobAnswer::Ready { job_user: "k2job".into(), stdin: false, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, fixed_src_mount: false, microvm: None });
         // GPU jobs S6: a newer executor says it reads a job's GPU memory; a
         // Ready without it is 0.46.10's bytes.
-        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: None };
+        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, fixed_src_mount: false, microvm: None };
         assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"answer":"ready","job_user":"k2job","stdin":true}"#);
-        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: true, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: None };
+        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: true, gens_wall: false, cpu_weight: false, netns: false, userns: false, fixed_src_mount: false, microvm: None };
         let back: JobAnswer = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert_eq!(back, r);
         let u = JobAnswer::GpuUsage(k2_node_proto::gpu::GpuMemUsage { bytes: 3 << 30, gtt_bytes: 3 << 30, clients: 1, pids: 2, ..Default::default() });

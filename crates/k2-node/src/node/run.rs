@@ -1016,24 +1016,21 @@ impl Node {
             Some(s) => t.paths.project_cache(&t.folder_key(&a.plan.workspace_id, &s.project_key)),
             None => dirs.private_cache(),
         };
-        let (sccache, cargo_home) = runner::cache_paths(&cache_dir);
-        for d in [&sccache, &cargo_home] {
+        let caches = runner::cache_paths(&cache_dir);
+        for d in caches.all() {
             let _ = std::fs::create_dir_all(d);
         }
-        // The slot's sccache socket dir (V63). A tenant's is made by
-        // tenant.prepare (its group's); the owner's here, for its job user.
-        let slot_tmp = t.paths.tmp();
-        if t.is_owner() {
-            if let Err(e) = crate::util::mkdir_mode(&slot_tmp, if unit_mode { 0o1770 } else { 0o700 }) {
-                sys(&mut journal, &format!("preparing {}: {e}", slot_tmp.display()));
-            }
+        if a.plan.src.is_some() && !private_build && gens_fork.is_none() {
+            super::project_cache::mark_used(&cache_dir);
         }
-        // A secret job's sccache server is its own (in its own tmp, killed
-        // with its unit), never the slot's shared one.
-        // A forked job's too (BK-11): a server keeps the dir it started
-        // with, so each fork starts its own on its fork's SCCACHE_DIR.
-        let own_sccache = private_build || gens_fork.is_some();
-        let sccache_socket = if own_sccache { dirs.tmp.join("sccache.sock") } else { t.paths.sccache_socket() };
+        // Every job's sccache server is its own (0.47.6; V63): a server keeps
+        // the SCCACHE_DIR it started with, so a shared one served one
+        // project's cache to another's builds. It shares the project's cache
+        // on disk only ([`runner::job_sccache_socket`]).
+        let sccache_socket = runner::job_sccache_socket(unit_mode, &dirs);
+        // 0.47.6: a walled job with code runs in `/work/src` (the executor
+        // binds its checkout there), the same path for every job.
+        let fixed_src = unit_mode && a.plan.src.is_some() && self.exec_fixed_src.load(Ordering::SeqCst);
         // `--cache NAME` (protocol 6): the workspace's folder that outlives
         // the job. Never for a secret job (it keeps nothing between runs);
         // the server refuses that too. The hold goes back in `finish_job`.
@@ -1066,8 +1063,8 @@ impl Node {
         }
         if unit_mode {
             // The job (k2job, the node's group) writes these.
-            let prep = (target.clone(), sccache.clone(), cargo_home.clone(), a.plan.src.is_some().then(|| dirs.src.clone()));
-            let r = tokio::task::spawn_blocking(move || prepare_for_job_user(&prep.0, &[&prep.1, &prep.2], prep.3.as_deref())).await;
+            let prep = (target.clone(), caches.clone(), a.plan.src.is_some().then(|| dirs.src.clone()));
+            let r = tokio::task::spawn_blocking(move || prepare_for_job_user(&prep.0, &prep.1.all(), prep.2.as_deref())).await;
             if let Ok(Err(e)) | Err(e) = r.map_err(|e| e.to_string()) {
                 sys(&mut journal, &format!("preparing the job's folders: {e}"));
             }
@@ -1087,7 +1084,7 @@ impl Node {
             extra: &a.plan.env,
             tool_paths: &resolved.path_prepend,
             tool_env: &resolved.env,
-            sccache_socket: (own_sccache || slot_tmp.is_dir()).then_some(sccache_socket.as_path()),
+            sccache_socket: Some(sccache_socket.as_path()),
             src_dir: a.plan.src.is_some().then_some(main_checkout.as_path()),
             job_cache: job_cache_dir.as_deref(),
         }) {
@@ -1095,6 +1092,12 @@ impl Node {
                 // `--with` repos are the node's checkouts too: git may read them.
                 for w in &a.plan.with {
                     runner::git_safe_directory(&mut e, &dirs.src.join(&w.path));
+                }
+                // …and as the unit sees them under the fixed mount.
+                if fixed_src {
+                    for p in std::iter::once(main_checkout.clone()).chain(a.plan.with.iter().map(|w| dirs.src.join(&w.path))) {
+                        runner::git_safe_directory_in_unit(&mut e, &runner::unit_path(&p, &dirs.src));
+                    }
                 }
                 e
             }
@@ -1362,17 +1365,14 @@ impl Node {
         } else if a.plan.gpu.is_some() && !unit_mode {
             Err(format!("{}: this node can't give a job a GPU here (GPU jobs need the Linux job wall)", k2_node_proto::gpu::codes::GPU_UNAVAILABLE))
         } else if unit_mode {
-            let mut rw = vec![target.clone(), sccache.clone(), cargo_home.clone()];
-            // The slot's shared tmp (its sccache socket) only for other jobs.
-            if slot_tmp.is_dir() && !private_build {
-                rw.push(slot_tmp.clone());
-            }
+            let mut rw = vec![target.clone()];
+            rw.extend(caches.all().map(Path::to_path_buf));
             // The job cache (under the slot's `cache/`, which the executor
             // allows as a read-write path).
             if let Some(c) = &job_cache_dir {
                 rw.push(c.clone());
             }
-            self.start_unit(&t, &a, &dirs, &cwd, &env, rw, network, mem_limit, secrets.as_ref(), writers, readers.as_ref().map(|(_, e)| e), uid_share == UidShare::Own).await
+            self.start_unit(&t, &a, &dirs, &cwd, fixed_src, &env, rw, network, mem_limit, secrets.as_ref(), writers, readers.as_ref().map(|(_, e)| e), uid_share == UidShare::Own).await
         } else if let (Some(bin), Some((out_w, err_w))) = (holder_bin.as_ref(), writers) {
             self.start_held(&t, &a, &cwd, &env, network, proxy_port, bin, &hold_dir, out_w, err_w, deadline_unix).await.map(|p| (p, None, None, None, None))
         } else {
@@ -2148,6 +2148,7 @@ impl Node {
         a: &Assign,
         dirs: &JobDirs,
         cwd: &Path,
+        fixed_src: bool,
         env: &[(String, String)],
         rw: Vec<PathBuf>,
         network: Network,
@@ -2162,7 +2163,10 @@ impl Node {
         // An adoptable job (spooled output, no secrets) gets the recording
         // shim: its exit stays provable after an update (2026-11-16).
         let rc_file = (spool.is_some() && secrets.is_none()).then(|| dirs.root.join(crate::wall::EXEC_RC));
-        crate::wall::write_exec_spec(&dirs.root, &crate::wall::ExecSpec { argv: a.plan.argv.clone(), env: env.to_vec(), cwd: cwd.to_path_buf(), stdin_env: secrets.is_some(), rc_file: rc_file.clone() })?;
+        // The unit's cwd: under `/work/src` with the fixed mount. The node
+        // keeps the host path (`RunFacts.cwd`, artifacts, adoption).
+        let unit_cwd = if fixed_src { runner::unit_path(cwd, &dirs.src) } else { cwd.to_path_buf() };
+        crate::wall::write_exec_spec(&dirs.root, &crate::wall::ExecSpec { argv: a.plan.argv.clone(), env: env.to_vec(), cwd: unit_cwd, stdin_env: secrets.is_some(), rc_file: rc_file.clone() })?;
         // Spool files (§5.1) where the node gave them; pipes otherwise (a
         // secret job). Either way root only relays the fds.
         let (mut fds, mut readers): (Vec<std::os::fd::OwnedFd>, Option<(std::io::PipeReader, std::io::PipeReader)>) = match spool {
@@ -2224,6 +2228,7 @@ impl Node {
             // (the owner's slot only; `job_userns_refusal` checked it).
             userns: a.plan.userns,
             no_addr_filter: a.plan.no_addr_filter,
+            fixed_src_mount: fixed_src,
         };
         // The write ends (and the stdin read end) go to root (and the
         // unit); ours close with the call.
@@ -3439,7 +3444,7 @@ pub(super) mod tests {
         let sp = d.join("spool");
         let o_ = spool::create(&sp, "nd-g1", "out").unwrap();
         let e_ = spool::create(&sp, "nd-g1", "err").unwrap();
-        let r = n.start_unit(&t, &a, &dirs, &dirs.root, &[], vec![], Network::None, 1 << 30, None, Some((o_.writer, e_.writer)), Some(&e_.reader), false).await;
+        let r = n.start_unit(&t, &a, &dirs, &dirs.root, false, &[], vec![], Network::None, 1 << 30, None, Some((o_.writer, e_.writer)), Some(&e_.reader), false).await;
         let e = r.err().expect("the start is refused");
         assert!(e.starts_with("the job wall refused to start it: failed: systemd-run ended before the job started"), "{e}");
         assert!(e.ends_with(&want), "systemd-run's message isn't in the error the job's log gets: {e}");
@@ -3448,7 +3453,7 @@ pub(super) mod tests {
         let mut a2 = a.clone();
         a2.plan.secret_env = vec!["K2T_SECRET".into()];
         let secrets = k2_node_proto::secret::Plain(vec![("K2T_SECRET".into(), "k2test-secret-start-stderr".into())]);
-        let r = n.start_unit(&t, &a2, &dirs, &dirs.root, &[], vec![], Network::None, 1 << 30, Some(&secrets), None, None, false).await;
+        let r = n.start_unit(&t, &a2, &dirs, &dirs.root, false, &[], vec![], Network::None, 1 << 30, Some(&secrets), None, None, false).await;
         let e = r.err().expect("the start is refused");
         assert!(e.ends_with(&want), "systemd-run's message isn't in the error the job's log gets: {e}");
         assert!(!e.contains("k2test-secret"), "{e}");
@@ -3537,7 +3542,7 @@ pub(super) mod tests {
         let dirs = JobDirs::new(d.join("job"));
         dirs.create().unwrap();
         let secrets = k2_node_proto::secret::Plain(vec![("K2T_SECRET".into(), "k2test-secret-M8-value".into())]);
-        let r = n.start_unit(&t, &a, &dirs, &dirs.root, &[], vec![], Network::On, 1 << 30, Some(&secrets), None, None, true).await;
+        let r = n.start_unit(&t, &a, &dirs, &dirs.root, false, &[], vec![], Network::On, 1 << 30, Some(&secrets), None, None, true).await;
         let e = r.err().expect("the start fails");
         assert!(e.contains(crate::admin::jobpool::JOB_UID_UNAVAILABLE), "{e} (the fake executor: {:?})", rx.try_recv());
         let got = rx.recv_timeout(Duration::from_secs(20)).expect("the fake executor answered").expect("the fake executor ran");

@@ -80,6 +80,11 @@ impl Slots {
         self.busy.contains(&(project_key.to_string(), n))
     }
 
+    /// A job holds one of this project's slots now.
+    pub fn project_busy(&self, project_key: &str) -> bool {
+        self.busy.iter().any(|(k, _)| k == project_key)
+    }
+
     /// Drop a slot's last-sha record (its directory was removed).
     pub fn forget(&self, project_cache: &Path, n: u32) {
         let mut state = read_state(project_cache);

@@ -1089,6 +1089,20 @@ assert "Some(m) => Some(m.div_ceil(1000).max(1))" in src, "job_cpus no longer ro
 assert "env.insert(n.to_string(), c.to_string());" in src, "set_cpu_hints no longer sets the plain number"
 assert not set(m.COMPUTE_CPU_HINTS) & (set(m.COMPUTE_PLAN_ENV) | set(m.COMPUTE_NODE_ENV))
 PY
+python3 -I - "$REPO/crates/k2-node-proto/src/env.rs" "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' \
+    && pass "the signer's COMPUTE_NODE_ENV takes every name k2-node sets for every job (NODE_SET_VARS)" || fail "node env drift"
+import importlib.util, re, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_node_env_drift", sys.argv[2])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+lists = re.findall(r"^pub const NODE_SET_VARS: &\[&str\] = &\[(.*?)\];", open(sys.argv[1]).read(), re.M | re.S)
+assert len(lists) == 1, len(lists)
+names = re.findall(r'"([^"]+)"', lists[0])
+assert "BUN_INSTALL_CACHE_DIR" in names, names
+# Every K2_* name is node-set and taken by prefix; the rest are listed.
+missing = sorted(n for n in names if not n.startswith("K2_") and n not in m.COMPUTE_NODE_ENV)
+assert not missing, missing
+PY
 python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "a plan with --userns, --no-addr-filter or a pool vm block set is refused by name" || fail "userns / no_addr_filter / vm refusal"
 import importlib.util, sys
 sys.dont_write_bytecode = True

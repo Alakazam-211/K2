@@ -1172,3 +1172,151 @@ fn a_jobs_payload_waits_for_its_limit_and_root_waits_for_its_namespace() {
     drop(g);
 }
 
+
+// ── 0.47.6: the fixed checkout mount (`/work/src`) ──────────────────
+
+fn git_in(repo: &Path, args: &[&str]) -> String {
+    let o = std::process::Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@e")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@e")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+/// A repo with one commit, its tree holding `a.txt` and `sub/b.txt`, and
+/// that commit's bundle for `job` (the controller's side).
+fn work_repo(base: &Path, job: &str) -> (String, Vec<u8>) {
+    let d = base.join("repo");
+    std::fs::create_dir_all(d.join("sub")).unwrap();
+    git_in(&d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("a.txt"), "two\n").unwrap();
+    std::fs::write(d.join("sub/b.txt"), "b\n").unwrap();
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-q", "-m", "one"]);
+    let sha = git_in(&d, &["rev-parse", "HEAD"]);
+    let r = format!("refs/k2-compute/{job}");
+    let out = base.join("b.bundle");
+    git_in(&d, &["update-ref", &r, &sha]);
+    git_in(&d, &["bundle", "create", out.to_str().unwrap(), &r]);
+    (sha, std::fs::read(&out).unwrap())
+}
+
+/// 0.47.6: a walled job with code runs in `/work/src` (its checkout bound
+/// there on a tmpfs of its own), every job of the project the same path,
+/// so cargo's fingerprints match the warm slot. git works there (the
+/// checkout is the node's: `safe.directory` names `/work/src`), `--cwd`
+/// stays under it, and the host keeps its own path: an artifact the job
+/// writes in `/work/src` is collected from the job's real folder. The
+/// host has no `/work/src` (the bind is in the unit's namespace alone).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "root + systemd: run on a Linux box with --ignored"]
+async fn a_job_with_code_runs_in_work_src_every_time() {
+    use k2_node_proto::frames::{Src, Transfer, TransferKind};
+    let r = rig("worksrc");
+    let host_had_work = Path::new("/work/src").exists();
+    let mut fake = Fake::start().await;
+    let n = walled_node(&fake, &r, "").await;
+    let mut c = fake.next_conn().await;
+    ready(&mut c).await;
+    let (sha, bundle) = work_repo(&r.base, "wsrc1");
+    let src = Src { project_key: "pkwork".into(), remote_url: None, commit: sha.clone(), dirty: None, slots: 1, cold_slot: false };
+    let script = "pwd; cat a.txt; git rev-parse HEAD; echo made > out.txt; echo UDS=$SCCACHE_SERVER_UDS; echo BUN=$BUN_INSTALL_CACHE_DIR";
+    for (i, job) in ["wsrc1", "wsrc2"].into_iter().enumerate() {
+        let mut p = plan(job, &["/bin/sh", "-c", script]);
+        p.src = Some(src.clone());
+        p.artifacts = vec!["out.txt".into()];
+        c.send(Frame::Assign(assign(p, 1)));
+        if i == 0 {
+            c.until(|f| matches!(f, Frame::Need(_))).await;
+            let digest = k2_node_proto::crypto::sha256_hex(&bundle);
+            c.send(Frame::Transfer(Transfer { job_id: job.into(), generation: 1, kind: TransferKind::Bundle, seq: 0, data: k2_node_proto::crypto::b64(&bundle), last: true, total_bytes: bundle.len() as u64, sha256: digest }));
+        }
+        let fr = run_to_receipt(&mut c, job).await;
+        let s = last(&fr, job);
+        let out = text(&logs_of(&fr, job), LogStream::Out);
+        assert_eq!((s.state, s.exit.as_ref().and_then(|e| e.code)), (JobState::Done, Some(0)), "{job}: {out}\n{}", text(&logs_of(&fr, job), LogStream::Err));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(&lines[..3], &["/work/src", "two", sha.as_str()], "{job} runs in /work/src and git works there: {out}");
+        assert_eq!(lines[3], "UDS=/tmp/sccache.sock", "{job}: its own sccache socket, in its own /tmp");
+        let pc = n.layout.project_cache(&n.node.owner().folder_key(&p_ws(), "pkwork"));
+        assert_eq!(lines[4], format!("BUN={}", pc.join("bun-cache").display()), "{job}: the project's bun cache");
+        let receipt = fr.iter().find_map(|f| if let Frame::Receipt(r) = f { (r.job_id == job).then(|| r.clone()) } else { None }).expect("a receipt");
+        let names: Vec<String> = receipt.receipt.verify(n.node.key.spki_der()).unwrap().artifacts.iter().map(|a| a.name.clone()).collect();
+        assert_eq!(names, vec!["out.txt".to_string()], "{job}: the artifact is collected from the host's checkout");
+    }
+    assert_eq!(Path::new("/work/src").exists(), host_had_work, "the bind is in the units' namespaces alone");
+    // `--cwd sub`: under /work/src too.
+    let mut p = plan("wsrc3", &["/bin/sh", "-c", "pwd; cat b.txt"]);
+    p.src = Some(src.clone());
+    p.cwd = Some("sub".into());
+    c.send(Frame::Assign(assign(p, 1)));
+    let fr = run_to_receipt(&mut c, "wsrc3").await;
+    assert_eq!(text(&logs_of(&fr, "wsrc3"), LogStream::Out), "/work/src/sub\nb\n");
+}
+
+/// The workspace id `plan` gives every job (common::plan).
+fn p_ws() -> String {
+    plan("x", &["/bin/true"]).workspace_id
+}
+
+/// 0.47.6: root binds `<job>/src` at `/work/src` only when it is a plain
+/// folder of the node's: a link planted there (it would bind any host
+/// path) refuses the start before any unit exists; without the mount the
+/// same root starts.
+#[test]
+#[ignore = "root + systemd: run on a Linux box with --ignored"]
+fn a_link_as_src_is_refused_before_a_unit_exists() {
+    use k2_node::admin::jobs::{JobAnswer, JobOp, JobStart};
+    let r = rig("srclink");
+    let root = r.base.join("home/jobs/lnk-g1");
+    for d in ["tmp", "var-tmp", "home"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    std::os::unix::fs::symlink("/etc", root.join("src")).unwrap();
+    let start = |fixed: bool| JobStart {
+        key: "lnk-g1".into(),
+        root: root.clone(),
+        rw: vec![],
+        network_none: true,
+        mem_bytes: None,
+        cpu_millis: None,
+        stop_grace_secs: 1,
+        tenant: 0,
+        no_lan: false,
+        stdin: false,
+        max_secs: Some(10),
+        job_uid: false,
+        gpu: None,
+        cpu_weight: None,
+        netns_dummies: vec![],
+        userns: false,
+        no_addr_filter: false,
+        fixed_src_mount: fixed,
+    };
+    use std::os::fd::AsRawFd;
+    let (_out_r, out_w) = std::io::pipe().unwrap();
+    let (_err_r, err_w) = std::io::pipe().unwrap();
+    let raw = [out_w.as_raw_fd(), err_w.as_raw_fd()];
+    let a = server::job_request(&r.socket, &JobOp::Start(start(true)), &raw, std::time::Duration::from_secs(30)).unwrap();
+    match a {
+        JobAnswer::Refused(e) => assert!(e.message.contains("must be a plain folder"), "{}", e.message),
+        other => panic!("a link at src was bound: {other:?}"),
+    }
+    assert!(!unit_loaded("k2job-lnk-g1.service"), "no unit for a refused start");
+    // Control: the same root without the mount gets past the bind check
+    // (its src isn't bound); it fails on the missing exec spec instead.
+    let a = server::job_request(&r.socket, &JobOp::Start(start(false)), &raw, std::time::Duration::from_secs(30)).unwrap();
+    if let JobAnswer::Refused(e) = &a {
+        assert!(!e.message.contains("must be a plain folder"), "without the mount src isn't checked: {}", e.message);
+    }
+    if let JobAnswer::Started { unit, .. } = a {
+        let _ = server::job_request(&r.socket, &JobOp::Release { unit }, &[], std::time::Duration::from_secs(30));
+    }
+}

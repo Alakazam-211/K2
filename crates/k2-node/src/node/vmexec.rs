@@ -599,7 +599,7 @@ mod tests {
                     let name = format!("{job:?}").split([' ', '(', '{']).next().unwrap_or("").to_string();
                     r.ops.lock().unwrap().push(name);
                     match job {
-                        JobOp::Ready => JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: r.microvm.lock().unwrap().clone() },
+                        JobOp::Ready => JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, fixed_src_mount: false, microvm: r.microvm.lock().unwrap().clone() },
                         JobOp::VmStart(_) => {
                             let fds = crate::admin::fdpass::recv_fds(&s).expect("the node's channel");
                             match r.start_refused {

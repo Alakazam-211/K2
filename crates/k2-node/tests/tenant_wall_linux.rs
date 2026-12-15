@@ -682,6 +682,7 @@ async fn w7_a_colliding_job_id_never_touches_the_other_servers_job() {
         netns_dummies: vec![],
         userns: false,
         no_addr_filter: false,
+        fixed_src_mount: false,
     };
     for (s, why) in [
         (base("w7-g1", &t1_root, 1), "a tenant naming the owner's key"),
@@ -788,7 +789,8 @@ async fn run_src(n: &TestNode, slot: Slot, p: Plan) -> Ran {
 
 // ── W9 ───────────────────────────────────────────────────────────────
 
-/// W9 (V63): each server's builds get their own sccache server socket. A
+/// W9 (V63): each job's builds get their own sccache server socket (0.47.6:
+/// `/tmp/sccache.sock` in its unit, its own /tmp; before, its slot's). A
 /// running sccache of server A is unreachable from server B: not over A's
 /// socket (B is refused before it connects), not over TCP 4226 (nobody
 /// listens there); B's `sccache --show-stats` reaches only its own.
@@ -811,9 +813,10 @@ async fn w9_sccache_servers_are_per_server() {
             plan(&job, &["/bin/sh", "-c", &format!("{sccache} --start-server && echo 'int k2w9;' > t.c && {sccache} cc -c t.c -o t.o && echo started && echo SOCK=$SCCACHE_SERVER_UDS && sleep 60")]),
         );
         printed(&n, a, &job, "started").await;
-        let a_sock = r.layout().tenant(a).sccache_socket();
-        assert!(journal(&tenant(&n, a), &job).0.contains(&format!("SOCK={}", a_sock.display())), "slot {a}'s job got its slot's socket");
+        assert!(journal(&tenant(&n, a), &job).0.contains("SOCK=/tmp/sccache.sock"), "slot {a}'s job got its own socket");
         let a_dir = r.layout().tenant(a).job_dir(&job, 1);
+        // Its /tmp is its own folder: the socket's host path.
+        let a_sock = a_dir.join(k2_node::runner::JOB_TMP).join("sccache.sock");
         // Control: root reaches A's server over its socket and sees A's
         // cache and its one compile.
         let ctl = std::process::Command::new(sccache).arg("--show-stats").env_clear().env("SCCACHE_SERVER_UDS", &a_sock).env("PATH", "/usr/bin:/bin").output().unwrap();
@@ -961,7 +964,7 @@ async fn a_tenants_job_runs_as_its_own_user_in_its_own_dirs() {
     assert_eq!((lines[0], lines[1], lines[2]), (uid.to_string().as_str(), uid.to_string().as_str(), "wrote"), "{}", got.out);
     assert!(got.out.contains("k2-jobs-t1.slice"), "its own slice: {}", got.out);
     assert!(got.out.contains("USER=k2job-1"));
-    assert!(got.out.contains(&format!("UDS={}", l.tenant(1).sccache_socket().display())));
+    assert!(got.out.contains("UDS=/tmp/sccache.sock"), "its own sccache socket, in its own /tmp: {}", got.out);
     let tc = run(&n, 1, "tool", &["/bin/cat", &l.toolchains().join("bin/tool.txt").display().to_string()]).await;
     assert_eq!(tc.out, "toolchain", "the node's toolchains are readable");
     let w = run(&n, 1, "tool-w", &["/bin/sh", "-c", &format!("echo x > {} && echo WROTE || echo REFUSED", l.toolchains().join("bin/x").display())]).await;
@@ -1151,6 +1154,7 @@ async fn userns_and_the_denylist_are_walled_for_team_own_and_owner_jobs() {
             netns_dummies: vec![],
             userns,
             no_addr_filter,
+            fixed_src_mount: false,
         };
         match start_raw(&r, s) {
             JobAnswer::Refused(e) => assert_eq!(e.code, k2_node_proto::userns::codes::USERNS_OWNER_ONLY, "team slot userns={userns} no_addr_filter={no_addr_filter}: {}", e.message),

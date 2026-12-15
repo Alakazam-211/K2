@@ -27,9 +27,10 @@
 //!
 //! Each is ended with SIGTERM, a grace period, then SIGKILL, re-checked by
 //! its start time right before each signal (a reused pid is never hit).
-//! Never touched: the node itself and its process group, `sccache` (the
-//! slot's shared compile server), any `k2-node` process (holders, the
-//! egress proxy), and other users' processes.
+//! Never touched: the node itself and its process group, any `k2-node`
+//! process (holders, the egress proxy), and other users' processes. A
+//! job's `sccache` server is its own since 0.47.6 (its socket is in the
+//! job's folder): it ends with the job.
 //!
 //! [`leftovers`] is the node's check: processes of the job user that look
 //! like job processes and that no live job owns. Reported in the node's
@@ -481,7 +482,7 @@ mod tests {
     fn spared_programs_and_the_node_are_never_targets() {
         let mut s = row(600, 500, 500);
         s.exe = Some("/var/k2node/toolchains/bin/sccache".into());
-        assert!(spared(&s));
+        assert!(!spared(&s), "0.47.6: a job's own sccache server is no longer spared");
         s.exe = Some("/usr/local/bin/k2-node".into());
         assert!(spared(&s), "holders and the egress proxy");
         assert!(!spared(&row(601, 500, 500)));

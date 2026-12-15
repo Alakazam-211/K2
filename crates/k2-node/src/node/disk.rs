@@ -370,6 +370,8 @@ pub struct Evicted {
     pub warm: u32,
     pub caches: u32,
     pub job_dirs: u32,
+    /// Projects' sccache, cargo home and bun cache (0.47.6).
+    pub project_caches: u32,
     pub bytes: u64,
 }
 
@@ -378,13 +380,17 @@ impl Evicted {
         self.warm += o.warm;
         self.caches += o.caches;
         self.job_dirs += o.job_dirs;
+        self.project_caches += o.project_caches;
         self.bytes = self.bytes.saturating_add(o.bytes);
     }
 
     /// `2 warm slots and 1 job cache, 14 GB`; `None` when nothing went.
     fn what(&self) -> Option<String> {
         let count = |n: u32, one: &str| (n > 0).then(|| format!("{n} {one}{}", if n == 1 { "" } else { "s" }));
-        let parts: Vec<String> = [count(self.warm, "warm slot"), count(self.caches, "job cache"), count(self.job_dirs, "ended job folder")].into_iter().flatten().collect();
+        let parts: Vec<String> = [count(self.warm, "warm slot"), count(self.caches, "job cache"), count(self.project_caches, "project build cache"), count(self.job_dirs, "ended job folder")]
+            .into_iter()
+            .flatten()
+            .collect();
         if parts.is_empty() {
             return None;
         }
@@ -470,6 +476,8 @@ pub fn coldest_to_evict(cold: &[Cold], used: u64, share: u64) -> Vec<usize> {
 enum Victim {
     Slot(Idle),
     Cache(super::job_cache::Found),
+    /// A project's sccache, cargo home and bun cache (0.47.6).
+    Project(super::project_cache::IdleProject),
 }
 
 /// One idle warm slot: its server's slot, project cache, project key,
@@ -1062,11 +1070,16 @@ impl Node {
                         let (n, f) = (self.clone(), f.clone());
                         tokio::task::spawn_blocking(move || n.evict_job_cache(&f)).await.unwrap_or(false)
                     }
+                    Victim::Project(p) => {
+                        let (n, p) = (self.clone(), p.clone());
+                        tokio::task::spawn_blocking(move || n.evict_project_cache(&p)).await.unwrap_or(false)
+                    }
                 };
                 if done {
                     match victims[*i] {
                         Victim::Slot(_) => gone.warm += 1,
                         Victim::Cache(_) => gone.caches += 1,
+                        Victim::Project(_) => gone.project_caches += 1,
                     }
                     gone.bytes = gone.bytes.saturating_add(cold[*i].bytes);
                 }
@@ -1114,6 +1127,11 @@ impl Node {
         for (f, bytes) in tokio::task::spawn_blocking(move || n.idle_job_caches(&ten)).await.unwrap_or_default() {
             cold.push(Cold { bytes, used_at: f.meta.used_at });
             victims.push(Victim::Cache(f));
+        }
+        let (n, slot) = (self.clone(), t.slot);
+        for p in tokio::task::spawn_blocking(move || n.idle_project_caches(Some(slot), true)).await.unwrap_or_default() {
+            cold.push(Cold { bytes: p.bytes, used_at: p.used_at });
+            victims.push(Victim::Project(p));
         }
         (victims, cold)
     }
@@ -1231,6 +1249,17 @@ impl Node {
             .unwrap_or(0);
             if gone > 0 {
                 crate::nlog!("disk low ({} free, floor {}): evicted {gone} idle job cache(s)", gib(free), gib(floor));
+            }
+            free = self.disk_free_bytes();
+        }
+        // Then idle projects' build caches (sccache, cargo home, bun
+        // cache), least recently used first: their next job fills them.
+        if free < floor.saturating_add(RECLAIM_MARGIN) {
+            let n = self.clone();
+            let target = floor.saturating_add(RECLAIM_MARGIN);
+            let gone = tokio::task::spawn_blocking(move || n.evict_project_caches_for_disk(|| n.disk_free_bytes() >= target)).await.unwrap_or(0);
+            if gone > 0 {
+                crate::nlog!("disk low ({} free, floor {}): evicted {gone} idle project build cache(s)", gib(free), gib(floor));
             }
             free = self.disk_free_bytes();
         }
@@ -1672,7 +1701,7 @@ mod tests {
         assert!(c2.join("pa/target-1/x").exists() && c2.join("pc/target-1/x").exists(), "another tenant's data is never touched");
         // The report line, and what `get` reads back for this job's window.
         let ev = n.evicted_since(1, 0);
-        assert_eq!(ev, Evicted { warm: 1, caches: 1, job_dirs: 0, bytes: 6 << 20 });
+        assert_eq!(ev, Evicted { warm: 1, caches: 1, job_dirs: 0, project_caches: 0, bytes: 6 << 20 });
         assert_eq!(ev.line().unwrap(), "evicted 1 warm slot and 1 job cache, 0.0 GiB, to fit this server's disk share on the node");
         assert_eq!(n.evicted_since(1, n.now() + 10), Evicted::default(), "only since the job started");
         assert!(n.tenant_disk_used(1).unwrap() <= 4 << 20, "the measure the offer carries");
@@ -1699,7 +1728,7 @@ mod tests {
     /// job alone is over it.
     #[test]
     fn the_tenant_disk_full_detail_says_what_happened() {
-        let d = tenant_disk_full_detail(40 << 30, 312 << 30, 300 << 30, &Evicted { warm: 2, caches: 1, job_dirs: 0, bytes: 12 << 30 });
+        let d = tenant_disk_full_detail(40 << 30, 312 << 30, 300 << 30, &Evicted { warm: 2, caches: 1, job_dirs: 0, project_caches: 0, bytes: 12 << 30 });
         assert!(d.contains("share on the node is 40 GiB"), "{d}");
         assert!(d.contains("held 312 GiB") && d.contains("300 GiB of it this job's"), "{d}");
         assert!(d.contains("evicted 2 warm slots and 1 job cache, 12 GiB first"), "{d}");

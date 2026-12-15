@@ -648,7 +648,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     let (repo, first, second) = temp_repo();
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
-    let mut p = plan("s1", &["/bin/sh", "-c", "cat a.txt; pwd; echo $CARGO_TARGET_DIR"]);
+    let mut p = plan("s1", &["/bin/sh", "-c", "cat a.txt; pwd; echo $CARGO_TARGET_DIR; echo $BUN_INSTALL_CACHE_DIR; echo $SCCACHE_SERVER_UDS"]);
     p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
@@ -663,6 +663,12 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     assert_eq!(lines[0], "two");
     assert_eq!(lines[1], n.layout.job_dir("s1", 1).join("src").display().to_string());
     assert_eq!(lines[2], n.layout.project_cache(&fk(&n, "pk1")).join("target-1").display().to_string());
+    // 0.47.6: bun's cache is the project's, and the sccache server the
+    // job's own (in its folder: never one another project's job started).
+    assert_eq!(lines[3], n.layout.project_cache(&fk(&n, "pk1")).join("bun-cache").display().to_string());
+    assert!(std::path::Path::new(lines[3]).is_dir(), "made for the job");
+    assert!(lines[4].starts_with(&n.layout.job_dir("s1", 1).display().to_string()), "its own sccache socket: {out}");
+    assert!(n.layout.project_cache(&fk(&n, "pk1")).join(k2_node::node::project_cache::USED_STAMP).exists(), "the project's caches were used now");
     let running = states_of(&fr, "s1").into_iter().find(|s| s.src.is_some()).expect("a state with src");
     let src = running.src.unwrap();
     assert_eq!(src.commit, second);
@@ -679,7 +685,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     assert_eq!(src.warmth.as_deref(), Some("warm"));
     // A release build (receipt v2, no secrets) never takes the warm slot:
     // its own target and CARGO_HOME, and its receipt says private.
-    let mut p = plan("s3", &["/bin/sh", "-c", "echo $CARGO_TARGET_DIR; echo $CARGO_HOME"]);
+    let mut p = plan("s3", &["/bin/sh", "-c", "echo $CARGO_TARGET_DIR; echo $CARGO_HOME; echo $BUN_INSTALL_CACHE_DIR; echo $SCCACHE_SERVER_UDS"]);
     p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: first.clone(), dirty: None, slots: 1, cold_slot: false });
     p.receipt_v = Some(k2_node_proto::frames::RECEIPT_V2);
     c.send(Frame::Assign(assign(p, 1)));
@@ -688,6 +694,9 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     let lines: Vec<&str> = out.lines().collect();
     assert!(!lines[0].starts_with(&n.layout.project_cache(&fk(&n, "pk1")).display().to_string()), "not the warm slot: {out}");
     assert!(lines[0].starts_with(&n.layout.job_dir("s3", 1).display().to_string()) && lines[1].starts_with(&n.layout.job_dir("s3", 1).display().to_string()), "job-private: {out}");
+    // 0.47.6: its bun cache and sccache server too.
+    assert_eq!(lines[2], n.layout.job_dir("s3", 1).join("cache/bun-cache").display().to_string(), "{out}");
+    assert!(lines[3].starts_with(&n.layout.job_dir("s3", 1).display().to_string()), "{out}");
     let src = states_of(&fr, "s3").into_iter().rev().find_map(|s| s.src).unwrap();
     assert_eq!((src.slot, src.warmth.as_deref()), (None, Some("private")));
 }

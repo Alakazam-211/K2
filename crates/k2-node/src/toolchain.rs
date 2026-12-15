@@ -1257,6 +1257,7 @@ const HINTED_TOOLS: &[(&str, &str)] = &[
     ("go", "go"),
     ("java", "java"),
     ("cmake", "cmake@3"),
+    ("sccache", "sccache"),
     ("cargo", "rust@stable"),
     ("rustc", "rust@stable"),
 ];

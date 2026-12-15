@@ -31,7 +31,7 @@
 //!
 //! **Supported tools.** A plain tool name must be one the node knows how
 //! to install and check ([`SUPPORTED_TOOLS`]: node, python, go, java,
-//! bun, deno, zig, cmake, ninja, protoc, uv, pnpm); anything else is
+//! bun, deno, zig, cmake, ninja, protoc, uv, pnpm, sccache); anything else is
 //! refused with [`TOOL_UNSUPPORTED`] before the job starts, never dropped.
 //! The long tail is still reachable by naming a mise backend explicitly
 //! (`aqua:owner/repo@1`, `npm:prettier@3`, …; [`ALLOWED_BACKENDS`]).
@@ -65,6 +65,9 @@ pub const SUPPORTED_TOOLS: &[(&str, &[&str])] = &[
     ("protoc", &["protoc"]),
     ("uv", &["uv"]),
     ("pnpm", &["pnpm"]),
+    // 0.47.6: a compile cache in the project's own `SCCACHE_DIR`, behind a
+    // server socket of the job's own. Opt-in: the job sets RUSTC_WRAPPER.
+    ("sccache", &["sccache"]),
 ];
 
 /// Tools k2-node installs itself from a pinned, sha256-checked download
@@ -823,6 +826,17 @@ mod tests {
         // Malformed stays need_invalid; rust/nextest/sys are their own kinds.
         assert_eq!(parse_all(&["node@;x"]).unwrap_err().code, NEED_INVALID);
         assert_eq!(parse_all(&["rust@stable", "cargo-nextest", "sys:cmake"]).unwrap().len(), 3);
+    }
+
+    /// 0.47.6: `--needs sccache` (or `sccache@0.10`) is a plain tool the
+    /// node installs and checks for its `sccache` command.
+    #[test]
+    fn sccache_is_a_supported_tool() {
+        let ok = parse_all(&["sccache", "rust@stable"]).unwrap();
+        assert_eq!(ok[0], Need::Tool { tool: "sccache".into(), version: "latest".into() });
+        assert_eq!(parse_all(&["sccache@0.10"]).unwrap()[0], Need::Tool { tool: "sccache".into(), version: "0.10".into() });
+        assert_eq!(expected_bins("sccache"), &["sccache"]);
+        assert!(supported_list().contains("sccache@<v>"), "{}", supported_list());
     }
 
     #[test]

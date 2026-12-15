@@ -27,7 +27,7 @@ pub struct EnvInputs<'a> {
     pub job_home: &'a Path,
     pub job_tmp: &'a Path,
     pub target_dir: &'a Path,
-    /// Warm caches (`sccache/`, `cargo-home/` inside): the project's
+    /// Warm caches (`sccache/`, `cargo-home/`, `bun-cache/` inside): the project's
     /// `cache/<project_key>/` or, with no code, the job's own dir. Never
     /// node-wide and never named by anything the submitter picks (V28/V29):
     /// the project key is the controller's hash of its own workspace id.
@@ -39,9 +39,9 @@ pub struct EnvInputs<'a> {
     pub tool_paths: &'a [PathBuf],
     /// Toolchain env resolved for this job (`RUSTUP_TOOLCHAIN`, `MISE_*`).
     pub tool_env: &'a [(String, String)],
-    /// The job's server's sccache socket (`SCCACHE_SERVER_UDS`, V63): its
-    /// slot's `tmp/sccache.sock`, so a build never attaches to another
-    /// server's sccache on `127.0.0.1:4226`.
+    /// The job's own sccache socket (`SCCACHE_SERVER_UDS`, V63;
+    /// [`job_sccache_socket`]), so a build never attaches to another job's
+    /// sccache (another project's `SCCACHE_DIR`) or to `127.0.0.1:4226`.
     pub sccache_socket: Option<&'a Path>,
     /// The job's own code checkout (`jobs/<id>/src`), when it has one: git
     /// may read it although the job user doesn't own it (see
@@ -71,10 +71,14 @@ pub fn job_env(i: &EnvInputs<'_>) -> Result<Vec<(String, String)>, (String, Stri
         // The registry and git checkouts cargo downloads: per project, so
         // one tenant can't plant a crate source another builds from. The
         // rustup proxies stay in toolchains/cargo/bin (on PATH, read-only).
-        ("CARGO_HOME".into(), cache_paths(i.cache_dir).1.display().to_string()),
+        ("CARGO_HOME".into(), cache_paths(i.cache_dir).cargo_home.display().to_string()),
         ("RUSTUP_HOME".into(), tc.join("rustup").display().to_string()),
         ("CARGO_TARGET_DIR".into(), i.target_dir.display().to_string()),
-        ("SCCACHE_DIR".into(), cache_paths(i.cache_dir).0.display().to_string()),
+        ("SCCACHE_DIR".into(), cache_paths(i.cache_dir).sccache.display().to_string()),
+        // Bun's package cache: per project like CARGO_HOME (a secret job's
+        // and a release build's in their own folder), so installs are warm
+        // on any node without `--cache` and its sticky placement.
+        ("BUN_INSTALL_CACHE_DIR".into(), cache_paths(i.cache_dir).bun_cache.display().to_string()),
         ("TMPDIR".into(), i.job_tmp.display().to_string()),
         ("LANG".into(), lang.into()),
         ("CI".into(), "1".into()),
@@ -125,8 +129,19 @@ pub fn target_dir_line(env: &[(String, String)], fallback: &Path) -> String {
 /// macOS `/var` is `/private/var`). A `GIT_CONFIG_COUNT` that isn't a number
 /// is the submitter's own (git refuses it anyway): left as it is.
 pub fn git_safe_directory(env: &mut Vec<(String, String)>, src: &Path) {
+    git_safe_paths(env, src, true)
+}
+
+/// [`git_safe_directory`] for a path inside the job's unit that the host
+/// doesn't have (`/work/src`, the fixed checkout mount): listed as given,
+/// never resolved on the host.
+pub fn git_safe_directory_in_unit(env: &mut Vec<(String, String)>, path: &Path) {
+    git_safe_paths(env, path, false)
+}
+
+fn git_safe_paths(env: &mut Vec<(String, String)>, src: &Path, resolve: bool) {
     let mut paths = vec![src.display().to_string()];
-    if let Ok(real) = std::fs::canonicalize(src) {
+    if let Some(real) = resolve.then(|| std::fs::canonicalize(src).ok()).flatten() {
         let real = real.display().to_string();
         if !paths.contains(&real) {
             paths.push(real);
@@ -166,10 +181,64 @@ pub fn git_config_append(env: &mut Vec<(String, String)>, entries: &[(String, St
     true
 }
 
-/// `(SCCACHE_DIR, CARGO_HOME)` inside a cache dir.
-pub fn cache_paths(cache_dir: &Path) -> (PathBuf, PathBuf) {
-    (cache_dir.join("sccache"), cache_dir.join("cargo-home"))
+/// The warm caches inside a cache dir (a project's, a fork's or a job's
+/// own).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachePaths {
+    /// `SCCACHE_DIR`.
+    pub sccache: PathBuf,
+    /// `CARGO_HOME`.
+    pub cargo_home: PathBuf,
+    /// `BUN_INSTALL_CACHE_DIR`.
+    pub bun_cache: PathBuf,
 }
+
+impl CachePaths {
+    pub fn all(&self) -> [&Path; 3] {
+        [&self.sccache, &self.cargo_home, &self.bun_cache]
+    }
+}
+
+/// The folder names of [`CachePaths`] inside a cache dir.
+pub const CACHE_DIR_NAMES: [&str; 3] = ["sccache", "cargo-home", "bun-cache"];
+
+pub fn cache_paths(cache_dir: &Path) -> CachePaths {
+    CachePaths { sccache: cache_dir.join(CACHE_DIR_NAMES[0]), cargo_home: cache_dir.join(CACHE_DIR_NAMES[1]), bun_cache: cache_dir.join(CACHE_DIR_NAMES[2]) }
+}
+
+/// The job's own sccache server socket (`SCCACHE_SERVER_UDS`). sccache
+/// reads `SCCACHE_DIR` once, when its server starts, so a server shared
+/// by two projects (the slot's socket, before 0.47.6) let the second
+/// project's builds read and write the first's cache. Each job's is its
+/// own now, and it shares only the project's cache on disk:
+/// - Linux wall (`unit`): `/tmp/sccache.sock` inside the unit, which is
+///   the job's own `tmp/` folder bound over `/tmp`; it ends with the unit.
+/// - macOS and no wall: the job's `tmp/sccache.sock`, or `<job>/sc.sock`
+///   when that is too long for a socket address (macOS: 104 bytes, the
+///   real path counts); the job-end sweep ends the server.
+pub fn job_sccache_socket(unit: bool, dirs: &JobDirs) -> PathBuf {
+    if unit {
+        return PathBuf::from("/tmp/sccache.sock");
+    }
+    let fits = |p: &Path| {
+        let real = match (p.parent().map(std::fs::canonicalize), p.file_name()) {
+            (Some(Ok(d)), Some(name)) => d.join(name).as_os_str().len(),
+            _ => 0,
+        };
+        p.as_os_str().len().max(real) < SUN_PATH_MAX
+    };
+    let first = dirs.tmp.join("sccache.sock");
+    let short = dirs.root.join("sc.sock");
+    if fits(&first) || !fits(&short) {
+        first
+    } else {
+        short
+    }
+}
+
+/// The longest socket path both OSes take (macOS `sun_path` is 104 bytes
+/// with its NUL; Linux 108).
+pub const SUN_PATH_MAX: usize = 104;
 
 fn tool_path(first: &[PathBuf], base: &str) -> String {
     let mut parts: Vec<String> = first.iter().map(|p| p.display().to_string()).collect();
@@ -320,6 +389,25 @@ pub fn default_sampler() -> Arc<dyn RssSampler> {
 pub const JOB_TMP: &str = "tmp";
 pub const JOB_VAR_TMP: &str = "var-tmp";
 
+/// Under the Linux wall (0.47.6, `fixed_src_mount`): the job's checkout
+/// (`<job>/src`) is bound at this path in its unit, on a tmpfs the unit
+/// gets at [`UNIT_WORK`]. Every job of a project builds from the same
+/// path, so cargo's fingerprints (absolute source paths, a path in an
+/// env a build script reads) match the warm slot's last build.
+pub const UNIT_WORK: &str = "/work";
+pub const UNIT_SRC: &str = "/work/src";
+
+/// A host path under the job's checkout `src` as the unit sees it with
+/// the fixed mount (`<job>/src/a/b` → `/work/src/a/b`); any other path as
+/// it is (it isn't moved).
+pub fn unit_path(host: &Path, src: &Path) -> PathBuf {
+    match host.strip_prefix(src) {
+        Ok(rel) if rel.as_os_str().is_empty() => PathBuf::from(UNIT_SRC),
+        Ok(rel) => Path::new(UNIT_SRC).join(rel),
+        Err(_) => host.to_path_buf(),
+    }
+}
+
 /// Job dir parts.
 pub struct JobDirs {
     pub root: PathBuf,
@@ -424,6 +512,63 @@ mod tests {
         assert_eq!(get("CARGO_HOME"), "/n/cache/0123456789abcdef/cargo-home");
         assert_eq!(get("RUSTUP_HOME"), "/n/toolchains/rustup");
         assert!(!env.iter().any(|(_, v)| v == "/n/cache/sccache"), "no node-wide sccache any more");
+    }
+
+    /// 0.47.6: bun's install cache is the project's, beside CARGO_HOME (a
+    /// job-private cache dir gives a job-private one), and no `--env`
+    /// names or moves it.
+    #[test]
+    fn the_bun_cache_follows_the_cache_dir_and_extras_cant_move_it() {
+        let home = PathBuf::from("/n");
+        let none = BTreeMap::new();
+        for cache in [PathBuf::from("/n/cache/0123456789abcdef0123456789abcdef"), PathBuf::from("/n/jobs/j1-g1/cache")] {
+            let mut i = inputs(&home, &none);
+            i.cache_dir = &cache;
+            let env = job_env(&i).unwrap();
+            let got: Vec<&String> = env.iter().filter(|(k, _)| k == "BUN_INSTALL_CACHE_DIR").map(|(_, v)| v).collect();
+            assert_eq!(got, vec![&cache.join("bun-cache").display().to_string()], "exactly one, in the cache dir");
+        }
+        let extra = BTreeMap::from([("BUN_INSTALL_CACHE_DIR".to_string(), "/tmp/evil".to_string())]);
+        assert_eq!(job_env(&inputs(&home, &extra)).unwrap_err(), ("env_node_reserved".to_string(), "BUN_INSTALL_CACHE_DIR".to_string()));
+        assert_eq!(cache_paths(Path::new("/c")).all(), [Path::new("/c/sccache"), Path::new("/c/cargo-home"), Path::new("/c/bun-cache")]);
+        assert_eq!(CACHE_DIR_NAMES, ["sccache", "cargo-home", "bun-cache"]);
+    }
+
+    /// 0.47.6: every job's sccache socket is its own (two jobs of one
+    /// slot never share a server, so never each other's SCCACHE_DIR):
+    /// `/tmp/sccache.sock` in a walled unit (its own /tmp), else in its own
+    /// folder, shortened when the folder's path is too long for a socket.
+    #[test]
+    fn each_job_gets_its_own_sccache_socket() {
+        assert_eq!(job_sccache_socket(true, &JobDirs::new(PathBuf::from("/var/lib/k2node/jobs/a-g1"))), PathBuf::from("/tmp/sccache.sock"));
+        // Paths that don't exist: their length as given is what counts.
+        let base = PathBuf::from("/nonexistent-k2/jobs");
+        let (a, b) = (JobDirs::new(base.join("a-g1")), JobDirs::new(base.join("b-g1")));
+        let (sa, sb) = (job_sccache_socket(false, &a), job_sccache_socket(false, &b));
+        assert_ne!(sa, sb, "two jobs, two servers");
+        assert_eq!(sa, a.tmp.join("sccache.sock"), "in its own tmp/");
+        assert!(sa.starts_with(&a.root) && sb.starts_with(&b.root), "each in its own folder: {} {}", sa.display(), sb.display());
+        // A root long enough that tmp/sccache.sock no longer fits: sc.sock.
+        let room = SUN_PATH_MAX - base.as_os_str().len() - "/tmp/sccache.sock".len();
+        let long = JobDirs::new(base.join("j".repeat(room)));
+        assert_eq!(job_sccache_socket(false, &long), long.root.join("sc.sock"));
+        let fits = JobDirs::new(base.join("j".repeat(room - 2)));
+        assert_eq!(job_sccache_socket(false, &fits), fits.tmp.join("sccache.sock"));
+    }
+
+    /// 0.47.6: the fixed mount's paths. `/work/src` (and what's under it)
+    /// goes to git's `safe.directory` as given (the host has no such path
+    /// to resolve), after anything the job set.
+    #[test]
+    fn unit_paths_map_the_checkout_and_git_trusts_them_as_given() {
+        let src = Path::new("/var/lib/k2node/jobs/j-g1/src");
+        assert_eq!(unit_path(src, src), PathBuf::from("/work/src"));
+        assert_eq!(unit_path(&src.join("app/sub"), src), PathBuf::from("/work/src/app/sub"));
+        assert_eq!(unit_path(Path::new("/var/lib/k2node/jobs/j-g1"), src), PathBuf::from("/var/lib/k2node/jobs/j-g1"), "not under src: as it is");
+        let mut env = vec![("GIT_CONFIG_COUNT".to_string(), "1".to_string()), ("GIT_CONFIG_KEY_0".to_string(), "x.y".to_string()), ("GIT_CONFIG_VALUE_0".to_string(), "z".to_string())];
+        git_safe_directory_in_unit(&mut env, Path::new("/work/src"));
+        let get = |k: &str| env.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!((get("GIT_CONFIG_KEY_1"), get("GIT_CONFIG_VALUE_1"), get("GIT_CONFIG_COUNT")), (Some("safe.directory".into()), Some("/work/src".into()), Some("2".into())));
     }
 
     /// The log says where cargo builds, from the env the job gets, so a

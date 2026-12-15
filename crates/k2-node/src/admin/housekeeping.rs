@@ -134,8 +134,8 @@ fn remove(p: &Path, freed: &mut u64, n: &mut u32) {
     }
 }
 
-/// `gc {older_days?, toolchains?}`: job trees and idle warm slots older
-/// than N days (default 3, at least 1); download caches with
+/// `gc {older_days?, toolchains?}`: job trees, idle warm slots and idle
+/// projects' build caches older than N days (default 3, at least 1); download caches with
 /// `toolchains: true`. Never touches a running job or a busy slot.
 pub async fn gc(node: &Node, args: &Value) -> Result<Value, AdminRefusal> {
     super::exec::only_keys(args, &["older_days", "toolchains"])?;
@@ -179,6 +179,10 @@ pub async fn gc_run(node: &Node, days: i64, toolchains: bool) -> Result<Value, A
         slots += 1;
         let _ = dir;
     }
+    // Idle projects' build caches (sccache, cargo home, bun cache) no job
+    // took since the cutoff (0.47.6).
+    let project_caches = node.gc_project_caches(cutoff);
+    freed += project_caches.iter().map(|(_, b)| b).sum::<u64>();
     if toolchains {
         if !running.is_empty() {
             return Err(AdminRefusal::new(code::BUSY, "jobs are running; clear toolchain caches when the node is idle"));
@@ -190,7 +194,7 @@ pub async fn gc_run(node: &Node, days: i64, toolchains: bool) -> Result<Value, A
             }
         }
     }
-    Ok(json!({"older_days": days, "freed_bytes": freed, "job_dirs": job_dirs, "slots": slots, "caches": caches}))
+    Ok(json!({"older_days": days, "freed_bytes": freed, "job_dirs": job_dirs, "slots": slots, "caches": caches, "project_caches": project_caches.len()}))
 }
 
 /// `k2-node gc` on the machine: the owner (a `k2nodectl` member, or
@@ -321,6 +325,12 @@ mod tests {
         let slot = layout.project_cache("pk1").join("target-1");
         std::fs::create_dir_all(slot.join("debug")).unwrap();
         std::fs::write(slot.join("debug/app"), vec![0u8; 4096]).unwrap();
+        // 0.47.6: an idle project's build caches go too.
+        let pc = layout.project_cache("pk2");
+        for d in ["bun-cache/pkg", "sccache/a", "cargo-home/registry"] {
+            std::fs::create_dir_all(pc.join(d)).unwrap();
+            std::fs::write(pc.join(d).join("f"), vec![0u8; 4096]).unwrap();
+        }
         let mut a = crate::ledger::tests::assign("live", 1);
         a.plan.argv = vec!["/bin/sleep".into(), "30".into()];
         a.fence.plan_digest = a.plan.digest().unwrap();
@@ -338,8 +348,9 @@ mod tests {
         assert!(out.ok, "{out:?}");
         assert_eq!(out.id, "cli-0001");
         let r = out.result.unwrap();
-        assert_eq!((r["job_dirs"].as_u64(), r["slots"].as_u64()), (Some(1), Some(1)), "{r}");
+        assert_eq!((r["job_dirs"].as_u64(), r["slots"].as_u64(), r["project_caches"].as_u64()), (Some(1), Some(1), Some(1)), "{r}");
         assert!(!old.exists() && !slot.exists());
+        assert!(["bun-cache", "sccache", "cargo-home"].iter().all(|d| !pc.join(d).exists()), "the idle project's caches went");
         assert!(layout.job_dir("live", 1).exists(), "a running job's tree stays");
         assert!(!process_gc_request(&n).await, "the same id runs once");
         // A bad request is answered (once), not run.

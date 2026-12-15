@@ -66,6 +66,9 @@ mod offer;
 pub mod owner_swap;
 pub mod pkgreq;
 pub mod provenance;
+pub mod project_cache;
+#[cfg(test)]
+mod project_cache_tests;
 pub mod roster;
 mod run;
 mod sim_glue;
@@ -153,6 +156,10 @@ pub struct NodeOptions {
     /// `userns` start for the owner (`Ready.userns`, 0.46.18)? `None` =
     /// ask it with `exec_stdin` (tests set it).
     pub exec_userns: Option<bool>,
+    /// Does the executor mount a job's checkout at the fixed `/work/src`
+    /// (`Ready.fixed_src_mount`, 0.47.6)? `None` = ask it with
+    /// `exec_stdin` (tests set it).
+    pub exec_fixed_src: Option<bool>,
     /// How long a job waits for its secret env (SE18; tests shorten it).
     pub secret_wait: Duration,
     /// The `k2-node` binary that runs `job-hold` (§5.2): set, jobs not
@@ -236,6 +243,7 @@ impl NodeOptions {
             exec_cpu_weight: None,
             exec_netns: None,
             exec_userns: None,
+            exec_fixed_src: None,
             secret_wait: Duration::from_secs(k2_node_proto::secret::NEED_TIMEOUT_SECS),
             job_holder: default_job_holder(),
             tenant_adopt_wait: adopt::TENANT_ADOPT_WAIT,
@@ -271,6 +279,8 @@ pub struct ExecCaps {
     /// Walls user namespaces in every unit; runs the owner's `--userns`
     /// jobs without that wall (0.46.18).
     pub userns: bool,
+    /// Mounts a job's checkout at `/work/src` in its unit (0.47.6).
+    pub fixed_src_mount: bool,
     /// Root's `[microvm]` wall says a VM may start now
     /// (`Ready.microvm.ready`; pool PRD S2). No `[microvm]`, an older
     /// executor or any error: false. Never set from the node's own
@@ -297,6 +307,7 @@ pub async fn probe_exec_caps(admin_socket: &Path) -> ExecCaps {
             netns,
             userns,
             microvm,
+            fixed_src_mount,
             ..
         })) => ExecCaps {
             stdin,
@@ -307,6 +318,7 @@ pub async fn probe_exec_caps(admin_socket: &Path) -> ExecCaps {
             cpu_weight,
             netns,
             userns,
+            fixed_src_mount,
             microvm: microvm.is_some_and(|m| m.ready),
         },
         _ => ExecCaps::default(),
@@ -552,6 +564,10 @@ pub struct Node {
     /// 0.46.18: the executor's `Ready.userns` (asked with `exec_stdin`).
     /// Without it the node offers no `job-userns`.
     pub exec_userns: std::sync::atomic::AtomicBool,
+    /// 0.47.6: the executor's `Ready.fixed_src_mount` (asked with
+    /// `exec_stdin`): a walled job with code runs in `/work/src`, the same
+    /// path every time, so its warm slot stays warm.
+    pub exec_fixed_src: std::sync::atomic::AtomicBool,
     /// Pool microVM jobs (S2): root's `Ready.microvm.ready` (asked with
     /// `exec_stdin`). Only root's answer sets it: no option, no config.
     /// [`Node::microvm_offered`] needs it.
@@ -715,6 +731,7 @@ impl Node {
         let exec_cpu_weight = opts.exec_cpu_weight.unwrap_or(probed.cpu_weight);
         let exec_netns = opts.exec_netns.unwrap_or(probed.netns);
         let exec_userns = opts.exec_userns.unwrap_or(probed.userns);
+        let exec_fixed_src = opts.exec_fixed_src.unwrap_or(probed.fixed_src_mount);
         let facts = opts.facts.clone().unwrap_or_else(|| machine_facts(&layout));
         let policy = Policy::resolve(&config::PolicyFile::default(), &facts)?;
         let cgroups = if opts.use_cgroups { Cgroups::detect() } else { None };
@@ -762,6 +779,7 @@ impl Node {
             exec_cpu_weight: std::sync::atomic::AtomicBool::new(exec_cpu_weight),
             exec_netns: std::sync::atomic::AtomicBool::new(exec_netns),
             exec_userns: std::sync::atomic::AtomicBool::new(exec_userns),
+            exec_fixed_src: std::sync::atomic::AtomicBool::new(exec_fixed_src),
             exec_microvm: std::sync::atomic::AtomicBool::new(probed.microvm),
             job_caches_busy: Mutex::new(job_cache::Busy::default()),
             job_cache_holds: Mutex::new(HashMap::new()),
@@ -843,7 +861,7 @@ impl Node {
         if self.opts.exec_stdin.is_some() || !matches!(self.wall, Wall::JobUser { .. }) {
             return false;
         }
-        let ExecCaps { stdin, job_uid, gpus, gpu_usage, gens_wall, cpu_weight, netns, userns, microvm } = probe_exec_caps(&self.opts.admin_socket).await;
+        let ExecCaps { stdin, job_uid, gpus, gpu_usage, gens_wall, cpu_weight, netns, userns, fixed_src_mount, microvm } = probe_exec_caps(&self.opts.admin_socket).await;
         let mut changed = self.exec_stdin.swap(stdin, std::sync::atomic::Ordering::SeqCst) != stdin;
         if self.opts.exec_job_uid.is_none() {
             changed |= self.exec_job_uid.swap(job_uid, std::sync::atomic::Ordering::SeqCst) != job_uid;
@@ -871,6 +889,10 @@ impl Node {
         }
         if self.opts.exec_userns.is_none() {
             changed |= self.exec_userns.swap(userns, std::sync::atomic::Ordering::SeqCst) != userns;
+        }
+        // Not in the offer: only where this node starts a job's unit.
+        if self.opts.exec_fixed_src.is_none() {
+            self.exec_fixed_src.store(fixed_src_mount, std::sync::atomic::Ordering::SeqCst);
         }
         // Pool microVM jobs (S2): root's wall may have gone unready (clock,
         // KVM, config); the offer follows within a probe. No override.

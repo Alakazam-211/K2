@@ -43,6 +43,9 @@ pub const NODE_SET_VARS: &[&str] = &[
     "RUSTUP_HOME",
     "CARGO_TARGET_DIR",
     "SCCACHE_DIR",
+    // Bun's install cache, per project like `CARGO_HOME` (0.47.6): one
+    // workspace's job can't plant a package another's installs from.
+    "BUN_INSTALL_CACHE_DIR",
     "TMPDIR",
     "LANG",
     "CI",
@@ -195,6 +198,8 @@ mod tests {
         assert_eq!(env_name_refusal("SCCACHE_SERVER_UDS"), Some("env_node_reserved"));
         assert_eq!(env_name_refusal("SCCACHE_SERVER_PORT"), Some("env_node_reserved"));
         assert_eq!(env_name_refusal("SCCACHE_CACHE_SIZE"), None, "other sccache knobs stay the agent's");
+        assert_eq!(env_name_refusal("BUN_INSTALL_CACHE_DIR"), Some("env_node_reserved"), "the project's bun cache is the node's to name");
+        assert_eq!(env_name_refusal("RUSTC_WRAPPER"), None, "sccache stays opt-in: the job sets RUSTC_WRAPPER itself");
         assert_eq!(env_name_refusal("RUST_LOG"), None);
         assert_eq!(env_name_refusal("NEXTEST_PROFILE"), None);
         assert_eq!(env_name_refusal("1BAD"), Some("env_name_invalid"));

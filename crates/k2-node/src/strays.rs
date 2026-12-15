@@ -16,9 +16,11 @@
 //! re-checked against the start time recorded when it was found, so a
 //! reused pid is never hit. They go into the job's own log.
 //!
-//! Never touched: the node itself and its process group, other users'
-//! processes (a tenant job's own user is the root executor's to stop), and
-//! `sccache` (the slot's shared compile server, V63: other jobs use it).
+//! Never touched: the node itself and its process group, and other users'
+//! processes (a tenant job's own user is the root executor's to stop).
+//! `sccache` was spared while a slot shared one server (V63); since 0.47.6
+//! each job starts its own, on a socket in its own folder, and it ends
+//! with the job like any other process it left.
 
 use std::path::Path;
 use std::time::Duration;
@@ -33,8 +35,9 @@ pub struct Stray {
     pub cmd: String,
 }
 
-/// Programs never ended here (shared beyond one job).
-pub const SPARED: &[&str] = &["sccache"];
+/// Programs never ended here (shared beyond one job). None today: a job's
+/// sccache server is its own (0.47.6).
+pub const SPARED: &[&str] = &[];
 
 /// `root` and the path it resolves to (`/var` is `/private/var` on macOS,
 /// and the kernel reports the resolved one), each with a trailing `/`.
@@ -273,7 +276,7 @@ mod tests {
         assert!(belongs(Some("/var/k2node/jobs/abc-g1/src"), Some("/bin/sleep"), &argv(&["sleep", "1"]), &r));
         assert!(belongs(None, None, &argv(&["frpc", "--config=/var/k2node/jobs/abc-g1/f.toml"]), &r));
         assert!(!belongs(Some("/var/k2node"), Some("/bin/sleep"), &argv(&["sleep", "1"]), &r));
-        assert!(spared(Some("/var/k2node/toolchains/bin/sccache"), &argv(&["sccache"])));
+        assert!(!spared(Some("/var/k2node/toolchains/bin/sccache"), &argv(&["sccache"])), "0.47.6: a job's own sccache server ends with it");
         assert!(!spared(Some("/bin/sh"), &argv(&["/bin/sh"])));
     }
 

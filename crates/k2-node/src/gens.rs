@@ -583,7 +583,7 @@ fn write_head(lineage_dir: &Path, h: &Head) -> Result<(), String> {
 #[serde(deny_unknown_fields)]
 pub struct Fork {
     pub set: SetId,
-    /// The fork's folder (holds `target/`, `cargo-home/`, `sccache/`).
+    /// The fork's folder (holds `target/`, `cargo-home/`, `sccache/`, `bun-cache/`).
     pub dir: PathBuf,
     /// The lineage, seq and record of the generation forked; `None` cold.
     pub from: Option<(String, u64, GenRecord)>,
@@ -602,7 +602,7 @@ impl Fork {
     pub fn target(&self) -> PathBuf {
         self.dir.join(SET_TARGET)
     }
-    /// The fork's cache dir: `cargo-home/` and `sccache/` in it
+    /// The fork's cache dir: `cargo-home/`, `sccache/` and `bun-cache/` in it
     /// (`runner::cache_paths`).
     pub fn cache_dir(&self) -> PathBuf {
         self.dir.clone()
@@ -756,7 +756,7 @@ impl Gens {
         if from.is_none() {
             new_set_dir(self.fs.clone, ask.dst)?;
         }
-        for d in [SET_TARGET, "cargo-home", "sccache"] {
+        for d in [SET_TARGET, "cargo-home", "sccache", "bun-cache"] {
             let p = ask.dst.join(d);
             if !p.is_dir() {
                 std::fs::create_dir(&p).map_err(|e| format!("create {}: {e}", p.display()))?;

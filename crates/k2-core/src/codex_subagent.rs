@@ -197,8 +197,11 @@ pub fn root_of_rollout(path: &Path, cwd: &str) -> Option<Root> {
     root_of_payload(&payload, cwd)
 }
 
-fn memo() -> &'static Mutex<HashMap<(String, String), Option<Root>>> {
-    static M: OnceLock<Mutex<HashMap<(String, String), Option<Root>>>> = OnceLock::new();
+/// Each (id, folder)'s answer from [`root_of_id`].
+type Memo = Mutex<HashMap<(String, String), Option<Root>>>;
+
+fn memo() -> &'static Memo {
+    static M: OnceLock<Memo> = OnceLock::new();
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 

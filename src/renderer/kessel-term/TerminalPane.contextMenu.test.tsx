@@ -8,8 +8,12 @@
 // the I/O boundaries of TerminalPane.macTextShortcuts.test.tsx mocked.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, waitFor } from '@testing-library/react'
 import { TabVisibilityContext } from '@/contexts/TabVisibilityContext'
+
+// On a busy machine running the whole suite, the async clipboard path can
+// take longer than waitFor's 1 s default (one release gate failed on it).
+configure({ asyncUtilTimeout: 5_000 })
 
 const h = vi.hoisted(() => ({
   sockets: [] as Array<{ sent: string[]; onmessage: ((e: { data: string }) => void) | null }>,

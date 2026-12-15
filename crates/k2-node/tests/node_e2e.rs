@@ -1007,16 +1007,17 @@ async fn rss_over_the_cap_kills_the_job() {
     assert_eq!((s.state, s.reason.as_deref()), (JobState::Failed, Some("mem_cap")));
 }
 
-/// 0.47.6: one reading over the cap (a build's short spike) doesn't end
-/// the job: it runs to its end (the kills on a 12 GB Mac mini at 12.4G of
-/// 12.0G were each one 1 s reading).
+/// 0.47.6: one reading over the cap (a build's short spike, here 120%)
+/// doesn't end the job: it runs to its end (the kills on a 12 GB Mac mini
+/// at 12.4G of 12.0G were each one 1 s reading). One reading at or above
+/// 150% is a runaway: `rss_over_the_cap_kills_the_job` above.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_rss_reading_over_the_cap_does_not_kill_the_job() {
     struct Spike(std::sync::atomic::AtomicU32);
     impl k2_node::runner::RssSampler for Spike {
         fn group_rss(&self, _pgid: i32) -> Option<u64> {
             let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Some(if n == 1 { 1 << 50 } else { 1 << 20 })
+            Some(if n == 1 { (1 << 30) + (1 << 30) / 5 } else { 1 << 20 })
         }
     }
     let spike = std::sync::Arc::new(Spike(std::sync::atomic::AtomicU32::new(0)));
@@ -1029,7 +1030,9 @@ async fn one_rss_reading_over_the_cap_does_not_kill_the_job() {
     .await;
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
-    c.send(Frame::Assign(assign(plan("m2", &["/bin/sleep", "2"]), 1)));
+    let mut p = plan("m2", &["/bin/sleep", "2"]);
+    p.limits.mem_bytes = Some(1 << 30);
+    c.send(Frame::Assign(assign(p, 1)));
     let fr = run_to_receipt(&mut c, "m2").await;
     let s = states_of(&fr, "m2").pop().unwrap();
     assert_eq!((s.state, s.exit.as_ref().and_then(|e| e.code)), (JobState::Done, Some(0)), "{s:?}");

@@ -391,8 +391,10 @@ pub struct ResWatch {
     pub source: Source,
     peak_sampled: Option<u64>,
     peak_kernel: Option<u64>,
-    /// 0.47.6: the highest working set read (a cgroup's `memory.stat`).
+    /// 0.47.6: the highest working set read (a cgroup's `memory.stat`)
+    /// while the job ran, and how many such readings there were.
     peak_working: Option<u64>,
+    working_samples: u32,
     cgroup: bool,
     /// cgroup: the last `usage_usec`.
     cpu_usec: Option<u64>,
@@ -429,6 +431,7 @@ impl ResWatch {
             peak_sampled: None,
             peak_kernel: None,
             peak_working: None,
+            working_samples: 0,
             cgroup: false,
             cpu_usec: None,
             per_pid: HashMap::new(),
@@ -468,6 +471,7 @@ impl ResWatch {
         }
         if let Some(w) = r.mem_working {
             self.peak_working = Some(self.peak_working.map_or(w, |k| k.max(w)));
+            self.working_samples = self.working_samples.saturating_add(1);
         }
         if let Some(u) = r.cpu_usec {
             self.cpu_usec = Some(u);
@@ -499,6 +503,13 @@ impl ResWatch {
         }
         self.series_point(at_ms, now, r);
         now
+    }
+
+    /// The reading after the job ended (its kernel peak and CPU total
+    /// still count). Its working set doesn't: what's left at teardown is
+    /// no sample of what the job used while it ran.
+    pub fn fold_last(&mut self, at_ms: u64, r: &Reading) -> Option<u64> {
+        self.fold(at_ms, &Reading { mem_working: None, ..r.clone() })
     }
 
     /// O2: a point when the series' spacing has passed since the last one
@@ -573,9 +584,11 @@ impl ResWatch {
             Some(_) => cpu_source::PS_SAMPLED,
         };
         // The working set only from a cgroup (a process tree's RSS has no
-        // page cache in it: `peak_mem_bytes` is already that).
-        let working = self.peak_working.filter(|_| self.cgroup);
-        JobResources { peak_mem_bytes: peak, mem_source: msrc.into(), cpu_ms: cpu, cpu_source: csrc.into(), mem_limit_bytes: mem_limit, gpu: None, peak_working_bytes: working }
+        // page cache in it: `peak_mem_bytes` is already that), and only
+        // after enough live readings to have seen the job's peak.
+        let enough = self.cgroup && self.working_samples >= crate::memwatch::MIN_WORKING_SAMPLES;
+        let (working, samples) = if enough { (self.peak_working, Some(self.working_samples)) } else { (None, None) };
+        JobResources { peak_mem_bytes: peak, mem_source: msrc.into(), cpu_ms: cpu, cpu_source: csrc.into(), mem_limit_bytes: mem_limit, gpu: None, peak_working_bytes: working, working_samples: samples }
     }
 }
 
@@ -1127,8 +1140,13 @@ mod tests {
         w.fold(0, &first);
         std::fs::write(d.join("memory.stat"), stat(3 << 30, 16 << 30)).unwrap();
         w.fold(1_000, &read_cgroup(&d));
+        w.fold(2_000, &read_cgroup(&d));
+        // Teardown: what's left after the job ended is no sample of it.
+        std::fs::write(d.join("memory.stat"), stat(9 << 30, 0)).unwrap();
+        w.fold_last(3_000, &read_cgroup(&d));
         let r = w.resources(Some(24 << 30));
-        assert_eq!((r.peak_mem_bytes, r.peak_working_bytes, r.mem_source.as_str()), (Some(20 << 30), Some(4 << 30), "memory.peak"), "the highest working set");
+        assert_eq!((r.peak_mem_bytes, r.peak_working_bytes, r.mem_source.as_str()), (Some(20 << 30), Some(4 << 30), "memory.peak"), "the highest live working set");
+        assert_eq!(r.working_samples, Some(3));
         assert_eq!(peak_words(&r), "peak memory 20.0G (memory.peak, working set 4.0G)");
         // On the wire as an extra field; an older node's JSON has none.
         let j = serde_json::to_value(&r).unwrap();
@@ -1140,6 +1158,38 @@ mod tests {
         assert_eq!(r.peak_working_bytes, None, "no memory.stat: no working set");
         assert!(!serde_json::to_string(&r).unwrap().contains("peak_working_bytes"));
         assert_eq!(peak_words(&r), "peak memory 20.0G (memory.peak)");
+    }
+
+    /// 0.47.6 review: a working set read only at teardown (a job shorter
+    /// than the reading tick, or an adopted job that had already ended),
+    /// or from too few live readings, is not reported: its near-zero
+    /// `anon` would shrink the next `--mem auto` below what the job used.
+    /// The raw kernel peak still is.
+    #[test]
+    fn a_teardown_or_short_working_set_is_not_reported() {
+        let cg = |anon: u64| Reading {
+            mem_peak: Some(4 << 30),
+            mem_now: Some(1 << 20),
+            mem_working: Some(anon),
+            cgroup: true,
+            ..Default::default()
+        };
+        // Teardown only: the job ended before any live reading.
+        let mut w = ResWatch::new(Source::Cgroup("/x".into()));
+        w.fold_last(400, &cg(2 << 20));
+        let r = w.resources(Some(8 << 30));
+        assert_eq!((r.peak_mem_bytes, r.peak_working_bytes, r.working_samples), (Some(4 << 30), None, None), "{r:?}");
+        // A sub-interval job: one live reading at its start, then teardown.
+        let mut w = ResWatch::new(Source::Cgroup("/x".into()));
+        w.fold(0, &cg(1 << 20));
+        w.fold(1_000, &cg(3 << 30));
+        w.fold_last(1_200, &cg(1 << 20));
+        assert_eq!(w.resources(None).peak_working_bytes, None, "two live readings are not enough");
+        // A third live reading: reported.
+        w.fold(1_100, &cg(2 << 30));
+        let r = w.resources(None);
+        assert_eq!((r.peak_working_bytes, r.working_samples), (Some(3 << 30), Some(3)));
+        assert_eq!(serde_json::to_value(&r).unwrap()["working_samples"], 3);
     }
 
     /// The group reader sees a real busy group (this process's own: its

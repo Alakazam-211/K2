@@ -215,6 +215,13 @@ pub struct NetworkHost {
 /// Host list rows a result carries (the job log has its own cap).
 pub const MAX_NETWORK_HOSTS: usize = 200;
 
+/// 0.47.6: live working-set readings (taken while the job ran, never the
+/// one at teardown) behind a reported `peak_working_bytes`. Fewer (a job
+/// shorter than ~2 s, an adopted job that had already ended) can miss the
+/// real peak: the node doesn't send one, and right-sizing keeps the raw
+/// peak for a result that has fewer.
+pub const MIN_WORKING_SAMPLES: u32 = 3;
+
 /// CE-14: what one job used, all processes together.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobResources {
@@ -243,6 +250,11 @@ pub struct JobResources {
     /// footprint has no page cache in it) and from an older node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak_working_bytes: Option<u64>,
+    /// 0.47.6: the live readings behind `peak_working_bytes` (sent with
+    /// it). A node sends a working set only after enough of them; the
+    /// controller checks the count again before sizing by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_samples: Option<u32>,
 }
 
 /// GPU jobs S4: a GPU job's GPU, sampled once a second from the device's

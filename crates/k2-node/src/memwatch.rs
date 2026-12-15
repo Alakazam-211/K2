@@ -3,10 +3,13 @@
 //!
 //! - [`MemCapWatch`]: the soft memory cap of a job with no kernel limit
 //!   (macOS, or Linux without a cgroup leaf). One reading over the cap
-//!   never ends the job: a build's short spike over its `--mem` is not an
-//!   overrun. It ends after [`MEM_CAP_CONSECUTIVE`] readings in a row over
-//!   the cap that span at least [`MEM_CAP_MIN_OVER_MS`] (about 2 s at the
-//!   node's 1 s reading); a reading at or under the cap starts over.
+//!   doesn't end the job: a build's short spike over its `--mem` (10-20%
+//!   is what ended good jobs before) is not an overrun. It ends after
+//!   [`MEM_CAP_CONSECUTIVE`] readings in a row over the cap that span at
+//!   least [`MEM_CAP_MIN_OVER_MS`] (about 2 s at the node's 1 s reading);
+//!   a reading at or under the cap starts over. A clear runaway, one
+//!   reading at or above [`MEM_CAP_RUNAWAY_PCT`]% of the cap, ends it
+//!   at once (a Mac has no kernel limit to stop it).
 //! - [`parse_memory_stat`]: a cgroup's working set from `memory.stat`,
 //!   without the page cache the kernel can drop. `memory.peak` counts that
 //!   cache too, so on a warm Linux node a job that read a lot of files
@@ -21,6 +24,8 @@ pub const MEM_CAP_CONSECUTIVE: u32 = 3;
 /// cadence (a short `--stall-timeout` reads faster than once a second)
 /// doesn't make the watch quicker to end a job.
 pub const MEM_CAP_MIN_OVER_MS: u64 = 1_500;
+/// One reading at or above this share of the cap ends the job at once.
+pub const MEM_CAP_RUNAWAY_PCT: u64 = 150;
 
 /// Folds a job's memory readings against its soft cap.
 #[derive(Debug, Clone)]
@@ -38,8 +43,12 @@ impl MemCapWatch {
     }
 
     /// One reading, `mem` bytes, `at_ms` after the job started. `true`:
-    /// the job stayed over its cap; end it (`mem_cap`).
+    /// the job stayed over its cap, or ran away past it; end it
+    /// (`mem_cap`).
     pub fn fold(&mut self, at_ms: u64, mem: u64) -> bool {
+        if u128::from(mem) * 100 >= u128::from(self.cap) * u128::from(MEM_CAP_RUNAWAY_PCT) {
+            return true;
+        }
         if mem <= self.cap {
             self.over = 0;
             self.first_over_ms = None;
@@ -50,6 +59,10 @@ impl MemCapWatch {
         self.over >= MEM_CAP_CONSECUTIVE && at_ms.saturating_sub(first) >= MEM_CAP_MIN_OVER_MS
     }
 }
+
+/// Live working-set readings a job needs before its working-set peak is
+/// reported (k2-node-proto `results::MIN_WORKING_SAMPLES`).
+pub use k2_node_proto::results::MIN_WORKING_SAMPLES;
 
 /// A cgroup v2 `memory.stat` → the job's working set: what the kernel
 /// can't drop without killing or swapping something. The sum of `anon`,
@@ -90,9 +103,23 @@ mod tests {
         assert!(!w.fold(3_000, cap + cap / 20));
         assert!(!w.fold(4_000, cap + cap / 20), "two in a row");
         assert!(!w.fold(5_000, cap), "at the cap is not over it");
-        // A huge single reading is still one reading.
-        assert!(!w.fold(6_000, 3 * cap), "one reading, however big");
+        // Just under the runaway line (150%) is still one reading.
+        assert!(!w.fold(6_000, cap * 3 / 2 - 1), "149.99%: one reading");
         assert!(!w.fold(7_000, cap / 2));
+    }
+
+    /// A clear runaway, one reading at or above 150% of the cap, ends the
+    /// job at once, whatever came before.
+    #[test]
+    fn a_runaway_reading_ends_the_job_at_once() {
+        let cap = 12 * GIB;
+        assert!(MemCapWatch::new(cap).fold(1_000, cap * 3 / 2), "exactly 150%");
+        assert!(MemCapWatch::new(cap).fold(1_000, 3 * cap));
+        assert!(MemCapWatch::new(cap).fold(0, u64::MAX), "no overflow");
+        let mut w = MemCapWatch::new(cap);
+        assert!(!w.fold(1_000, cap + cap / 5), "120%: one reading, not a runaway");
+        assert!(w.fold(1_250, 2 * cap), "200% on the next reading");
+        assert_eq!(MEM_CAP_RUNAWAY_PCT, 150);
     }
 
     /// A real overrun ends the job on its third reading in a row (~2 s).

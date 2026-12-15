@@ -76,7 +76,7 @@ impl Cgroups {
         }
         // 0.47.6: reclaim from 90% of the limit (in bytes), before its
         // OOM kill; `max` (none) without one.
-        write(&dir.join("memory.high"), &mem_bytes.map(|m| crate::memwatch::memory_high(m).max(1).to_string()).unwrap_or_else(|| "max".into()))?;
+        write(&dir.join("memory.high"), &mem_bytes.filter(|m| *m > 0).map(|m| crate::memwatch::memory_high(m).max(1).to_string()).unwrap_or_else(|| "max".into()))?;
         write(&dir.join("memory.max"), &mem_bytes.map(|m| m.to_string()).unwrap_or_else(|| "max".into()))?;
         write(&dir.join("pids.max"), &PIDS_MAX.to_string())?;
         Leaf::new(dir)
@@ -178,6 +178,9 @@ mod tests {
         let unlimited = cg.create_leaf("j4-g1", None, None, None).unwrap();
         assert_eq!(std::fs::read_to_string(unlimited.dir.join("memory.high")).unwrap(), "max", "no limit: no throttle either");
         assert_eq!(std::fs::read_to_string(unlimited.dir.join("memory.max")).unwrap(), "max");
+        // A zero limit: memory.high never above memory.max.
+        let zero = cg.create_leaf("j5-g1", None, None, Some(0)).unwrap();
+        assert_eq!((std::fs::read_to_string(zero.dir.join("memory.high")).unwrap().as_str(), std::fs::read_to_string(zero.dir.join("memory.max")).unwrap().as_str()), ("max", "0"));
         assert_eq!(std::fs::read_to_string(leaf.dir.join("pids.max")).unwrap(), "8192");
         // Not delegated: no subtree_control → soft caps.
         assert!(Cgroups::setup(&root, "/other.slice/x", 1).is_none());

@@ -1760,7 +1760,7 @@ impl Node {
         if watch_usage {
             let (src, sampler) = (usage.source.clone(), self.opts.rss.clone());
             if let Ok(r) = tokio::task::spawn_blocking(move || crate::jobstat::read_usage(&src, sampler.as_ref())).await {
-                usage.fold(t0.elapsed().as_millis() as u64, &r);
+                usage.fold_last(t0.elapsed().as_millis() as u64, &r);
             }
         }
         let mut used = usage.resources(Some(mem_limit));

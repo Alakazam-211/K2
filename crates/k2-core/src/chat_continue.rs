@@ -636,6 +636,8 @@ pub struct AdoptCandidate {
 /// from `since_ms` to now (local and UTC dates), never the whole tree;
 /// Claude reads the cwd's own project folder; Gemini its slug's chats.
 /// The cwd match is exact (a worktree tab adopts only its own files).
+/// A rollout one of Codex's own subagents wrote is never a candidate
+/// (`chat_history::codex_payload_is_subagent`).
 pub fn adoptable_transcripts(provider: &str, cwd: &str, since_ms: i64) -> Vec<AdoptCandidate> {
     let Some(home) = crate::paths::home_dir() else {
         return Vec::new();
@@ -745,6 +747,11 @@ fn adopt_codex(root: &Path, cwd: &str, since_ms: i64) -> Vec<AdoptCandidate> {
             let Some(payload) = header.get("payload") else {
                 continue;
             };
+            // Codex's own subagents write their rollouts here too, with the
+            // tab's cwd: never the tab's conversation (as Grok's above).
+            if crate::chat_history::codex_payload_is_subagent(payload) {
+                continue;
+            }
             let header_cwd = payload.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
             if !crate::chat_history::same_cwd(header_cwd, cwd) {
                 continue;

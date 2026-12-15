@@ -843,6 +843,10 @@ pub fn detect_codex_session(project_path: &str) -> Option<String> {
                 Ok(v) => v,
                 Err(_) => return,
             };
+            // A Codex subagent's rollout is never the conversation to resume.
+            if header.get("payload").is_some_and(codex_payload_is_subagent) {
+                return;
+            }
             let cwd = match header
                 .get("payload")
                 .and_then(|p| p.get("cwd"))
@@ -2177,6 +2181,24 @@ pub fn parse_pi_sessions(project_filter: Option<&str>) -> Result<Vec<ChatSession
 
 // ── Codex chat parsing ──────────────────────────────────────────────────
 
+/// A rollout Codex wrote for one of its own subagents (a spawned agent, a
+/// review, a compaction), not for the person's conversation. Each writes
+/// its own `rollout-*.jsonl` in the same `sessions/Y/M/D` folder with the
+/// same cwd, so a folder scan sees it beside the conversation that started
+/// it. Line 1's `payload.source` tells them apart (codex-rs
+/// `SessionSource`): a person's session has a plain string (`"cli"`,
+/// `"vscode"`, `"exec"`), a subagent's an object with a `subagent` key,
+/// such as `{"subagent":{"thread_spawn":{"parent_thread_id":"…"}}}`.
+/// Newer Codex also writes `thread_source: "subagent"`. Any other shape is
+/// read as not a subagent.
+pub fn codex_payload_is_subagent(payload: &serde_json::Value) -> bool {
+    payload
+        .get("source")
+        .and_then(|s| s.as_object())
+        .is_some_and(|o| o.contains_key("subagent"))
+        || payload.get("thread_source").and_then(|v| v.as_str()) == Some("subagent")
+}
+
 fn codex_history_index() -> HashMap<String, (i64, String)> {
     let mut map: HashMap<String, (i64, String)> = HashMap::new();
     for path in crate::session_homes::files(Tool::Codex, "history.jsonl") {
@@ -2295,6 +2317,11 @@ pub fn parse_codex_sessions_since(
                         Some(p) => p,
                         None => return,
                     };
+                    // A Codex subagent's rollout is part of the conversation
+                    // that started it, not a past conversation of its own.
+                    if codex_payload_is_subagent(payload) {
+                        return;
+                    }
                     let session_id = match payload.get("id").and_then(|v| v.as_str()) {
                         Some(s) => s.to_string(),
                         None => return,
@@ -3960,6 +3987,10 @@ fn codex_conversations_started_since_in(
                         continue;
                     };
                     let payload = header.get("payload");
+                    // A Codex subagent's rollout is not a conversation a tab started.
+                    if payload.is_some_and(codex_payload_is_subagent) {
+                        continue;
+                    }
                     let Some(id) = payload.and_then(|p| p.get("id")).and_then(|v| v.as_str()) else {
                         continue;
                     };

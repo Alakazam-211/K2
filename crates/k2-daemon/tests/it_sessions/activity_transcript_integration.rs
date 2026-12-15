@@ -29,15 +29,15 @@ static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
 /// Serializes the tests, points `$HOME` (and the agent shim dir) at temp
 /// dirs, and refuses to run where production is reachable.
-struct Env {
+pub(super) struct Env {
     _g: k2_core::test_env::SerialGuard,
-    home: PathBuf,
+    pub(super) home: PathBuf,
     prev_home: Option<std::ffi::OsString>,
     prev_shim: Option<std::ffi::OsString>,
 }
 
 impl Env {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let g = k2_core::test_env::serial(&TEST_LOCK);
         k2_core::test_isolation::assert_no_prod_env();
         let home = tmp_dir(&format!("home-{tag}"));
@@ -73,7 +73,7 @@ impl Drop for Env {
     }
 }
 
-fn tmp_dir(tag: &str) -> PathBuf {
+pub(super) fn tmp_dir(tag: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!(
         "k2-act3-{tag}-{}-{}",
         std::process::id(),
@@ -83,11 +83,11 @@ fn tmp_dir(tag: &str) -> PathBuf {
     dunce::canonicalize(&p).expect("canonical tmp dir")
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn seed_project(id: &str, path: &Path) {
+pub(super) fn seed_project(id: &str, path: &Path) {
     let db = k2_core::db::shared();
     let conn = db.lock();
     conn.execute(
@@ -117,7 +117,7 @@ fn seed_tab_row(project_id: &str, pane_group_id: &str, cwd: &Path) {
     k2_core::db::schema::WorkspaceTabSession::upsert(&conn, &row).expect("tab row");
 }
 
-fn tab_session_id(project_id: &str, pane_group_id: &str) -> Option<String> {
+pub(super) fn tab_session_id(project_id: &str, pane_group_id: &str) -> Option<String> {
     let db = k2_core::db::shared();
     let conn = db.lock();
     k2_core::db::schema::WorkspaceTabSession::get(&conn, project_id, pane_group_id)
@@ -126,7 +126,7 @@ fn tab_session_id(project_id: &str, pane_group_id: &str) -> Option<String> {
         .session_id
 }
 
-fn register(sid: &str, agent: &str, program: &str, cwd: &Path) {
+pub(super) fn register(sid: &str, agent: &str, program: &str, cwd: &Path) {
     activity_store::register(SessionFacts {
         session_id: sid.to_string(),
         agent_name: agent.to_string(),
@@ -135,7 +135,7 @@ fn register(sid: &str, agent: &str, program: &str, cwd: &Path) {
     });
 }
 
-fn append(path: &Path, lines: &[&str]) {
+pub(super) fn append(path: &Path, lines: &[&str]) {
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("open transcript");
     for l in lines {
@@ -171,7 +171,7 @@ fn claude_dir(home: &Path, cwd: &Path) -> PathBuf {
     dir
 }
 
-fn codex_day_dir(home: &Path) -> PathBuf {
+pub(super) fn codex_day_dir(home: &Path) -> PathBuf {
     let day = chrono::Local::now().format("%Y/%m/%d").to_string();
     let dir = home.join(".codex").join("sessions").join(day);
     std::fs::create_dir_all(&dir).expect("codex day dir");
@@ -305,13 +305,13 @@ fn two_fresh_codex_tabs_adopt_distinct_rollouts_without_relocating() {
     }
 }
 
-const STAMPED_TURN: &[&str] = &[
+pub(super) const STAMPED_TURN: &[&str] = &[
     r#"{"timestamp":"2026-11-19T14:13:20.000Z","type":"event_msg","payload":{"type":"user_message","message":"[thread:sales] run the tests please"}}"#,
     r#"{"timestamp":"2026-11-19T14:13:20.100Z","type":"event_msg","payload":{"type":"task_started"}}"#,
 ];
 
 /// The `[thread:<addr>]` stamps the follower published for `sid`.
-fn stamps(rx: &mut tokio::sync::broadcast::Receiver<activity_transcript::TranscriptEvent>, sid: &str) -> Vec<String> {
+pub(super) fn stamps(rx: &mut tokio::sync::broadcast::Receiver<activity_transcript::TranscriptEvent>, sid: &str) -> Vec<String> {
     let mut out = Vec::new();
     while let Ok(ev) = rx.try_recv() {
         if ev.session_id == sid {

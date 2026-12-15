@@ -1481,6 +1481,82 @@ fn parse_codex_sessions_dedupes_session_id_across_day_dirs() {
     assert_eq!(matching[0].provider, "codex");
 }
 
+/// One Codex rollout: line 1 is the `session_meta` header Codex writes,
+/// with `source` as given (codex-rs `SessionSource`, serde-tagged).
+fn write_codex_rollout(dir: &std::path::Path, id: &str, cwd: &str, ts: &str, source: serde_json::Value) -> std::path::PathBuf {
+    let path = dir.join(format!("rollout-synthetic-{id}.jsonl"));
+    let header = serde_json::json!({
+        "timestamp": ts,
+        "type": "session_meta",
+        "payload": {"id": id, "timestamp": ts, "cwd": cwd, "originator": "codex_cli_rs", "source": source}
+    });
+    std::fs::write(&path, format!("{header}\n")).expect("write rollout");
+    path
+}
+
+/// A Codex agent that starts two of its own parallel subagents leaves
+/// three rollouts in the folder: its own and one per subagent, all with
+/// its cwd and the subagents' newer. Only its own is a conversation: the
+/// history list, the newest-on-disk resume pick, the sidecar's
+/// started-since list and a tab's adoption never offer a subagent's.
+#[test]
+fn codex_subagent_rollouts_are_not_conversations() {
+    let _g = UNIT6_HOME_LOCK.lock();
+    let _scoped_db = crate::db::scoped_for_test();
+    let _h = U6HomeGuard::new("codex-subagents");
+    let home = crate::paths::home_dir().expect("home");
+    let cwd_dir = home.join("ws-subagents");
+    std::fs::create_dir_all(&cwd_dir).expect("cwd dir");
+    let cwd = dunce::canonicalize(&cwd_dir).expect("canonical cwd").to_string_lossy().into_owned();
+    let now = chrono::Utc::now();
+    let day = home.join(".codex").join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
+    std::fs::create_dir_all(&day).expect("day dir");
+    let ts = |secs: i64| (now + chrono::Duration::seconds(secs)).to_rfc3339();
+
+    let parent = "codex-parent-0001";
+    let p = write_codex_rollout(&day, parent, &cwd, &ts(0), serde_json::json!("cli"));
+    let spawned = |n: &str| {
+        serde_json::json!({"subagent": {"thread_spawn": {
+            "parent_thread_id": parent, "depth": 1, "agent_nickname": n, "agent_role": "worker"
+        }}})
+    };
+    let s1 = write_codex_rollout(&day, "codex-child-0001", &cwd, &ts(1), spawned("one"));
+    let s2 = write_codex_rollout(&day, "codex-child-0002", &cwd, &ts(2), spawned("two"));
+    // The other subagent shapes Codex writes: a plain kind, and the newer
+    // `thread_source` field alone.
+    let s3 = write_codex_rollout(&day, "codex-review-0001", &cwd, &ts(3), serde_json::json!({"subagent": "review"}));
+    let s4 = write_codex_rollout(&day, "codex-tagged-0001", &cwd, &ts(4), serde_json::json!("exec"));
+    {
+        let text = std::fs::read_to_string(&s4).expect("read");
+        let mut v: serde_json::Value = serde_json::from_str(text.trim()).expect("json");
+        v["payload"]["thread_source"] = serde_json::json!("subagent");
+        std::fs::write(&s4, format!("{v}\n")).expect("rewrite");
+    }
+    // Newest last, so a newest-file pick would land on a subagent.
+    let base = std::time::SystemTime::now();
+    for (i, path) in [&p, &s1, &s2, &s3, &s4].into_iter().enumerate() {
+        set_mtime(path, base + std::time::Duration::from_secs(i as u64));
+    }
+
+    let ids = |v: Vec<String>| {
+        let mut v = v;
+        v.sort();
+        v
+    };
+    let listed = parse_codex_sessions(Some(&cwd)).expect("parse");
+    assert_eq!(ids(listed.into_iter().map(|s| s.session_id).collect()), vec![parent.to_string()], "history lists the parent only");
+    assert_eq!(detect_codex_session(&cwd).as_deref(), Some(parent), "the resume pick is the parent, not the newest subagent");
+    let started = codex_conversations_started_since(&cwd, now.timestamp() - 60, None);
+    assert_eq!(ids(started.into_iter().map(|s| s.id).collect()), vec![parent.to_string()], "started-since lists the parent only");
+    let adoptable = crate::chat_continue::adoptable_transcripts("codex", &cwd, now.timestamp_millis() - 60_000);
+    assert_eq!(ids(adoptable.into_iter().map(|c| c.id).collect()), vec![parent.to_string()], "a tab adopts the parent only");
+
+    // A source shape K2 doesn't know is read as a conversation.
+    let odd = write_codex_rollout(&day, "codex-odd-0001", &cwd, &ts(5), serde_json::json!({"future_kind": {"x": 1}}));
+    set_mtime(&odd, base + std::time::Duration::from_secs(10));
+    assert_eq!(detect_codex_session(&cwd).as_deref(), Some("codex-odd-0001"));
+}
+
 // ── Antigravity (`agy`) discovery ──────────────────────────────────
 //
 // The fixture is the store agy 1.5.14 wrote in runs of the CLI: one

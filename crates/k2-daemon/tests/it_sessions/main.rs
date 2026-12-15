@@ -28,6 +28,7 @@ mod awareness_ws_integration;
 mod boot_status_views_integration;
 mod boot_trash_hang_integration;
 mod canonical_session_integration;
+mod codex_subagent_follow_integration;
 mod daemon_port_stability_integration;
 mod daemon_stop_slice_pending_cli;
 mod grid_emitter_integration;

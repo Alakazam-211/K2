@@ -52,11 +52,12 @@ impl MemCapWatch {
 }
 
 /// A cgroup v2 `memory.stat` → the job's working set: what the kernel
-/// can't drop without killing or swapping something. `anon` + `shmem`
-/// (tmpfs and shared memory: counted in `file`, but it can't be dropped)
-/// + `slab_unreclaimable` + `kernel_stack` + `pagetables`. Left out: the
-/// rest of `file` (the page cache) and `slab_reclaimable` (dentries and
-/// inodes). `None` without an `anon` line (not a cgroup v2 `memory.stat`).
+/// can't drop without killing or swapping something. The sum of `anon`,
+/// `shmem` (tmpfs and shared memory: counted in `file`, but it can't be
+/// dropped), `slab_unreclaimable`, `kernel_stack` and `pagetables`. Left
+/// out: the rest of `file` (the page cache) and `slab_reclaimable`
+/// (dentries and inodes). `None` without an `anon` line (not a cgroup v2
+/// `memory.stat`).
 pub fn parse_memory_stat(text: &str) -> Option<u64> {
     let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix(' '))).and_then(|v| v.trim().parse::<u64>().ok());
     let anon = get("anon")?;

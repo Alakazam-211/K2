@@ -72,6 +72,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Phones
 - **Signing in with a password now keeps your phone signed in** for 30 days from its last use (180 days at most), instead of 7 days in all. Your phone needs an up-to-date Companion app.
 - **You're told about every phone that signs in with your password,** and a phone that's been signed out says why.
+- **An agent chat you start from your phone gets its own address,** so your Thread messages reach that chat and never wake an older one with the same number.
 
 ### Terminal and everyday fixes
 - **Right-click in a terminal** for Copy, Paste, Select All and Clear. It works inside tools like tmux and vim too.

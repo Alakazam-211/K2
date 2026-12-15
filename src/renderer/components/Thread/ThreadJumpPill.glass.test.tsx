@@ -285,9 +285,36 @@ describe('Jump to bottom pill: motion', () => {
     expect(declared(pill(), 'transition').at(-1)).toMatch(/^opacity 140ms ease-out, /)
     rerender({ shown: true })
     expect(declared(pill(), 'transform').at(-1)).toBe('translate(-50%, 0) scale(1)')
-    expect(declared(pill(), 'transition').at(-1)).toMatch(
-      new RegExp(`^opacity ${THREAD_JUMP_PILL_WIDTH_MS}ms var\\(--motion-ease-standard, cubic-bezier\\(0\\.22, 1, 0\\.36, 1\\)\\), transform ${THREAD_JUMP_PILL_WIDTH_MS}ms`),
+    expect(declared(pill(), 'animation').at(-1)).toBe(
+      `k2-jump-in-glass ${THREAD_JUMP_PILL_WIDTH_MS}ms var(--motion-ease-standard, cubic-bezier(0.22, 1, 0.36, 1)) both`,
     )
+  })
+
+  // WebKit (18 and 26) could keep the pill's hidden style for a frame or two
+  // as a fade-in transition ended, the first time after the page opened: it
+  // blinked out. An animation that fills both ways holds its last frame
+  // whatever restyles or doesn't.
+  it('guard: the fade in and out are animations that hold their ends, never transitions, in every look', () => {
+    const { pill, rerender } = mount({ style: 'glass' }, { shown: false })
+    // Never shown: no fade-out, so nothing flashes as the page opens.
+    expect(pill().hasAttribute('data-was-shown')).toBe(false)
+    expect(declared(pill(), 'animation')).toEqual([])
+    rerender({ shown: true })
+    // The shown state's own transition (the last rule): only the ride and visibility.
+    expect(declared(pill(), 'transition').at(-1)).not.toMatch(/(^|, )(opacity|transform) /)
+    for (const a of declared(pill(), 'animation')) expect(a).toMatch(/^k2-jump-in(-glass)? .* both$/)
+    expect(declared(pill(), 'animation')).toHaveLength(2)
+    rerender({ shown: false })
+    expect(pill().hasAttribute('data-was-shown')).toBe(true)
+    expect(declared(pill(), 'animation').at(-1)).toBe('k2-jump-out-glass 140ms ease-out both')
+    // Glass fades out where it stands, as before; the other looks drop 6px as they fade.
+    for (const name of ['k2-jump-in', 'k2-jump-in-glass', 'k2-jump-out', 'k2-jump-out-glass']) {
+      const frames = pillCss.media[`@keyframes ${name}`] ?? []
+      const at = (key: string): string => frames.find((r) => r.selectors.includes(key))?.body.replace(/\s+/g, ' ').trim() ?? ''
+      const [from, to] = name.includes('-in') ? ['0', '1'] : ['1', '0']
+      expect([name, at('from')]).toEqual([name, expect.stringContaining(`opacity: ${from};`)])
+      expect([name, at('to')]).toEqual([name, expect.stringContaining(`opacity: ${to};`)])
+    }
   })
 
   it('reduced motion: no width animation, and no entrance, exit or glide in any look', () => {
@@ -300,6 +327,8 @@ describe('Jump to bottom pill: motion', () => {
     expect(reduced).toBeDefined()
     const p = pill()
     expect(declared(p, 'transition', reduced)).toEqual(['none !important'])
+    rerender({ shown: true })
+    expect(declared(pill(), 'animation', reduced)).toEqual(['none !important'])
     p.classList.add(THREAD_JUMP_PILL_ANIMATING)
     expect(declared(p.querySelector('[data-jump-clip]') as Element, 'transition', reduced)).toEqual(['none !important'])
   })

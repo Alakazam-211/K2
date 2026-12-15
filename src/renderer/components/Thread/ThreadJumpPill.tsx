@@ -20,10 +20,14 @@
 //
 // WebKit (18 and 26) can keep an element's old style when one of its
 // transitions ends and nothing else restyles it: the pill fell back under the
-// bar after rising with it, or blinked out for a moment after fading in. The
-// pill restyles itself (THREAD_JUMP_SETTLE_VAR) as each of its own
-// transitions ends; it is the only element that changes, so the Thread still
-// doesn't restyle when the bar moves.
+// bar after rising with it. The pill restyles itself (THREAD_JUMP_SETTLE_VAR)
+// as each of its own transitions ends; it is the only element that changes,
+// so the Thread still doesn't restyle when the bar moves. Its fade in and out
+// are animations that fill both ways (`k2-jump-in`, `k2-jump-out`): the first
+// time after the page opened, a fade-in transition blinked out at its end, and
+// WebKit starts no transition on what an animation held. The fade-out runs
+// only once the pill has been shown (`data-was-shown`), so nothing flashes as
+// the page opens.
 //
 // A click goes to the bottom (smoothly; a jump under reduced motion). At
 // the bottom the pill fades out and the count resets (the list decides,
@@ -130,13 +134,19 @@ const LEAVE = `${LEAVE_MS}ms ease-out`
  *  Frost (styles/glass/overrides.css) and the `--k2-jump-*` tokens. */
 export const THREAD_JUMP_PILL_CSS = `
 ${P} { left: 50%; bottom: calc(var(${BASE_VAR}, 0px) + ${THREAD_JUMP_PILL_GAP}px); translate: 0 0; z-index: 3; display: inline-flex; max-width: calc(100% - 2 * var(--zen-gap, 12px)); align-items: center; margin: 0; padding: 0; border-radius: var(--zen-pill-radius, 999px); background: var(--jump-fill); border: 1px solid var(--jump-edge); color: var(--jump-ink); font: inherit; font-size: var(--zen-type-sm, 0.8em); line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 6px); transition: opacity ${FADE}, transform ${FADE}, ${RIDE}, visibility 0s linear var(--motion-duration-fast, 140ms); }
-${P}[data-shown] { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: opacity ${FADE}, transform ${FADE}, ${RIDE}, visibility 0s; }
+${P}[data-shown] { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: ${RIDE}, visibility 0s; animation: k2-jump-in ${FADE} both; }
+${P}[data-was-shown]:not([data-shown]) { animation: k2-jump-out ${FADE} both; }
+@keyframes k2-jump-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes k2-jump-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes k2-jump-in-glass { from { opacity: 0; transform: translate(-50%, 6px) scale(0.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes k2-jump-out-glass { from { opacity: 1; transform: translate(-50%, 0) scale(1); } to { opacity: 0; transform: translate(-50%, 0) scale(1); } }
 ${P} [data-jump-clip] { display: block; overflow: hidden; max-width: 100%; }
 ${P} [data-jump-inner] { display: inline-flex; align-items: center; gap: 6px; width: max-content; padding: 4px 10px 4px 12px; }
 ${P} [data-jump-glyph] { display: none; }
 ${P}.${THREAD_JUMP_PILL_ANIMATING} [data-jump-clip] { transition: width ${WIDTH}; }
 ${GLASS} ${P} { min-height: var(--k2-jump-h); color: var(--k2-jump-ink); font-size: var(--k2-jump-type); font-weight: 400; transform: translate(-50%, 6px) scale(0.96); transition: opacity ${LEAVE}, ${RIDE}, transform 0s linear ${LEAVE_MS}ms, visibility 0s linear ${LEAVE_MS}ms; }
-${GLASS} ${P}[data-shown] { transform: translate(-50%, 0) scale(1); transition: opacity ${ENTER}, transform ${ENTER}, ${RIDE}, visibility 0s; }
+${GLASS} ${P}[data-shown] { transform: translate(-50%, 0) scale(1); transition: ${RIDE}, visibility 0s; animation: k2-jump-in-glass ${ENTER} both; }
+${GLASS} ${P}[data-was-shown]:not([data-shown]) { animation: k2-jump-out-glass ${LEAVE} both; }
 ${GLASS} ${P} [data-jump-inner] { gap: 0.25em; padding: 0 var(--k2-jump-pad); }
 ${GLASS} ${P} [data-jump-glyph] { display: inline; }
 ${GLASS} ${P} [data-k2-icon] { display: none; }
@@ -145,6 +155,7 @@ ${P}:focus-visible { outline: 2px solid ${RING}; outline-offset: 2px; }
 ${CHAMFER_SCOPE} ${P}[data-chamfer]:focus-visible { outline: none; --ch-edge: ${RING} !important; --ch-bw: 2px !important; }
 @media (prefers-reduced-motion: reduce) {
   ${P}, ${P}[data-shown], ${P}.${THREAD_JUMP_PILL_ANIMATING} [data-jump-clip] { transition: none !important; }
+  ${P}[data-shown], ${P}[data-was-shown] { animation: none !important; }
 }
 `
 
@@ -175,6 +186,9 @@ export function ThreadJumpPill({ shown, unseen, sent, reducedMotion, onJump, bot
   const lastText = useRef(text)
   const shownRef = useRef(shown)
   shownRef.current = shown
+  /** Shown at least once: only then does hiding fade it out. */
+  const wasShown = useRef(false)
+  if (shown) wasShown.current = true
 
   const measure = useCallback((): number | null => {
     const el = innerRef.current
@@ -245,6 +259,7 @@ export function ThreadJumpPill({ shown, unseen, sent, reducedMotion, onJump, bot
         {...{ [THREAD_JUMP_PILL_ATTR]: '' }}
         data-testid="thread-jump-pill"
         data-shown={shown ? '' : undefined}
+        data-was-shown={wasShown.current ? '' : undefined}
         data-accent={accent ? '' : undefined}
         data-material="frost"
         data-frost-shape="pill"

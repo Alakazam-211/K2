@@ -228,7 +228,6 @@ alacritty_terminal = "0.26.0-rc1"
 # wrapped to read OSC 7501 beside the parser). Same version alacritty uses.
 polling = "3.11"
 
-
 # Glyph rendering (bitmap renderer path).
 fontdue = "0.9"
 

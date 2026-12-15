@@ -389,6 +389,23 @@ fn a_new_daemon_adopts_a_session_left_by_a_previous_daemon() {
     let _ = std::fs::remove_dir_all(&home2);
 }
 
+/// Ends a test's own ptyd (and its sessions) and removes its home when the
+/// test ends, also on a panic, so no ptyd or program outlives a failed run.
+/// Best effort: on the passing path the test has already shut it down.
+struct OwnPtyd {
+    home: PathBuf,
+}
+
+impl Drop for OwnPtyd {
+    fn drop(&mut self) {
+        let paths = k2_ptyd::paths::Paths::from_home(&self.home);
+        if let Ok(mut c) = k2_ptyd::client::Client::connect_owner(&paths, "test-cleanup", true) {
+            let _ = c.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true });
+        }
+        let _ = std::fs::remove_dir_all(&self.home);
+    }
+}
+
 /// Every `hist=<i>` line (i in 0..100) somewhere in the session's Term,
 /// scrollback included.
 fn holds_all_hist_lines(s: &DaemonPtySession) -> bool {
@@ -417,6 +434,7 @@ fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() 
     let go = home3.join("go");
     let done = home3.join("done");
     k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home3, &[]).expect("launch ptyd for home3");
+    let _cleanup = OwnPtyd { home: home3.clone() };
     let paths = k2_ptyd::paths::Paths::from_home(&home3);
     let connect = |name: &str| {
         let t = Instant::now();
@@ -520,9 +538,9 @@ fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() 
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(holds_all_hist_lines(&s2), "the history older than the ring was lost across the restart");
-    // The seam (snapshot::Snapshot::past_a_gap's policy): the saved cursor
-    // sat at the start of the line after hist=99, and the ring's first,
-    // partial line lands there as it is: a tail of the flood line just
+    // The seam (snapshot::Snapshot::past_a_gap's policy): every saved line
+    // went up whole, and the ring starts on its own row right below
+    // hist=99: its first, partial line is a tail of the flood line just
     // before the first whole one (empty when the cut fell on its CR LF).
     let rows: Vec<String> = s2.scan_rows(6000).into_iter().map(|r| r.text.trim_end().to_string()).collect();
     let at = rows.iter().position(|r| r == "hist=99").expect("hist=99");
@@ -569,6 +587,7 @@ fn copies_from_before_a_restart_are_never_sent_again() {
     let go = home4.join("go");
     let done = home4.join("done");
     k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home4, &[]).expect("launch ptyd for home4");
+    let _cleanup = OwnPtyd { home: home4.clone() };
     let paths = k2_ptyd::paths::Paths::from_home(&home4);
     let t = Instant::now();
     let mut spawner = loop {

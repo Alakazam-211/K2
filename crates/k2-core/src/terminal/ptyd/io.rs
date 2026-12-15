@@ -154,7 +154,8 @@ pub struct Replay {
     /// the replay is unfinished, and no synchronized update (DEC 2026) that
     /// began there is still buffered. Until then an event can still come
     /// from bytes the previous daemon already handled (an OSC 52 copy whose
-    /// terminator is the first live byte, say).
+    /// terminator is the first live byte, say): the session mutes OSC 52
+    /// copies and bells until this runs.
     pub on_history_done: Box<dyn FnOnce() + Send>,
 }
 

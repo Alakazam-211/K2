@@ -275,18 +275,19 @@ pub struct DaemonEventListener {
     active: Arc<std::sync::atomic::AtomicU64>,
     /// Where addressed copies go (the session's clipboard channel).
     clip_tx: broadcast::Sender<ClipboardCopy>,
-    /// While true, OSC 52 copies are dropped: set for an adoption replay
-    /// until no byte from before the live offset can still complete a
-    /// sequence (see `ptyd::io::Replay::on_history_done`), so a copy the
-    /// program made before the restart is never sent again.
-    clip_muted: Arc<std::sync::atomic::AtomicBool>,
+    /// While true, OSC 52 copies and bells are dropped: set for an
+    /// adoption replay until no byte from before the live offset can still
+    /// complete a sequence (see `ptyd::io::Replay::on_history_done`), so a
+    /// copy or a bell the previous daemon already handled is never
+    /// signalled again (to a viewer, or to activity as "waiting").
+    history_muted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl DaemonEventListener {
     /// A listener for a new session: its event and clipboard channels'
     /// senders and the session's active-subscriber atomic, all shared with
     /// the session it builds.
-    fn new(
+    pub(crate) fn new(
         tx: broadcast::Sender<AlacEvent>,
         reply_tx: Arc<std::sync::OnceLock<QueryReplySink>>,
     ) -> Self {
@@ -297,7 +298,7 @@ impl DaemonEventListener {
             muted: Default::default(),
             active: Default::default(),
             clip_tx,
-            clip_muted: Default::default(),
+            history_muted: Default::default(),
         }
     }
 
@@ -306,9 +307,9 @@ impl DaemonEventListener {
         self.muted.store(on, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Mute (or unmute) OSC 52 copies for a replay.
-    pub fn set_clipboard_muted(&self, on: bool) {
-        self.clip_muted.store(on, std::sync::atomic::Ordering::SeqCst);
+    /// Mute (or unmute) OSC 52 copies and bells for a replay.
+    pub fn set_history_muted(&self, on: bool) {
+        self.history_muted.store(on, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -356,8 +357,11 @@ impl EventListener for DaemonEventListener {
         // claim right now, on its own channel (never the event broadcast,
         // where every connection would judge it separately). No claim, or
         // a replayed copy: nobody. Logs never carry the payload.
+        if matches!(event, AlacEvent::Bell) && self.history_muted.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         if let AlacEvent::ClipboardStore(_, text) = event {
-            if self.clip_muted.load(std::sync::atomic::Ordering::SeqCst) {
+            if self.history_muted.load(std::sync::atomic::Ordering::SeqCst) {
                 log_debug!("[daemon_pty] OSC52 copy ({}B) from before the restart dropped", text.len());
                 return;
             }
@@ -1854,13 +1858,13 @@ impl DaemonPtySession {
         let osc = OscStatus::new(!adopted);
         let replay = if replay {
             listener.set_replies_muted(true);
-            listener.set_clipboard_muted(true);
+            listener.set_history_muted(true);
             let l = listener.clone();
             let c = listener.clone();
             Some(pio::Replay {
                 until: stream.end,
                 on_live: Box::new(move || l.set_replies_muted(false)),
-                on_history_done: Box::new(move || c.set_clipboard_muted(false)),
+                on_history_done: Box::new(move || c.set_history_muted(false)),
             })
         } else {
             None
@@ -2000,9 +2004,8 @@ impl DaemonPtySession {
                     (stream, Some(s), true)
                 } else {
                     // The ring moved past the snapshot between list and
-                    // attach.
-                    drop(stream);
-                    let stream = attach(0)?;
+                    // attach: ptyd already clamped the stream to the
+                    // ring's start, as an attach at 0 would.
                     let gap = passed(&s, stream.start);
                     (stream, gap, false)
                 }

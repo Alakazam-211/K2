@@ -206,6 +206,9 @@ impl Snapshot {
             dst.point = Point::new(Line(src.line), Column(src.column));
             dst.template = src.template.clone();
             dst.input_needs_wrap = src.input_needs_wrap;
+            // Not saved (N5): a fresh Term's, whether this snapshot came
+            // from a file or straight from a capture.
+            dst.charsets = Default::default();
         }
         if cols != self.cols || rows != self.rows {
             term.resize(crate::terminal::daemon_pty::TermSize { cols: cols.max(1), rows: rows.max(1) });
@@ -214,35 +217,39 @@ impl Snapshot {
 
     /// For a ring that has moved past this snapshot's offset: the output
     /// between the two is gone, so the snapshot can't be continued
-    /// exactly. Keep what the screen showed (its text and scrollback,
-    /// where the cursor stood, the cursor style and the palette) and reset
-    /// what the lost output may have changed: every mode (mouse and
-    /// keyboard reporting, bracketed paste, origin, insert, …), the pen
-    /// and the saved cursor. That is the state a ring-only replay starts
-    /// from, with the old lines on the screen instead of a blank one; the
-    /// ring then replays on top. `None` on the alternate screen: its grid
-    /// has no scrollback to keep, and putting it back could leave the Term
-    /// on a screen the program has since left.
+    /// exactly. Keep what the screen showed, its text and scrollback (and
+    /// the cursor style and palette), and reset what the lost output may
+    /// have changed: every mode (mouse and keyboard reporting, bracketed
+    /// paste, origin, insert, …), the pen, the charsets and the saved
+    /// cursor. `None` on the alternate screen: its grid has no scrollback to
+    /// keep, and putting it back could leave the Term on a screen the
+    /// program has since left.
     ///
-    /// The seam is lossy by nature, and this is the policy: the ring starts
-    /// at an arbitrary byte, and it is fed exactly as it is, from the saved
-    /// cursor. Nothing is inserted (no line break, no marker), so the ring's
-    /// first, partial line continues on the saved cursor's line and
-    /// overwrites from the cursor's column; a cursor left at the right
-    /// margin starts that text at the margin's cell (the pending wrap is not
-    /// kept); a UTF-8 character cut at the ring's start shows as one U+FFFD,
-    /// and the tail of a cut escape sequence (its ESC lost) prints as plain
-    /// text and never applies, so the seam's text is unstyled. Every later
-    /// line is whole. Pinned by `past_a_gap_seam_*` below.
+    /// The seam: the ring starts at an arbitrary byte and is fed exactly as
+    /// it is, so nothing it writes may land on the saved text. The visible
+    /// rows go up into the scrollback (as a clear screen would push them)
+    /// and the ring starts on a blank screen at its top-left corner, so
+    /// every pre-gap line stays whole above the replay, wherever the cursor
+    /// stood (mid-screen, mid-line, at the right margin). The ring's first,
+    /// partial line is alone on its row; a UTF-8 character cut at the ring's
+    /// start shows as one U+FFFD, and the tail of a cut escape sequence (its
+    /// ESC lost) prints as plain text and never applies. Every later line is
+    /// whole. Nothing else is inserted (no marker). Pinned by
+    /// `past_a_gap_seam_*` below.
     pub fn past_a_gap(&self) -> Option<Snapshot> {
         if TermMode::from_bits_truncate(self.mode_bits).contains(TermMode::ALT_SCREEN) {
             return None;
         }
-        let plain = |line: i32, column: usize| SnapCursor { line, column, template: Cell::default(), input_needs_wrap: false };
+        let plain = || SnapCursor { line: 0, column: 0, template: Cell::default(), input_needs_wrap: false };
+        let mut grid = self.grid.clone();
+        // Rows cleared by the push take the plain pen, not a stale colour.
+        grid.cursor.template = Cell::default();
+        grid.clear_viewport();
         Some(Snapshot {
             mode_bits: TermMode::default().bits(),
-            cursor: plain(self.cursor.line, self.cursor.column),
-            saved_cursor: plain(0, 0),
+            grid,
+            cursor: plain(),
+            saved_cursor: plain(),
             ..self.clone()
         })
     }
@@ -567,80 +574,82 @@ mod tests {
         assert_eq!(screen(&r), screen(&t));
     }
 
-    /// Past a gap: the text, scrollback and cursor place come back; the
-    /// modes, pen and saved cursor are a fresh Term's; new output lands
-    /// after the old lines.
+    /// `screen` without its trailing blank rows.
+    fn text_rows(t: &Term<VoidListener>) -> Vec<String> {
+        let mut v = screen(t);
+        while v.last().is_some_and(|l| l.is_empty()) {
+            v.pop();
+        }
+        v
+    }
+
+    /// Past a gap: every line the saved screen held (scrollback and
+    /// screen, in order) comes back whole above a blank screen; the modes,
+    /// pen, charsets and saved cursor are a fresh Term's; the ring's output
+    /// lands below all of it. `stream()` leaves the cursor mid-screen (row
+    /// 1), the case that would overwrite saved rows if replay started there.
     #[test]
-    fn past_a_gap_keeps_the_text_and_resets_what_the_gap_may_have_changed() {
+    fn past_a_gap_keeps_every_line_and_replays_below_them() {
         let mut t = term(80, 24);
         feed(&mut t, &stream());
+        feed(&mut t, b"\x1b(0"); // DEC line drawing on: must not carry over
+        assert!(t.grid().cursor.point.line.0 < 23, "the cursor is mid-screen");
+        let before = text_rows(&t);
         let snap = Snapshot::capture(&t, 100);
         let gap = snap.past_a_gap().expect("main screen keeps its scrollback");
         assert_eq!(gap.ring_offset, 100);
         let mut r = term(gap.cols, gap.rows);
         gap.restore_into(&mut r, 80, 24);
         let fresh = term(80, 24);
-        assert_eq!(screen(&r), screen(&t), "text and scrollback kept");
-        assert!(screen(&r).iter().any(|l| l.starts_with("line 0 ")), "the oldest line is back");
-        assert_eq!(r.grid().history_size(), t.grid().history_size());
-        assert_eq!(r.grid().cursor.point, t.grid().cursor.point, "cursor place kept");
+        assert_eq!(text_rows(&r), before, "every saved line, in order");
+        assert_eq!(r.grid().history_size(), before.len(), "all of it in the scrollback");
+        assert_eq!(r.grid().cursor.point, Point::new(Line(0), Column(0)), "replay starts top-left");
         assert_eq!(r.mode(), fresh.mode(), "modes are a fresh Term's (no bracketed paste, app cursor, focus…)");
         assert!(!r.mode().contains(TermMode::BRACKETED_PASTE));
         assert_eq!(r.grid().cursor.template, Cell::default(), "pen reset");
         assert_eq!(r.grid().saved_cursor.point, fresh.grid().saved_cursor.point, "saved cursor reset");
-        // The ring replays on top: its output continues below the old lines.
-        feed(&mut r, b"\r\nafter-the-gap\r\n");
-        assert!(screen(&r).iter().any(|l| l.starts_with("after-the-gap")));
-        assert!(screen(&r).iter().any(|l| l.starts_with("line 0 ")));
+        // The ring replays on top: below every old line, none touched.
+        feed(&mut r, b"qq");
+        let after = text_rows(&r);
+        assert_eq!(&after[..before.len()], &before[..], "no saved line was overwritten");
+        assert_eq!(after[before.len()], "qq", "line drawing didn't carry over (q would be a line)");
     }
 
     /// Feed the ring's first bytes after a gap restore of a Term that
-    /// printed `before`: what the seam looks like.
-    fn seam(before: &[u8], ring: &[u8]) -> (Term<VoidListener>, Term<VoidListener>) {
+    /// printed `before`: the rows with text, in order.
+    fn seam(before: &[u8], ring: &[u8]) -> Vec<String> {
         let mut t = term(20, 5);
         feed(&mut t, before);
         let gap = Snapshot::capture(&t, 1).past_a_gap().expect("main screen");
         let mut r = term(20, 5);
         gap.restore_into(&mut r, 20, 5);
         feed(&mut r, ring);
-        (t, r)
+        text_rows(&r)
     }
 
-    /// The seam policy: a partial first line with no leading line break
-    /// continues on the saved cursor's line, from its column.
+    /// A partial first line with no leading line break starts its own row
+    /// below the saved text; the saved line (cursor mid-line) is whole.
     #[test]
-    fn past_a_gap_seam_joins_the_first_partial_line_at_the_cursor() {
-        let (_, r) = seam(b"one\r\nprompt$ ", b"tail-of-a-line\r\nnext line\r\n");
-        let s = screen(&r);
-        assert!(s.iter().any(|l| l == "one"), "{s:?}");
-        assert!(s.iter().any(|l| l == "prompt$ tail-of-a-li"), "joined at the cursor, wrapped at 20: {s:?}");
-        assert!(s.iter().any(|l| l == "next line"), "later lines are whole: {s:?}");
+    fn past_a_gap_seam_starts_the_first_partial_line_on_its_own_row() {
+        let rows = seam(b"one\r\nprompt$ ", b"tail-of-a-line\r\nnext line\r\n");
+        assert_eq!(rows, vec!["one", "prompt$", "tail-of-a-line", "next line"]);
     }
 
-    /// A cursor left at the right margin (wrap pending) starts the ring's
-    /// text at the margin's cell: the pending wrap isn't kept.
+    /// A cursor left at the right margin (wrap pending): the full saved
+    /// line stays whole, the ring's text starts below it.
     #[test]
-    fn past_a_gap_seam_at_the_right_margin_overwrites_the_last_cell() {
-        let (t, r) = seam(b"abcdefghijklmnopqrst", b"XY\r\n");
-        assert!(t.grid().cursor.input_needs_wrap, "the saved screen had a pending wrap");
-        let s = screen(&r);
-        assert!(s.iter().any(|l| l == "abcdefghijklmnopqrsX"), "{s:?}");
-        assert!(s.iter().any(|l| l == "Y"), "{s:?}");
+    fn past_a_gap_seam_keeps_a_full_width_line_whole() {
+        let rows = seam(b"abcdefghijklmnopqrst", b"XY\r\n");
+        assert_eq!(rows, vec!["abcdefghijklmnopqrst", "XY"]);
     }
 
     /// A UTF-8 character cut by the ring's start shows as U+FFFD; the tail
-    /// of a cut escape sequence prints as text and never applies (the seam's
-    /// text is unstyled: the pen was reset too).
+    /// of a cut escape sequence prints as text and never applies.
     #[test]
     fn past_a_gap_seam_shows_a_cut_utf8_char_and_escape_as_text() {
         // "\xbc" is the tail of 'ü' (C3 BC); "[1;31m" the tail of an SGR.
-        let (_, r) = seam(b"x\r\n", b"\xbcok [1;31mred\r\n");
-        let s = screen(&r);
-        assert!(s.iter().any(|l| l == "\u{FFFD}ok [1;31mred"), "{s:?}");
-        let g = r.grid();
-        let row = (0..g.screen_lines() as i32).find(|&l| (0..g.columns()).map(|c| g[Line(l)][Column(c)].c).collect::<String>().contains("red")).expect("the red row");
-        let cell = &g[Line(row)][Column((0..g.columns()).find(|&c| g[Line(row)][Column(c)].c == 'r').expect("r"))];
-        assert_eq!(cell.fg, Cell::default().fg, "a cut SGR never applies");
+        let rows = seam(b"x\r\n", b"\xbcok [1;31mred\r\n");
+        assert_eq!(rows, vec!["x", "\u{FFFD}ok [1;31mred"]);
     }
 
     /// Past a gap on the alt screen: nothing to keep (no scrollback there).

@@ -1236,11 +1236,7 @@ fn dsr_query_answer_lands_in_reply_sink_not_broadcast() {
             reply_tx.send(text).expect("capture query reply");
         }) as QueryReplySink)
         .is_ok());
-    let listener = DaemonEventListener {
-        tx,
-        reply_tx: reply_slot,
-        muted: Default::default(),
-    };
+    let listener = DaemonEventListener::new(tx, reply_slot);
 
     let size = TermSize { cols: 80, rows: 24 };
     let mut term = Term::new(TermConfig::default(), &size, listener);
@@ -1277,7 +1273,7 @@ fn muted_listener_drops_replayed_query_answers_and_unmutes_cleanly() {
             reply_tx.send(text).expect("capture query reply");
         }) as QueryReplySink)
         .is_ok());
-    let listener = DaemonEventListener { tx, reply_tx: reply_slot, muted: Default::default() };
+    let listener = DaemonEventListener::new(tx, reply_slot);
     let size = TermSize { cols: 80, rows: 24 };
     let mut term = Term::new(TermConfig::default(), &size, listener.clone());
     let mut parser: Processor = Processor::new();
@@ -1299,6 +1295,47 @@ fn muted_listener_drops_replayed_query_answers_and_unmutes_cleanly() {
     parser.advance(&mut term, b"\x1b[6n");
     assert_eq!(reply_rx.try_recv().expect("live query answered"), "\x1b[1;4R");
     assert!(reply_rx.try_recv().is_err(), "exactly one answer");
+}
+
+/// Adoption replay: a bell or an OSC 52 copy in bytes the previous daemon
+/// already handled is not signalled again (history muted), even with a
+/// viewer holding the claim. Live, a bell is broadcast and a copy is
+/// addressed to the claimer on the clipboard channel (never the event
+/// broadcast); with no claim a copy goes nowhere.
+#[test]
+fn history_muted_listener_drops_replayed_bells_and_copies() {
+    use alacritty_terminal::vte::ansi::Processor;
+
+    let (tx, mut events_rx) = broadcast::channel::<AlacEvent>(64);
+    let listener = DaemonEventListener::new(tx, Arc::new(std::sync::OnceLock::new()));
+    let mut clip_rx = listener.clip_tx.subscribe();
+    let size = TermSize { cols: 80, rows: 24 };
+    let mut term = Term::new(TermConfig::default(), &size, listener.clone());
+    let mut parser: Processor = Processor::new();
+    listener.active.store(7, std::sync::atomic::Ordering::SeqCst);
+
+    listener.set_history_muted(true);
+    // aGk= is "hi".
+    parser.advance(&mut term, b"old\x07\x1b]52;c;aGk=\x07");
+    while let Ok(ev) = events_rx.try_recv() {
+        assert!(!matches!(ev, AlacEvent::Bell | AlacEvent::ClipboardStore(..)), "replayed {ev:?} signalled again");
+    }
+    assert!(clip_rx.try_recv().is_err(), "a replayed copy was addressed");
+
+    listener.set_history_muted(false);
+    parser.advance(&mut term, b"\x07\x1b]52;c;aGk=\x07");
+    let mut bells = 0;
+    while let Ok(ev) = events_rx.try_recv() {
+        assert!(!matches!(ev, AlacEvent::ClipboardStore(..)), "copies never ride the event broadcast");
+        bells += usize::from(matches!(ev, AlacEvent::Bell));
+    }
+    assert_eq!(bells, 1, "the live bell");
+    let copy = clip_rx.try_recv().expect("the live copy");
+    assert_eq!((copy.target, &*copy.text), (7, "hi"));
+
+    listener.active.store(0, std::sync::atomic::Ordering::SeqCst);
+    parser.advance(&mut term, b"\x1b]52;c;aGk=\x07");
+    assert!(clip_rx.try_recv().is_err(), "unclaimed: no copy at all");
 }
 
 /// k2-ptyd default-off proof (P67/P76): a `survive` session with the
@@ -1401,11 +1438,7 @@ fn query_replies_are_never_dcs_shaped() {
             reply_tx.send(text).expect("capture query reply");
         }) as QueryReplySink)
         .is_ok());
-    let listener = DaemonEventListener {
-        tx,
-        reply_tx: reply_slot,
-        muted: Default::default(),
-    };
+    let listener = DaemonEventListener::new(tx, reply_slot);
 
     let size = TermSize { cols: 80, rows: 24 };
     let mut term = Term::new(TermConfig::default(), &size, listener);

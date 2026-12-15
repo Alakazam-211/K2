@@ -150,7 +150,7 @@ describe('PermissionsSection', () => {
       'If K2 isn’t listed yet, macOS asks you the first time it’s needed. macOS doesn’t tell apps about this one, so this row stays at Can’t tell.'
     const WANT: [id: string, text: string][] = [
       ['microphone', `${go('Microphone')} ${back}`],
-      ['full-disk-access', `${go('Full Disk Access')} ${back}`],
+      ['full-disk-access', `${go('Full Disk Access')} If K2 isn’t in the list, click + below it and choose K2 from Applications. ${back}`],
       ['accessibility', `${go('Accessibility')} ${back}`],
       ['apple-events', `${go('Automation')} ${never}`],
       ['local-network', `${go('Local Network')} ${never}`],
@@ -176,6 +176,20 @@ describe('PermissionsSection', () => {
     expect(statusOf('full-disk-access')).toBe('allowed')
     expect(within(row('full-disk-access')).queryByRole('button')).toBeNull()
     expect(row('full-disk-access').textContent).toMatch(/Full Disk Access is on\. Nothing else to do\./)
+  })
+
+  it.each<[Disk, boolean]>([
+    ['none', true],
+    ['unknown', true],
+    ['some', false],
+  ])('guard: Full Disk Access at %s: after its button, how to add K2 when the list is empty, unless K2 is listed already', async (answer, says) => {
+    status = disk(answer)
+    render(<PermissionsSection />)
+    // The rows show once macOS has answered.
+    fireEvent.click(await waitFor(() => within(row('full-disk-access')).getByRole('button')))
+    const line = await waitFor(() => within(row('full-disk-access')).getByRole('status').textContent ?? '')
+    expect([answer, line.includes('If K2 isn’t in the list, click + below it and choose K2 from Applications.')]).toEqual([answer, says])
+    expect(line.endsWith('This row updates when you come back to K2.')).toBe(true)
   })
 
   it('guard: with some folders allowed, the line after the button doesn’t say to turn on the rest', async () => {

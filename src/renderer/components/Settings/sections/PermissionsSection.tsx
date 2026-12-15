@@ -177,6 +177,9 @@ function Note({ perm, kind, note }: { perm: Permission; kind: StatusKind; note: 
   // True wherever the link lands: macOS moves these pages between versions.
   const where = `In System Settings, go to Privacy & Security → ${perm.label}`
   const updates = `This row updates when you come back to ${PRODUCT_NAME}.`
+  // macOS 27.3's Full Disk Access list is empty until an app has asked, with a
+  // + to add one. (With some folders allowed, the app is listed already.)
+  const add = perm.field === 'fullDiskAccess' ? ` If ${PRODUCT_NAME} isn’t in the list, click + below it and choose ${PRODUCT_NAME} from Applications.` : ''
   const text =
     note.kind === 'asking'
       ? `macOS is asking you now. Choose Allow in its window, and this row updates when you’re back in ${PRODUCT_NAME}.`
@@ -185,7 +188,7 @@ function Note({ perm, kind, note }: { perm: Permission; kind: StatusKind; note: 
         : // With some folders allowed, turning the app on would open all of them.
           kind === 'some'
           ? `${where}. ${updates}`
-          : `${where} and turn on ${PRODUCT_NAME}. ${updates}`
+          : `${where} and turn on ${PRODUCT_NAME}.${add} ${updates}`
   return (
     <p key="next" role="status" className={`${SETTING_ROW_HINT} mt-1`}>
       {text}

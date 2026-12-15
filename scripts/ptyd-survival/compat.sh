@@ -138,7 +138,9 @@ for rev in "${revs[@]}"; do
     if [ "$daemon" = 1 ]; then
         echo "-- $rev 3: HEAD daemon, every ptyd launch is $rev's"
         K2_PTYD_BIN="$old" cargo test -p k2-daemon --test ptyd_survival_integration -- --skip "$upgrade_test" 2>&1 | tee "$work/survival-$tag.log"
-        grep -q "test result: ok. 2 passed" "$work/survival-$tag.log" || { echo "FAIL: $rev: expected the 2 survival cases to pass" >&2; exit 1; }
+        # Every survival case but the upgrade one (the harness grows; the
+        # count isn't fixed). pipefail already failed the run on a red test.
+        grep -qE "test result: ok\. [1-9][0-9]* passed; 0 failed" "$work/survival-$tag.log" || { echo "FAIL: $rev: the survival cases did not pass" >&2; exit 1; }
         echo "-- $rev 4: $rev's ptyd already running, HEAD's k2-ptyd as the daemon's binary, upgrade asked"
         K2_PTYD_BIN="$head_ptyd" K2_PTYD_PRELAUNCH_BIN="$old" \
             cargo test -p k2-daemon --test ptyd_survival_integration -- "$upgrade_test" --exact 2>&1 | tee "$work/upgrade-$tag.log"

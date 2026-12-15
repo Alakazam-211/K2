@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use k2_daemon::activity_transcript::{self, ConversationSource, ROLLOUT_CHECK_MS};
 
+use k2_core::codex_subagent::fixtures::{spawned_by, thread_id, write_rollout};
+
 use super::activity_transcript_integration::{
     append, codex_day_dir, now_ms, register, seed_project, stamps, tab_session_id, tmp_dir, Env, STAMPED_TURN,
 };
@@ -173,8 +175,11 @@ fn a_tab_stuck_on_a_codex_subagent_log_heals_on_its_parents_call() {
     let older = "conv-codex-heal-older";
     rollout_with_source(&day, older, &ws, now_ms() - 120_000, serde_json::json!("cli"));
     register(&sid, "tab-codex-heal", "codex", &ws);
-    let parent = "conv-codex-heal-parent";
-    let parent_log = rollout_with_source(&day, parent, &ws, now_ms(), serde_json::json!("cli"));
+    let sessions = env.home.join(".codex").join("sessions");
+    let cwd = ws.to_string_lossy().into_owned();
+    let parent_id = thread_id(now_ms(), 1);
+    let parent = parent_id.as_str();
+    let parent_log = write_rollout(&sessions, parent, &cwd, serde_json::json!("cli"));
     activity_transcript::poll_all_once(now_ms());
     assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(parent));
     let parent_handle = handle_of(&pid, parent).expect("the parent has a handle");
@@ -183,8 +188,9 @@ fn a_tab_stuck_on_a_codex_subagent_log_heals_on_its_parents_call() {
     // row (so the address) moved to it. The subagent began after the
     // parent (file times tick coarsely: past one tick).
     std::thread::sleep(std::time::Duration::from_millis(100));
-    let child = "conv-codex-heal-child";
-    subagent_rollout(&day, child, parent, &ws, now_ms() + 500);
+    let child_id = thread_id(now_ms(), 2);
+    let child = child_id.as_str();
+    write_rollout(&sessions, child, &cwd, spawned_by(parent));
     activity_transcript::note_conversation(&sid, child);
     activity_transcript::poll_all_once(now_ms());
     assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(child), "drift set up");

@@ -582,9 +582,9 @@ pub fn resume_argv_with(
     // follower before 0.47.6 could move onto one): resume the conversation
     // that started it instead.
     let parent = (adapter.provider == "codex")
-        .then(|| crate::chat_continue::codex_subagent_parent_of(sid, project_path))
+        .then(|| crate::codex_subagent::root_of_id(sid, project_path))
         .flatten();
-    let sid = parent.as_deref().unwrap_or(sid);
+    let sid = parent.as_ref().map_or(sid, |r| r.id.as_str());
     let base = strip_session_identity(command, saved_args);
     match identity_style(adapter.provider) {
         Some(IdentityStyle::Premint(flag))
@@ -1630,41 +1630,26 @@ mod tests {
     /// conversation that started it; any other id is resumed as it is.
     #[test]
     fn resume_codex_of_a_subagent_resumes_its_parent() {
+        use crate::codex_subagent::fixtures::{spawned_by, thread_id, write_rollout};
         let home = Home::new("codex-subagent");
-        let day = home.dir.join(".codex/sessions/2026/12/01");
-        std::fs::create_dir_all(&day).unwrap();
-        let write = |id: &str, source: serde_json::Value| {
-            let header = serde_json::json!({
-                "timestamp": "2026-12-01T10:00:00Z",
-                "type": "session_meta",
-                "payload": {"id": id, "timestamp": "2026-12-01T10:00:00Z", "cwd": PROJECT, "source": source}
-            });
-            std::fs::write(day.join(format!("rollout-synthetic-{id}.jsonl")), format!("{header}\n")).unwrap();
-        };
-        write("codex-parent-1", serde_json::json!("cli"));
-        write(
-            "codex-child-1",
-            serde_json::json!({"subagent": {"thread_spawn": {"parent_thread_id": "codex-parent-1", "depth": 1}}}),
-        );
-        write("codex-review-1", serde_json::json!({"subagent": "review"}));
+        let sessions = home.dir.join(".codex/sessions");
+        let t = chrono::Utc::now().timestamp_millis();
+        let (parent, child, review) = (thread_id(t, 21), thread_id(t + 1, 22), thread_id(t + 2, 23));
+        write_rollout(&sessions, &parent, PROJECT, serde_json::json!("cli"));
+        write_rollout(&sessions, &child, PROJECT, spawned_by(&parent));
+        write_rollout(&sessions, &review, PROJECT, serde_json::json!({"subagent": "review"}));
         assert_eq!(
-            resume_argv("codex", &a(&["--yolo"]), "codex-child-1", PROJECT),
-            a(&["--yolo", "resume", "codex-parent-1"])
+            resume_argv("codex", &a(&["--yolo"]), &child, PROJECT),
+            a(&["--yolo", "resume", &parent])
         );
         assert_eq!(
-            resume_argv_with("codex", &a(&["--yolo"]), "codex-child-1", PROJECT, false),
-            a(&["--yolo", "resume", "codex-parent-1"]),
+            resume_argv_with("codex", &a(&["--yolo"]), &child, PROJECT, false),
+            a(&["--yolo", "resume", &parent]),
             "restart recovery of an app tab too"
         );
-        assert_eq!(
-            resume_argv("codex", &a(&["--yolo"]), "codex-parent-1", PROJECT),
-            a(&["--yolo", "resume", "codex-parent-1"])
-        );
+        assert_eq!(resume_argv("codex", &a(&["--yolo"]), &parent, PROJECT), a(&["--yolo", "resume", &parent]));
         // A subagent whose header names no parent stays as it is.
-        assert_eq!(
-            resume_argv("codex", &a(&["--yolo"]), "codex-review-1", PROJECT),
-            a(&["--yolo", "resume", "codex-review-1"])
-        );
+        assert_eq!(resume_argv("codex", &a(&["--yolo"]), &review, PROJECT), a(&["--yolo", "resume", &review]));
     }
 
     #[test]

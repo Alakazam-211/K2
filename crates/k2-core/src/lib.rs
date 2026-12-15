@@ -105,6 +105,7 @@ pub mod refusals;
 pub mod secret_refs;
 pub mod chat_history;
 pub mod chat_continue;
+pub mod codex_subagent;
 pub mod past_conversations;
 /// Host token ledger (`~/.k2/usage/tokens.sqlite`). Not the app database.
 pub mod token_usage;

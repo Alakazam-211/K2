@@ -354,24 +354,15 @@ fn recovered_launch_codex_tab_on_a_subagent_id_resumes_and_restamps_the_parent()
     let pid = "tab-resume-codex-sub-ws";
     let cwd = "/tmp/tab-resume-codex-sub-ws";
     let agent = "tab-bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
-    let (parent, child) = ("codex-parent-0077", "codex-child-0077");
-    let day = home.path().join(".codex/sessions/2026/12/01");
-    std::fs::create_dir_all(&day).expect("codex day dir");
-    for (id, source) in [
-        (parent, serde_json::json!("cli")),
-        (child, serde_json::json!({"subagent": {"thread_spawn": {"parent_thread_id": parent, "depth": 1}}})),
-    ] {
-        let header = serde_json::json!({
-            "timestamp": "2026-12-01T10:00:00Z",
-            "type": "session_meta",
-            "payload": {"id": id, "timestamp": "2026-12-01T10:00:00Z", "cwd": cwd, "source": source}
-        });
-        std::fs::write(day.join(format!("rollout-synthetic-{id}.jsonl")), format!("{header}\n")).expect("rollout");
-    }
-    seed_project_and_tab_row(pid, cwd, agent, Some("codex"), Some(child), &["--yolo"]);
+    let t = chrono::Utc::now().timestamp_millis();
+    let (parent, child) = (k2_core::codex_subagent::fixtures::thread_id(t, 77), k2_core::codex_subagent::fixtures::thread_id(t + 1, 78));
+    let sessions = home.path().join(".codex/sessions");
+    k2_core::codex_subagent::fixtures::write_rollout(&sessions, &parent, cwd, serde_json::json!("cli"));
+    k2_core::codex_subagent::fixtures::write_rollout(&sessions, &child, cwd, k2_core::codex_subagent::fixtures::spawned_by(&parent));
+    seed_project_and_tab_row(pid, cwd, agent, Some("codex"), Some(&child), &["--yolo"]);
     let (cmd, args) = recovered_launch(agent, cwd).expect("a codex tab row with an id recovers");
     assert_eq!(cmd, "codex");
-    assert_eq!(args, vec!["--yolo".to_string(), "resume".to_string(), parent.to_string()]);
+    assert_eq!(args, vec!["--yolo".to_string(), "resume".to_string(), parent.clone()]);
     let row = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -379,7 +370,7 @@ fn recovered_launch_codex_tab_on_a_subagent_id_resumes_and_restamps_the_parent()
             .expect("query tab row")
             .expect("tab row")
     };
-    assert_eq!(row.session_id.as_deref(), Some(parent), "the row holds the parent again");
+    assert_eq!(row.session_id.as_deref(), Some(parent.as_str()), "the row holds the parent again");
 }
 
 #[test]

@@ -411,10 +411,8 @@ fn subagent_parent_log(harness: &str, current: &std::path::Path, wanted: &str, c
     if harness != "codex" {
         return None;
     }
-    if k2_core::chat_continue::codex_subagent_parent_in(current).as_deref() != Some(wanted) {
-        return None;
-    }
-    k2_core::chat_continue::locate_continue_transcript(harness, wanted, cwd)
+    let root = k2_core::codex_subagent::root_of_rollout(current, cwd)?;
+    (root.id == wanted).then_some(root.path)
 }
 
 fn release_claim(f: &Follower) {

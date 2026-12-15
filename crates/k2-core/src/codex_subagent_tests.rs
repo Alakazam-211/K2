@@ -1,0 +1,130 @@
+use super::fixtures::{spawned_by, thread_id, write_rollout};
+use super::*;
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// A temp HOME (under the crate's one env lock) with a Codex sessions
+/// folder and a workspace folder.
+struct Bed {
+    home: crate::test_env::TempHome,
+    sessions: PathBuf,
+    cwd: String,
+}
+
+impl Bed {
+    fn new() -> Self {
+        let home = crate::test_env::TempHome::new();
+        let sessions = home.path().join(".codex").join("sessions");
+        std::fs::create_dir_all(&sessions).expect("sessions dir");
+        let ws = home.path().join("ws");
+        std::fs::create_dir_all(&ws).expect("ws dir");
+        let cwd = dunce::canonicalize(&ws).expect("canonical ws").to_string_lossy().into_owned();
+        Self { home, sessions, cwd }
+    }
+}
+
+#[test]
+fn thread_ids_are_uuidv7_only() {
+    let id = thread_id(1_765_000_000_123, 7);
+    assert_eq!(thread_id_ms(&id), Some(1_765_000_000_123));
+    assert_eq!(thread_id_ms(&id.to_uppercase()), Some(1_765_000_000_123));
+    for bad in [
+        "",
+        "conv-codex-parent",
+        "019a-codex",
+        "11111111-2222-4333-8444-555555555555", // a UUIDv4
+        "0192000-aaaa-7000-8000-0000000000001",
+        "01920000-aaaa-7000-8000-00000000000g",
+        "01920000aaaa-7000-8000-0000000000001-",
+        "../../../etc/passwd-aaaa-7000-8000-0",
+    ] {
+        assert_eq!(thread_id_ms(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_rollout_is_found_by_the_name_codex_gives_it() {
+    let id = thread_id(1_765_000_000_123, 1);
+    assert!(names_thread(&format!("rollout-2025-12-06T05-46-40-{id}.jsonl"), &id));
+    assert!(names_thread(&format!("rollout-2025-12-06T05-46-40-{id}_{}.jsonl", thread_id(1, 2)), &id), "a reverted thread");
+    assert!(!names_thread(&format!("rollout-2025-12-06T05-46-40-{id}.jsonl.zst"), &id));
+    assert!(!names_thread(&format!("rollout-2025-12-06T05-46-40-{id}x.jsonl"), &id));
+    assert!(!names_thread(&format!("rollout-{id}.jsonl"), &id));
+    assert!(!names_thread(&format!("rollout-synthetic-{id}.jsonl"), &id));
+}
+
+/// P0-1: going from a tab's saved id to the conversation that started it
+/// lists only the id's day folders and reads only the files named for the
+/// ids it follows, never every rollout. A second launch of the same tab
+/// does no disk work at all, and an id that isn't a Codex thread id none
+/// ever.
+#[test]
+fn the_lookup_reads_only_the_ids_own_files() {
+    let bed = Bed::new();
+    let t = now_ms();
+    let parent = thread_id(t, 1);
+    let child = thread_id(t + 1, 2);
+    let p_path = write_rollout(&bed.sessions, &parent, &bed.cwd, serde_json::json!("cli"));
+    write_rollout(&bed.sessions, &child, &bed.cwd, spawned_by(&parent));
+    // Many other rollouts, in other day folders and in the same one.
+    for n in 0..40u64 {
+        let other = thread_id(t - 86_400_000 * (2 + n as i64 % 20), 100 + n);
+        write_rollout(&bed.sessions, &other, &bed.cwd, serde_json::json!("cli"));
+    }
+    for n in 0..5u64 {
+        write_rollout(&bed.sessions, &thread_id(t + 10 + n as i64, 200 + n), &bed.cwd, serde_json::json!("cli"));
+    }
+    // A copy of the child's header in another day folder, under another
+    // name and newer, naming another parent: a walk of every rollout
+    // that keeps the newest header for the id lands on it.
+    let stray = thread_id(t - 86_400_000 * 30, 300);
+    let decoy = write_rollout(&bed.sessions, &stray, &bed.cwd, spawned_by(&thread_id(t, 999)));
+    let text = std::fs::read_to_string(&decoy).expect("read decoy");
+    std::fs::write(&decoy, text.replace(&stray, &child)).expect("rewrite decoy");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    std::fs::OpenOptions::new().write(true).open(&decoy).expect("open decoy").set_modified(later).expect("mtime");
+
+    let (dirs, heads) = (dir_reads(), header_reads());
+    let root = root_of_id(&child, &bed.cwd).expect("the child leads back to its parent");
+    assert_eq!(root, Root { id: parent.clone(), path: p_path });
+    assert!(dir_reads() - dirs <= 4, "listed {} day folders", dir_reads() - dirs);
+    assert_eq!(header_reads() - heads, 2, "read the child's and the parent's headers only");
+
+    let (dirs, heads) = (dir_reads(), header_reads());
+    assert_eq!(root_of_id(&child, &bed.cwd).map(|r| r.id), Some(parent.clone()));
+    assert_eq!((dir_reads() - dirs, header_reads() - heads), (0, 0), "the second launch reads nothing");
+
+    // A healthy tab: its own header once, then nothing.
+    let (dirs, heads) = (dir_reads(), header_reads());
+    assert_eq!(root_of_id(&parent, &bed.cwd), None);
+    assert_eq!(header_reads() - heads, 1);
+    assert!(dir_reads() - dirs <= 4);
+    let (dirs, heads) = (dir_reads(), header_reads());
+    assert_eq!(root_of_id(&parent, &bed.cwd), None);
+    assert_eq!((dir_reads() - dirs, header_reads() - heads), (0, 0));
+
+    // Not a Codex thread id: never looked up.
+    let (dirs, heads) = (dir_reads(), header_reads());
+    assert_eq!(root_of_id("conv-codex-parent", &bed.cwd), None);
+    assert_eq!((dir_reads() - dirs, header_reads() - heads), (0, 0));
+    drop(bed.home);
+}
+
+/// P0-1: a first line longer than the cap is not read as a header.
+#[test]
+fn an_oversized_header_is_not_read() {
+    let bed = Bed::new();
+    let t = now_ms();
+    let parent = thread_id(t, 11);
+    let child = thread_id(t + 1, 12);
+    write_rollout(&bed.sessions, &parent, &bed.cwd, serde_json::json!("cli"));
+    let path = write_rollout(&bed.sessions, &child, &bed.cwd, spawned_by(&parent));
+    let text = std::fs::read_to_string(&path).expect("read");
+    let big = "x".repeat(MAX_HEADER_BYTES as usize);
+    std::fs::write(&path, text.replacen("\"originator\"", &format!("\"pad\":\"{big}\",\"originator\""), 1)).expect("pad");
+    assert_eq!(header_payload(&path), None);
+    assert_eq!(root_of_rollout(&path, &bed.cwd), None);
+    drop(bed.home);
+}

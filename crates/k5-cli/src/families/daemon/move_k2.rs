@@ -115,11 +115,50 @@ pub const DEFAULT_WAIT: u64 = 300;
 /// The release's manifest in the folder.
 pub const MANIFEST: &str = "daemon-latest.json";
 
+/// Whether `--from-k2` moves a server in this release. Held in 0.47.5
+/// (the owner's decision, 12-15): `--from-k2` refuses before it reads or
+/// changes anything, `--dry-run` included, and a K2 server keeps running K2.
+/// `--back-to-k2` stays open (the way back for a server moved earlier).
+/// The same in every brand. 0.47.6 lifts it: set this to `true`.
+/// (`tests/linux/k5_server_move_e2e.sh` reads this line.)
+pub const FROM_K2_OPEN: bool = false;
+
+/// The refusal while `--from-k2` is held ([`FROM_K2_OPEN`]).
+pub fn held_lines() -> Vec<String> {
+    vec![
+        format!("Moving a Linux server to {PRODUCT} with --from-k2 comes in 0.47.6."),
+        format!("Until then the server keeps working as it is, and {PRODUCT} apps connect to it."),
+        "Nothing was changed.".to_string(),
+    ]
+}
+
+/// `Some(the refusal)` when the words ask for `--from-k2` (not its help)
+/// while it is held: [`run`] answers this before anything else.
+pub fn held(rest: &[&str]) -> Option<Vec<String>> {
+    let help = rest.iter().any(|w| matches!(*w, "-h" | "--help"));
+    (!FROM_K2_OPEN && !help && rest.contains(&"--from-k2")).then(held_lines)
+}
+
 /// The usage, for agents and people (`k5 daemon install --from-k2 --help`).
+/// While `--from-k2` is held, the page starts with the refusal's words.
 pub fn help() -> String {
+    let held_note = if FROM_K2_OPEN {
+        String::new()
+    } else {
+        let l = held_lines();
+        format!(
+            "{}
+{}
+  In this release --from-k2 refuses and changes nothing, --dry-run too.
+  --back-to-k2 works as below, for a server moved by an earlier release.
+
+",
+            l[0], l[1]
+        )
+    };
     let bridge = k2_client::takeover_marker::bridge_version();
     format!(
-        "Usage: {CLI} daemon install --from-k2 <release folder> [--unit <name>]
+        "{held_note}Usage: {CLI} daemon install --from-k2 <release folder> [--unit <name>]
                           [--backup-dir <dir> | --backup-done <path>]
                           [--wait <seconds>] [--dry-run]
        {CLI} daemon install --back-to-k2 <backup folder> [--wait <seconds>] [--dry-run]
@@ -300,6 +339,9 @@ pub fn parse(rest: &[&str]) -> Words {
 /// `k5 daemon install --from-k2 …` / `--back-to-k2 …`: the words after
 /// `install`.
 pub fn run(rest: &[&str]) -> Exit {
+    if let Some(lines) = held(rest) {
+        return finish(Err(lines));
+    }
     match parse(rest) {
         Words::Help => match out::stdout_line(help().trim_end_matches('\n')) {
             Ok(()) => Exit::Ok,
@@ -2021,6 +2063,66 @@ mod tests {
         assert!(asks(&["--version", "1", "--from-k2", "/x"]));
         assert!(asks(&["--back-to-k2"]));
         assert!(!asks(&["--version", "0.47.2", "--dry-run"]));
+    }
+
+    /// 0.47.5 holds `--from-k2` (0.47.6 lifts it): it refuses before
+    /// anything, `--dry-run` and a bad word too, and touches nothing; its
+    /// help still answers; `--back-to-k2` still reaches its own checks.
+    #[test]
+    fn from_k2_is_held_and_back_to_k2_is_not() {
+        assert!(!std::hint::black_box(FROM_K2_OPEN), "0.47.5 holds --from-k2; 0.47.6 lifts it (and this test with it)");
+        let l = held_lines();
+        assert_eq!(l[0], format!("Moving a Linux server to {PRODUCT} with --from-k2 comes in 0.47.6."));
+        assert!(l[1].contains("the server keeps working") && l[1].contains("apps connect to it"), "{l:?}");
+        assert_eq!(l[2], "Nothing was changed.");
+        let dir = std::env::temp_dir().join(format!("k5-move-held-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).expect("mkdir");
+        std::fs::write(dir.join(MANIFEST), b"{}").expect("write");
+        std::fs::write(dir.join("sub/x"), b"x").expect("write");
+        let d = dir.to_str().expect("utf-8 temp path");
+        let snap = || {
+            let mut v: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+            let mut stack = vec![dir.clone()];
+            while let Some(p) = stack.pop() {
+                for e in std::fs::read_dir(&p).expect("read_dir") {
+                    let p = e.expect("entry").path();
+                    if p.is_dir() {
+                        stack.push(p.clone());
+                        v.push((p, Vec::new()));
+                    } else {
+                        let b = std::fs::read(&p).expect("read");
+                        v.push((p, b));
+                    }
+                }
+            }
+            v.sort();
+            v
+        };
+        let before = snap();
+        for words in [
+            &["--from-k2", d][..],
+            &["--from-k2", d, "--dry-run"],
+            &["--dry-run", "--from-k2", d, "--unit", "k2-daemon"],
+            &["--from-k2"],
+            &["--from-k2", d, "--version", "0.47.2"],
+        ] {
+            assert_eq!(held(words), Some(held_lines()), "{words:?} must be held");
+            assert_eq!(run(words), Exit::Error, "{words:?} exits 1");
+            assert_eq!(snap(), before, "{words:?} changed the folder");
+        }
+        std::fs::remove_dir_all(&dir).expect("clean up");
+        // Help still answers, and names the hold.
+        assert_eq!(held(&["--from-k2", "--help"]), None);
+        assert_eq!(held(&["--from-k2", "/r", "-h"]), None);
+        assert!(help().starts_with(&l[0]), "the help starts with the hold:\n{}", help());
+        assert!(help().contains("--back-to-k2 works as below"), "{}", help());
+        // --back-to-k2 isn't held: it parses and its own checks answer.
+        assert_eq!(held(&["--back-to-k2", "/var/backups/k2-to-k5/x"]), None);
+        assert_eq!(held(&["--back-to-k2", "/b", "--dry-run", "--wait", "30"]), None);
+        let Words::Back(b) = parse(&["--back-to-k2", "not/absolute", "--dry-run"]) else { panic!("back") };
+        let e = back_to_k2(&b).expect_err("a relative folder (or not root) is refused");
+        assert!(!e.iter().any(|x| x.contains("0.47.6")), "--back-to-k2 met the hold: {e:?}");
+        assert!(e.iter().any(|x| x.contains("Nothing was changed")), "its own refusal: {e:?}");
     }
 
     #[test]

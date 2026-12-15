@@ -360,6 +360,34 @@ done
 ok "k5 daemon install --from-k2 --help: the move's own page"
 k5 daemon install --back-to-k2 --help
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF -- "--back-to-k2" || fail "back help: $rc $err"
+
+# 0.47.5 holds --from-k2 (FROM_K2_OPEN in move_k2.rs; 0.47.6 lifts it): the
+# move refuses before anything, --dry-run too. While it is held this test
+# proves the hold and that --back-to-k2 still reaches its own checks, then
+# stops, saying so: the move itself can't run end to end until 0.47.6.
+MOVE_RS="$REPO/crates/k5-cli/src/families/daemon/move_k2.rs"
+if grep -qx 'pub const FROM_K2_OPEN: bool = false;' "$MOVE_RS"; then
+    echo "== --from-k2 is held (0.47.5): each refuses, nothing changes =="
+    k5 daemon install --from-k2 --help
+    [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "comes in 0.47.6" || fail "the help doesn't name the hold: rc $rc $out $err"
+    ok "the help names the hold"
+    refused "--from-k2 (held)" "Moving a Linux server to K5 with --from-k2 comes in 0.47.6." --from-k2 "$REL"
+    refused "--from-k2 --dry-run (held)" "comes in 0.47.6" --from-k2 "$REL" --dry-run
+    refused "--from-k2 with a stray word (held)" "comes in 0.47.6" --from-k2 "$REL" --version 0.47.2
+    [ "$(rootside)" = "$ORIG" ] || fail "a root-side file changed while held"
+    [ ! -e "$ROOT/var/backups" ] || fail "the held move made a backup folder"
+    refused "--back-to-k2 on a folder others may reach (not held)" "not a backup folder this move made" --back-to-k2 "$WORK/rt"
+    mkdir -p "$ROOT/var/not-a-backup"
+    refused "--back-to-k2 on a root folder with no move.json (not held)" "not-a-backup/move.json" --back-to-k2 "$ROOT/var/not-a-backup"
+    rmdir "$ROOT/var/not-a-backup"
+    echo
+    echo "HELD: --from-k2 refuses in this release (FROM_K2_OPEN = false in $MOVE_RS)."
+    echo "HELD: the move's end-to-end steps below run again when 0.47.6 sets it to true."
+    echo "k5 server move e2e: $pass passed (the hold only)"
+    exit 0
+fi
+grep -qx 'pub const FROM_K2_OPEN: bool = true;' "$MOVE_RS" || fail "no FROM_K2_OPEN line in $MOVE_RS"
+
 k5 daemon install --from-k2 "$REL" --version 0.47.2
 [ "$rc" = 2 ] && printf '%s' "$err" | grep -qF "doesn't go with --from-k2" || fail "usage: rc $rc $err"
 ok "a stray install flag beside --from-k2 is a usage error (exit 2)"

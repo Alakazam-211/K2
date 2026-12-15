@@ -786,17 +786,6 @@ impl ResyncGate {
     }
 }
 
-/// The grid socket's access rule, as its 5 s heartbeat applies it: the
-/// owner token or a live Connect login ([`crate::routes::http::token_still_valid`],
-/// the Member floor), or the P3b stream token bound to THIS session.
-/// Also asked right before a deferred viewer refresh reads the screen,
-/// so a picture is never taken for a credential that lost access while
-/// the refresh waited.
-fn grid_access_still_valid(token: &str, owner_token: &str, session_id: &SessionId) -> bool {
-    crate::routes::http::token_still_valid(token, owner_token)
-        || crate::stream_token::authorizes_session(token, session_id)
-}
-
 /// Ceiling on a forwarded OSC 52 payload (decoded bytes). Anything a
 /// human meaningfully copies fits far under this; vte's std build
 /// buffers OSC payloads UNBOUNDED (`osc_raw: Vec<u8>`,
@@ -921,7 +910,9 @@ fn clipboard_delivery_ok(
 /// still bound to this session (not revoked or expired). The same rule the
 /// socket's re-auth tick applies every few seconds; the clipboard send asks
 /// it before each copy so a copy never goes out on a credential the tick
-/// would close.
+/// would close. Also asked right before a deferred viewer refresh reads the
+/// screen, so a picture is never taken for a credential that lost access
+/// while the refresh waited.
 fn credential_still_authorizes(token: &str, owner_token: &str, session_id: &SessionId) -> bool {
     crate::routes::http::token_still_valid(token, owner_token)
         || crate::stream_token::authorizes_session(token, session_id)
@@ -1535,7 +1526,7 @@ pub async fn serve_session_grid_connection(
                 if resync.poll(now) != ResyncPoll::Due {
                     continue;
                 }
-                if !grid_access_still_valid(&token, &owner_token, &session.session_id) {
+                if !credential_still_authorizes(&token, &owner_token, &session.session_id) {
                     log_debug!(
                         "[grid-resync] access gone before a deferred refresh; \
                          closing grid WS for session {} sub {}",
@@ -1647,7 +1638,7 @@ pub async fn serve_session_grid_connection(
                     // This snapshot also answers an outstanding refresh:
                     // the same access check the refresh would make.
                     if resync.is_pending()
-                        && !grid_access_still_valid(&token, &owner_token, &session.session_id)
+                        && !credential_still_authorizes(&token, &owner_token, &session.session_id)
                     {
                         let _ = write.send(crate::presence::session_revoked_close_message()).await;
                         break;
@@ -1883,7 +1874,7 @@ pub async fn serve_session_grid_connection(
                         // Also answers an outstanding refresh: the same
                         // access check the refresh would make.
                         if resync.is_pending()
-                            && !grid_access_still_valid(&token, &owner_token, &session.session_id)
+                            && !credential_still_authorizes(&token, &owner_token, &session.session_id)
                         {
                             let _ = write.send(crate::presence::session_revoked_close_message()).await;
                             break;
@@ -2560,7 +2551,7 @@ pub async fn serve_session_grid_connection(
                                         // Also answers an outstanding
                                         // refresh: the same access check.
                                         if resync.is_pending()
-                                            && !grid_access_still_valid(
+                                            && !credential_still_authorizes(
                                                 &token,
                                                 &owner_token,
                                                 &session.session_id,

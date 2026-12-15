@@ -345,6 +345,13 @@ fn spawn_agent_session_v2_with_inner(
     // sidecar wake) never resumes a conversation the workspace's pinned
     // chat owns or another live runner already holds. The same seam
     // `/cli/sessions/v2/spawn` asks; the doors map the prefix to a 409.
+    // A Codex tab saved on one of Codex's own subagents' ids launches the
+    // conversation that started it (past the reuse above; the check below
+    // sees it, and registering the launch stamps it on the row).
+    let mut req = req;
+    if let Some(args) = req.args.as_mut() {
+        crate::v2_spawn::resume_codex_root(&canonical_key, &req.cwd, req.command.as_deref(), args);
+    }
     if k2_core::workspace_session_handles::is_tab_agent_name(&canonical_key) {
         let resumes = crate::v2_spawn::conversation_id_from_args(
             req.command.as_deref(),

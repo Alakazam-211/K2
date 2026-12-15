@@ -566,9 +566,6 @@ pub(crate) fn recovered_launch_ex(agent_name: &str, cwd: &str) -> Option<Recover
                         cwd,
                         cli_sidecar,
                     );
-                    if let Some(pg) = tab_pg.as_deref() {
-                        crate::sidecar_routes::restamp_resumed(&project_id, pg, &saved_cmd, sid, &saved_args);
-                    }
                 }
                 None => {
                     log_debug!(
@@ -652,6 +649,27 @@ pub(crate) fn autoinject_premint_session_id(
 
 /// Provider conversation uuid from post-inject argv (`--session-id` /
 /// `--resume` / provider grammar). Never the Kessel PTY id.
+/// A `tab-*` Codex launch whose argv resumes one of Codex's own
+/// subagents' ids (a tab a follower before 0.47.6 moved onto one) resumes
+/// the conversation that started it instead. Call it only for a real
+/// launch, after the live-session reuse and before the duplicate check.
+/// Returns that conversation when the argv changed.
+pub(crate) fn resume_codex_root(agent_name: &str, cwd: &str, command: Option<&str>, args: &mut [String]) -> Option<String> {
+    if !k2_core::workspace_session_handles::is_tab_agent_name(agent_name) {
+        return None;
+    }
+    let cmd = command?;
+    if k2_core::workspace::provider_resume::provider_resume_for_command(cmd)?.provider != "codex" {
+        return None;
+    }
+    let id = conversation_id_from_args(Some(cmd), args)?;
+    let at = args.windows(2).position(|w| w[0] == "resume" && w[1].trim() == id)? + 1;
+    let root = k2_core::codex_subagent::root_of_id(&id, cwd)?;
+    log_debug!("[v2-spawn] {agent_name}: {id} is a Codex subagent's; resuming {}, the conversation that started it", root.id);
+    args[at] = root.id.clone();
+    Some(root.id)
+}
+
 pub(crate) fn conversation_id_from_args(command: Option<&str>, args: &[String]) -> Option<String> {
     k2_core::workspace::provider_resume::session_id_from_spawn_argv(command.unwrap_or(""), args)
         .map(|s| s.trim().to_string())
@@ -1446,6 +1464,12 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
             );
         }
     }
+
+    // A Codex tab saved on one of Codex's own subagents' ids launches the
+    // conversation that started it. Here, past the live-session reuse: a
+    // reattach never asks. The duplicate check below sees that
+    // conversation, and registering the launch stamps it on the row.
+    resume_codex_root(&req.agent_name, &req.cwd, command.as_deref(), &mut args);
 
     let conversation_id =
         conversation_id_for_agent(&req.agent_name, &req.cwd, command.as_deref(), &args);

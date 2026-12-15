@@ -344,35 +344,6 @@ fn recovered_launch_tab_harness_with_session_id_splices_resume() {
     );
 }
 
-/// A Codex tab row left on one of Codex's own subagents' ids (a follower
-/// before 0.47.6 could move a tab onto one) comes back on the conversation
-/// that started it, and the row holds that conversation again.
-#[test]
-fn recovered_launch_codex_tab_on_a_subagent_id_resumes_and_restamps_the_parent() {
-    let home = crate::test_support::TempHome::new();
-    k2_core::db::init_for_tests();
-    let pid = "tab-resume-codex-sub-ws";
-    let cwd = "/tmp/tab-resume-codex-sub-ws";
-    let agent = "tab-bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
-    let t = chrono::Utc::now().timestamp_millis();
-    let (parent, child) = (k2_core::codex_subagent::fixtures::thread_id(t, 77), k2_core::codex_subagent::fixtures::thread_id(t + 1, 78));
-    let sessions = home.path().join(".codex/sessions");
-    k2_core::codex_subagent::fixtures::write_rollout(&sessions, &parent, cwd, serde_json::json!("cli"));
-    k2_core::codex_subagent::fixtures::write_rollout(&sessions, &child, cwd, k2_core::codex_subagent::fixtures::spawned_by(&parent));
-    seed_project_and_tab_row(pid, cwd, agent, Some("codex"), Some(&child), &["--yolo"]);
-    let (cmd, args) = recovered_launch(agent, cwd).expect("a codex tab row with an id recovers");
-    assert_eq!(cmd, "codex");
-    assert_eq!(args, vec!["--yolo".to_string(), "resume".to_string(), parent.clone()]);
-    let row = {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        k2_core::db::schema::WorkspaceTabSession::get_by_agent_name(&conn, pid, agent)
-            .expect("query tab row")
-            .expect("tab row")
-    };
-    assert_eq!(row.session_id.as_deref(), Some(parent.as_str()), "the row holds the parent again");
-}
-
 #[test]
 fn recovered_launch_tab_shell_or_missing_session_stays_none() {
     k2_core::db::init_for_tests();

@@ -578,13 +578,6 @@ pub fn resume_argv_with(
     if sid.is_empty() {
         return saved_args.to_vec();
     }
-    // A Codex row may hold the id of one of Codex's own subagents (a tab
-    // follower before 0.47.6 could move onto one): resume the conversation
-    // that started it instead.
-    let parent = (adapter.provider == "codex")
-        .then(|| crate::codex_subagent::root_of_id(sid, project_path))
-        .flatten();
-    let sid = parent.as_ref().map_or(sid, |r| r.id.as_str());
     let base = strip_session_identity(command, saved_args);
     match identity_style(adapter.provider) {
         Some(IdentityStyle::Premint(flag))
@@ -1624,32 +1617,6 @@ mod tests {
             ),
             a(&["--yolo", "resume", "019a-codex"])
         );
-    }
-
-    /// A Codex row left on one of Codex's own subagents' ids resumes the
-    /// conversation that started it; any other id is resumed as it is.
-    #[test]
-    fn resume_codex_of_a_subagent_resumes_its_parent() {
-        use crate::codex_subagent::fixtures::{spawned_by, thread_id, write_rollout};
-        let home = Home::new("codex-subagent");
-        let sessions = home.dir.join(".codex/sessions");
-        let t = chrono::Utc::now().timestamp_millis();
-        let (parent, child, review) = (thread_id(t, 21), thread_id(t + 1, 22), thread_id(t + 2, 23));
-        write_rollout(&sessions, &parent, PROJECT, serde_json::json!("cli"));
-        write_rollout(&sessions, &child, PROJECT, spawned_by(&parent));
-        write_rollout(&sessions, &review, PROJECT, serde_json::json!({"subagent": "review"}));
-        assert_eq!(
-            resume_argv("codex", &a(&["--yolo"]), &child, PROJECT),
-            a(&["--yolo", "resume", &parent])
-        );
-        assert_eq!(
-            resume_argv_with("codex", &a(&["--yolo"]), &child, PROJECT, false),
-            a(&["--yolo", "resume", &parent]),
-            "restart recovery of an app tab too"
-        );
-        assert_eq!(resume_argv("codex", &a(&["--yolo"]), &parent, PROJECT), a(&["--yolo", "resume", &parent]));
-        // A subagent whose header names no parent stays as it is.
-        assert_eq!(resume_argv("codex", &a(&["--yolo"]), &review, PROJECT), a(&["--yolo", "resume", &review]));
     }
 
     #[test]

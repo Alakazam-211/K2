@@ -234,6 +234,11 @@ pub mod fixtures {
         path
     }
 
+    /// Forget every id's answer ([`super::root_of_id`] keeps them).
+    pub fn forget() {
+        super::memo().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     /// The `source` of a subagent `parent` spawned.
     pub fn spawned_by(parent: &str) -> serde_json::Value {
         serde_json::json!({"subagent": {"thread_spawn": {"parent_thread_id": parent, "depth": 1}}})

@@ -4,7 +4,8 @@
 //! starts a harness on a conversation id: who holds it now?
 //!
 //! - the workspace's pinned chat (`workspace_sessions.session_id`, "main");
-//! - a live runner in the session map whose argv resumes it;
+//! - a live runner in the session map whose argv resumes it, whose
+//!   transcript follower is on it, or whose tab row holds it;
 //! - an asleep tab row (`workspace_tab_sessions.session_id`).
 //!
 //! The doors:
@@ -57,14 +58,30 @@ fn role_for_key(key: &str, project_id: Option<&str>) -> &'static str {
     }
 }
 
-/// The live runner (not `exclude_agent`) whose argv resumes `id`.
-fn live_runner(id: &str, exclude_agent: Option<&str>) -> Option<(String, Option<String>)> {
+/// The live runner (not `exclude_agent`) on conversation `id`: its argv
+/// resumes it, or it runs an agent CLI and its transcript follower is on
+/// it or it is `row_agent`, the tab whose row holds it. A tab that started fresh and found its
+/// conversation afterwards (Codex, Hermes) names none in its argv.
+fn live_runner(id: &str, exclude_agent: Option<&str>, row_agent: Option<&str>) -> Option<(String, Option<String>)> {
     v2_session_map::snapshot().into_iter().find_map(|(name, session)| {
         if exclude_agent == Some(name.as_str()) || !session.is_child_alive() {
             return None;
         }
-        let live_id = crate::v2_spawn::conversation_id_from_args(session.program.as_deref(), &session.args)?;
-        if live_id != id {
+        let by_argv = crate::v2_spawn::conversation_id_from_args(session.program.as_deref(), &session.args)
+            .is_some_and(|live_id| live_id == id);
+        // The row and the follower count only for an agent CLI: a shell
+        // left in a tab whose row still names a conversation runs none.
+        let harness = session
+            .program
+            .as_deref()
+            .and_then(k2_core::workspace::provider_resume::provider_resume_for_command)
+            .is_some();
+        let on_it = by_argv
+            || (harness
+                && (row_agent == Some(name.as_str())
+                    || crate::activity_transcript::conversation_of(&session.session_id.to_string())
+                        .is_some_and(|(c, _)| c == id)));
+        if !on_it {
             return None;
         }
         let project = session.cwd.as_ref().and_then(|c| {
@@ -104,7 +121,7 @@ pub fn conversation_owner(id: &str, project_id: Option<&str>, exclude_agent: Opt
             .filter(|r| project_id.map_or(true, |p| r.project_id == p));
         (main_project, tab_row)
     };
-    let live = live_runner(id, exclude_agent);
+    let live = live_runner(id, exclude_agent, tab_row.as_ref().map(|r| r.agent_name.as_str()));
 
     if let Some(pid) = main_project {
         let canonical_live = v2_session_map::lookup_by_agent_name(&pid)

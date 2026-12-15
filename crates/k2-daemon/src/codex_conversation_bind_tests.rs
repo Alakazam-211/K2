@@ -474,3 +474,125 @@ async fn the_switch_off_restores_todays_behaviour() {
     assert_ok(tcp_call(t.port, &t.a.token, None, None).await, "switch off, no header");
     assert_ok(outside_sock_call(&t.a, &t.a.token, Some("conv-B"), None).await, "switch off, outside the tab");
 }
+
+// ── A tab saved on one of Codex's own subagents' ids ───────────────────
+
+/// A `tab-*` row for a Codex tab that isn't running: its stub, its saved
+/// conversation. Returns the agent name and the stub's folder.
+fn seed_asleep_codex_tab(cwd: &str, conversation: &str) -> (String, PathBuf) {
+    let stub = write_codex_stub(CHECKED);
+    let dir = stub.parent().expect("stub dir").to_path_buf();
+    let pane = format!("codex-asleep-{}", uuid::Uuid::new_v4());
+    let agent = format!("tab-{pane}");
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let project_id = k2_core::workspace::agent_identity::resolve_project_id(&conn, cwd).expect("workspace");
+    k2_core::db::schema::WorkspaceTabSession::upsert(
+        &conn,
+        &k2_core::db::schema::WorkspaceTabSession {
+            project_id,
+            pane_group_id: pane,
+            agent_name: agent.clone(),
+            session_id: Some(conversation.to_string()),
+            command: Some(stub.to_string_lossy().into_owned()),
+            args_json: Some(r#"["--yolo"]"#.to_string()),
+            cwd: Some(cwd.to_string()),
+            last_seen_at: 0,
+            pinned_cols: None,
+            pinned_rows: None,
+            pinned_set_by: None,
+        },
+    )
+    .expect("tab row");
+    (agent, dir)
+}
+
+fn row_conversation(cwd: &str, agent: &str) -> Option<String> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let project_id = k2_core::workspace::agent_identity::resolve_project_id(&conn, cwd).expect("workspace");
+    k2_core::db::schema::WorkspaceTabSession::get_by_agent_name(&conn, &project_id, agent)
+        .expect("query tab row")
+        .expect("tab row")
+        .session_id
+}
+
+/// Open a tab from its saved row, as a client visiting it does.
+fn open_saved(agent: &str, cwd: &str) -> crate::awareness_ws::HandlerResult {
+    handle_v2_spawn(serde_json::json!({ "agent_name": agent, "cwd": cwd }).to_string().as_bytes())
+}
+
+/// P0-2: a tab saved on a subagent's id is opened on the conversation that
+/// started it, unless a live tab already runs that conversation: one that
+/// started fresh and whose follower found it, so its argv names nothing.
+/// Then the open is refused and the saved row is left as it was. With no
+/// such tab, the launch resumes the parent and the row says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tab_saved_on_a_subagent_never_launches_onto_a_live_tabs_conversation() {
+    use k2_core::codex_subagent::fixtures::{spawned_by, thread_id, write_rollout};
+    k2_core::db::init_for_tests();
+    let home = StubHome::new();
+    let cwd = workspace("subagent-relaunch");
+    let sessions = home.home.join(".codex").join("sessions");
+    let live = spawn_tab(&cwd, CHECKED, &["--yolo"]);
+    let parent = thread_id(now_ms(), 51);
+    write_rollout(&sessions, &parent, &cwd, serde_json::json!("cli"));
+    assert_eq!(adopted(&[&live]), vec![parent.clone()], "the live tab's follower found the parent");
+    let child = thread_id(now_ms() + 1, 52);
+    write_rollout(&sessions, &child, &cwd, spawned_by(&parent));
+    let (asleep, asleep_dir) = seed_asleep_codex_tab(&cwd, &child);
+
+    let r = open_saved(&asleep, &cwd);
+    assert_eq!(r.status, "409 Conflict", "{}", r.body);
+    let body: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(body["error"], "conversation_is_canonical", "{body}");
+    assert_eq!(body["conversationId"], parent.as_str(), "{body}");
+    assert!(crate::v2_session_map::lookup_by_agent_name(&asleep).is_none(), "nothing launched");
+    assert!(!asleep_dir.join("launch.log").exists(), "the stub never ran");
+    assert_eq!(row_conversation(&cwd, &asleep).as_deref(), Some(child.as_str()), "the refused open left the row alone");
+
+    // No live tab on the parent: the open launches it.
+    drop(live);
+    let r = open_saved(&asleep, &cwd);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let log = asleep_dir.join("launch.log");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !log.is_file() {
+        assert!(Instant::now() < deadline, "the saved tab never launched");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let raw = std::fs::read_to_string(&log).expect("launch.log");
+    let argv: Vec<&str> = raw.lines().filter_map(|l| l.strip_prefix("ARG=")).collect();
+    assert!(argv.windows(2).any(|w| w == ["resume", parent.as_str()]), "resumes the parent: {argv:?}");
+    assert!(!argv.contains(&child.as_str()), "{argv:?}");
+    assert_eq!(row_conversation(&cwd, &asleep).as_deref(), Some(parent.as_str()), "the launch stamped the parent");
+    if let Some(session) = crate::v2_session_map::unregister(&asleep) {
+        session.kill();
+    }
+    let _ = std::fs::remove_dir_all(&asleep_dir);
+}
+
+/// P0-1 / P0-2: opening a Codex tab that is already running reattaches to
+/// it without reading any rollout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reattaching_a_live_codex_tab_reads_no_rollout() {
+    use k2_core::codex_subagent::fixtures::{forget, thread_id, write_rollout};
+    k2_core::db::init_for_tests();
+    let home = StubHome::new();
+    let cwd = workspace("reattach");
+    let id = thread_id(now_ms(), 61);
+    write_rollout(&home.home.join(".codex").join("sessions"), &id, &cwd, serde_json::json!("cli"));
+    let tab = spawn_tab(&cwd, CHECKED, &["--yolo", "resume", &id]);
+    forget();
+    let (dirs, heads) = (k2_core::codex_subagent::dir_reads(), k2_core::codex_subagent::header_reads());
+    let r = open_saved(&tab.agent, &cwd);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let body: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(body["reused"], true, "{body}");
+    assert_eq!(
+        (k2_core::codex_subagent::dir_reads() - dirs, k2_core::codex_subagent::header_reads() - heads),
+        (0, 0),
+        "a reattach reads no rollout"
+    );
+    assert_eq!(row_conversation(&cwd, &tab.agent).as_deref(), Some(id.as_str()));
+}

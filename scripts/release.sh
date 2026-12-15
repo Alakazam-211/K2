@@ -452,7 +452,8 @@ GH_LATEST_FLAG=()
 # ── Release lines (scripts/lib/release-line.sh) ──
 # A version whose major.minor is older than origin/main's package.json line
 # (or K2_RELEASE_LINE=maintenance) is a MAINTENANCE release: Step 8.9 pushes
-# release/<major.minor>, never main; Step 8.6 skips the R2 web publish;
+# release/<major.minor>, never main; Step 8.6 uploads only app/<x.y.z>/ to R2
+# (never the loader or app/current.json, which stay the newest line's);
 # Step 9 creates it --latest=false (K2_RELEASE_MAKE_LATEST=1: Latest, brand
 # k2 only); Step 10.65 still publishes k2-feed for brand k2. The signer must
 # have the line open (sudo k2sign-admin open-line <major.minor> --from-tag v<x.y.z>).
@@ -3261,22 +3262,29 @@ k2dry_step 8.6 "Web SPA bundle to R2 (--dry-run)"
 _rt_step 8.6 "Web SPA bundle to R2"
 echo ""
 if k2rl_skip_web; then
-    if k2rl_maintenance; then
-        echo "Step 8.6: skipped: a maintenance release on line ${K2_RELEASE_LINE_OF} leaves R2 (the loader, app/current.json) to line ${K2_RELEASE_MAIN_LINE}."
-    else
-        echo "Step 8.6: skipped (K2_SKIP_WEB_PUBLISH=1): R2 is left as it is."
-    fi
+    echo "Step 8.6: skipped (K2_SKIP_WEB_PUBLISH=1): R2 is left as it is."
 elif k2rh_on; then
-    # Held (K2_RELEASE_HOLD=1): built and kept, not uploaded; promote uploads it.
+    # Held (K2_RELEASE_HOLD=1): built and kept, not uploaded; promote uploads it
+    # (a maintenance release's app/<version>/ only, as below).
     k2rh_web_hold
 else
-echo "Step 8.6: Publishing web SPA bundle to R2 (app/${VERSION}/)..."
 WEB_PUBLISH_ARGS=("$VERSION" --skip-if-no-creds)
-if [ "${K2_WEB_BUNDLE_PRUNE:-0}" = "1" ]; then
-    WEB_PUBLISH_ARGS+=(--prune)
+if k2rl_web_app_only; then
+    # A maintenance release: its own immutable app/<version>/, which its
+    # servers' web portals load by name; the loader and app/current.json
+    # stay the newest line's (0.46.21 uploaded nothing and its portals broke).
+    echo "Step 8.6: Publishing web SPA bundle to R2 (app/${VERSION}/ only: a maintenance release on line ${K2_RELEASE_LINE_OF} leaves the loader and app/current.json to line ${K2_RELEASE_MAIN_LINE})..."
+    WEB_PUBLISH_ARGS+=(--app-only)
+    WEB_PUBLISH_WHAT="app/${VERSION}/ only"
+else
+    echo "Step 8.6: Publishing web SPA bundle to R2 (app/${VERSION}/)..."
+    if [ "${K2_WEB_BUNDLE_PRUNE:-0}" = "1" ]; then
+        WEB_PUBLISH_ARGS+=(--prune)
+    fi
+    WEB_PUBLISH_WHAT="app/${VERSION}/, the loader and app/current.json"
 fi
 if k2dry_on; then
-    k2dry_would "bash scripts/publish-web-bundles.sh ${WEB_PUBLISH_ARGS[*]} (uploads app/${VERSION}/, the loader and app/current.json to R2); its --dry-run below lists them"
+    k2dry_would "bash scripts/publish-web-bundles.sh ${WEB_PUBLISH_ARGS[*]} (uploads ${WEB_PUBLISH_WHAT} to R2); its --dry-run below lists them"
     WEB_PUBLISH_ARGS+=(--dry-run)
 fi
 set +e

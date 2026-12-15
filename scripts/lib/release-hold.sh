@@ -103,9 +103,14 @@ k2rh_init() {
     fi
     # What each held step would have done in this run (promote does exactly that).
     if [ "${#GH_LATEST_FLAG[@]}" -eq 0 ] && ! k2rc_is_rc "${VERSION:-}"; then K2RH_LATEST_INTENT=latest; else K2RH_LATEST_INTENT=not-latest; fi
+    # publish: app/<version>/, the loader and app/current.json; app-only: a
+    # maintenance release's app/<version>/ alone (promote passes --app-only).
     if k2rl_skip_web; then
         K2RH_WEB_INTENT=skip
-        if k2rl_maintenance; then K2RH_WEB_REASON="a maintenance release on line ${K2_RELEASE_LINE_OF}"; else K2RH_WEB_REASON="K2_SKIP_WEB_PUBLISH=1"; fi
+        K2RH_WEB_REASON="K2_SKIP_WEB_PUBLISH=1"
+    elif k2rl_web_app_only; then
+        K2RH_WEB_INTENT=app-only
+        K2RH_WEB_REASON="a maintenance release on line ${K2_RELEASE_LINE_OF}: app/${VERSION}/ only"
     else
         K2RH_WEB_INTENT=publish
     fi

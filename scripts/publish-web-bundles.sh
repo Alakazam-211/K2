@@ -33,6 +33,7 @@
 #   bash scripts/publish-web-bundles.sh [version] [--dry-run] [--prune]
 #                                       [--skip-if-no-creds]
 #                                       [--build-only | --prepared]
+#                                       [--app-only]
 #
 #   version               default: package.json "version"
 #   --dry-run             print the aws/boto commands; no network writes
@@ -47,6 +48,12 @@
 #                         no build and no loader preparation; refuses when
 #                         app/<ver>/index.html or loader/index.html is missing
 #                         (scripts/release-promote.sh, from the held copy)
+#   --app-only            upload only the immutable app/<ver>/ prefix: the
+#                         loader and app/current.json are left as they are
+#                         (a maintenance release on an older line: release.sh
+#                         Step 8.6, release-promote.sh). With --prepared only
+#                         app/<ver>/index.html must be there. Not with
+#                         --build-only or --prune.
 #
 # Env:
 #   K2_WEB_OUT_DIR              with --prepared: the out folder to upload
@@ -83,6 +90,7 @@ DO_PRUNE=0
 SKIP_IF_NO_CREDS=0
 BUILD_ONLY=0
 PREPARED=0
+APP_ONLY=0
 
 for a in "$@"; do
   case "$a" in
@@ -91,8 +99,9 @@ for a in "$@"; do
     --skip-if-no-creds) SKIP_IF_NO_CREDS=1 ;;
     --build-only) BUILD_ONLY=1 ;;
     --prepared) PREPARED=1 ;;
+    --app-only) APP_ONLY=1 ;;
     -h|--help)
-      sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,72p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
@@ -126,6 +135,14 @@ if [ -z "$VERSION" ]; then
 fi
 if [ "$BUILD_ONLY" -eq 1 ] && [ "$PREPARED" -eq 1 ]; then
   echo "ERROR: --build-only and --prepared don't go together" >&2
+  exit 2
+fi
+if [ "$APP_ONLY" -eq 1 ] && [ "$BUILD_ONLY" -eq 1 ]; then
+  echo "ERROR: --build-only uploads nothing, so there is nothing for --app-only to narrow (drop one)" >&2
+  exit 2
+fi
+if [ "$APP_ONLY" -eq 1 ] && [ "$DO_PRUNE" -eq 1 ]; then
+  echo "ERROR: --app-only leaves everything but app/<ver>/ as it is, so it prunes nothing (drop --prune)" >&2
   exit 2
 fi
 if [ "$BUILD_ONLY" -eq 1 ] && [ "$DO_PRUNE" -eq 1 ]; then
@@ -210,7 +227,11 @@ echo "  K2 web-bundle publish → R2"
 echo "  version : ${VERSION}"
 echo "  local   : ${LOCAL_DIR}"
 echo "  remote  : ${S3_URI}"
-echo "  loader  : ${S3_LOADER_URI}"
+if [ "$APP_ONLY" -eq 1 ]; then
+  echo "  loader  : left as it is (--app-only: no loader, no app/current.json)"
+else
+  echo "  loader  : ${S3_LOADER_URI}"
+fi
 echo "  endpoint: ${ENDPOINT}"
 echo "  cache   : app=${CACHE_CONTROL}"
 echo "            loader=${LOADER_CACHE_CONTROL}"
@@ -918,16 +939,23 @@ PY
 # ── main ──────────────────────────────────────────────────────────────────
 if [ "$PREPARED" -eq 1 ]; then
   # The held copy (release-promote.sh): uploaded as it is, never rebuilt.
-  for f in "${LOCAL_DIR}/index.html" "${LOADER_OUT_HTML}"; do
+  need=("${LOCAL_DIR}/index.html")
+  [ "$APP_ONLY" -eq 1 ] || need+=("${LOADER_OUT_HTML}")
+  for f in "${need[@]}"; do
     if [ ! -f "$f" ]; then
       echo "ERROR: --prepared: $f is missing (nothing was uploaded)." >&2
       exit 1
     fi
   done
-  echo "  Prepared: ${LOCAL_DIR} and ${LOADER_OUT_DIR} (no build, no loader preparation)"
+  if [ "$APP_ONLY" -eq 1 ]; then
+    echo "  Prepared: ${LOCAL_DIR} (no build; --app-only: the loader is not uploaded)"
+  else
+    echo "  Prepared: ${LOCAL_DIR} and ${LOADER_OUT_DIR} (no build, no loader preparation)"
+  fi
 else
   ensure_build
-  prepare_loader
+  # --app-only uploads no loader, so none is prepared.
+  [ "$APP_ONLY" -eq 1 ] || prepare_loader
 fi
 
 if [ "$DRY_RUN" -eq 0 ] && [ ! -f "${LOCAL_DIR}/index.html" ]; then
@@ -938,6 +966,25 @@ fi
 if [ "$BUILD_ONLY" -eq 1 ]; then
   echo ""
   echo "✓ Built (not uploaded): ${LOCAL_DIR} and ${LOADER_OUT_DIR}"
+  exit 0
+fi
+
+if [ "$APP_ONLY" -eq 1 ]; then
+  # A maintenance release: its own immutable app/<ver>/ only. The loader and
+  # app/current.json stay the newest line's (servers of this version load
+  # app/<ver>/ by name: the edge loader HEADs /app/<ver>/index.html).
+  if [ "$have_aws" -eq 1 ]; then
+    upload_with_aws
+  else
+    upload_with_boto
+  fi
+  echo ""
+  echo "✓ Published web bundle app/${VERSION}/ only (--app-only)"
+  echo "  app    : ${PUBLIC_PATH}"
+  echo "  loader, app/current.json: left as they are"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  (dry-run — no objects written)"
+  fi
   exit 0
 fi
 

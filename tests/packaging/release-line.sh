@@ -7,7 +7,8 @@
 #
 #  - a maintenance release (its line older than origin/main's, or
 #    K2_RELEASE_LINE=maintenance): pushes release/<line> (made at the approved
-#    base when origin has none), never main; skips the R2 web publish;
+#    base when origin has none), never main; uploads only its own
+#    app/<version>/ to R2 (--app-only: no loader, no app/current.json);
 #    creates the release --latest=false and checks releases/latest didn't
 #    move; still publishes k2-feed; prints the banner;
 #  - releases/latest on the same line: the run asks for K2_RELEASE_MAKE_LATEST
@@ -151,16 +152,17 @@ rc="$(STUB_MAIN_VERSION=0.47.4 run same-line 0.46.21 "${ALL[@]}")"
 
 rc="$(K2_RELEASE_MAKE_LATEST=0 run maint 0.46.21 "${ALL[@]}")"
 [ "$rc" = 0 ] && pass "K2_RELEASE_MAKE_LATEST=0: the maintenance run goes through" || fail "maintenance run" "rc=$rc $(cat "$tmp/out-maint")"
-has maint "maintenance release on line 0.46: pushes release/0.46, no web publish, not latest" \
-    && pass "the banner: maintenance release on line 0.46: pushes release/0.46, no web publish, not latest" || fail "banner" "$(cat "$tmp/out-maint")"
+has maint "maintenance release on line 0.46: pushes release/0.46, web app/0.46.21/ only, not latest" \
+    && pass "the banner: maintenance release on line 0.46: pushes release/0.46, web app/0.46.21/ only, not latest" || fail "banner" "$(cat "$tmp/out-maint")"
 called maint "git push origin HEAD:refs/heads/release/0.46" && ! called maint "HEAD:main" \
     && pass "Step 8.9 pushes release/0.46, never main" || fail "push target" "$(cat "$tmp/calls-maint")"
 called maint "git ls-remote --exit-code --heads origin refs/heads/release/0.46" && ! called maint "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0:refs/heads" \
     && pass "…release/0.46 exists on origin: no branch made" || fail "existing branch" "$(cat "$tmp/calls-maint")"
 called maint "git tag -fa v0.46.21" && called maint "git push origin refs/tags/v0.46.21 --force" \
     && pass "…then the tag, as before" || fail "tag" "$(cat "$tmp/calls-maint")"
-! called maint "publish-web-bundles" && has maint "Step 8.6: skipped" \
-    && pass "Step 8.6 skips the R2 web publish" || fail "web publish" "$(cat "$tmp/calls-maint"; cat "$tmp/out-maint")"
+[ "$(grep -c "^publish-web-bundles " "$tmp/calls-maint")" = 1 ] && grep -qx "publish-web-bundles 0.46.21 --skip-if-no-creds --app-only" "$tmp/calls-maint" \
+    && has maint "app/0.46.21/ only: a maintenance release on line 0.46 leaves the loader and app/current.json to line 0.47" \
+    && pass "Step 8.6 uploads only app/0.46.21/ (--app-only: no loader, no app/current.json)" || fail "web publish" "$(cat "$tmp/calls-maint"; cat "$tmp/out-maint")"
 grep -q "^gh release create v0.46.21 .* --latest=false$" "$tmp/calls-maint" \
     && pass "Step 9: gh release create … --latest=false" || fail "--latest=false" "$(cat "$tmp/calls-maint")"
 called maint "k2-feed publish 0.46.21" && pass "Step 10.65 still publishes K2's own feed (k2-feed)" || fail "feed" "$(cat "$tmp/calls-maint")"
@@ -188,9 +190,9 @@ rc="$(STUB_DRY=1 K2_RELEASE_MAKE_LATEST=0 run dry 0.46.21 "$tmp/step89.sh")"
 
 rc="$(K2_RELEASE_MAKE_LATEST=1 run make-latest 0.46.21 "${ALL[@]}")"
 [ "$rc" = 0 ] && grep -q "^gh release create v0.46.21 .*--notes-file /dev/null$" "$tmp/calls-make-latest" && called make-latest "k2-feed latest" \
-    && has make-latest "maintenance release on line 0.46: pushes release/0.46, no web publish, made Latest (K2_RELEASE_MAKE_LATEST=1)" \
-    && called make-latest "HEAD:refs/heads/release/0.46" && ! called make-latest "publish-web-bundles" \
-    && pass "K2_RELEASE_MAKE_LATEST=1: Latest (no --latest=false) and k2-feed.sh latest; still release/0.46 and no web publish" \
+    && has make-latest "maintenance release on line 0.46: pushes release/0.46, web app/0.46.21/ only, made Latest (K2_RELEASE_MAKE_LATEST=1)" \
+    && called make-latest "HEAD:refs/heads/release/0.46" && grep -qx "publish-web-bundles 0.46.21 --skip-if-no-creds --app-only" "$tmp/calls-make-latest" \
+    && pass "K2_RELEASE_MAKE_LATEST=1: Latest (no --latest=false) and k2-feed.sh latest; still release/0.46 and app/0.46.21/ only" \
     || fail "make latest" "rc=$rc $(cat "$tmp/calls-make-latest")"
 rc="$(STUB_LATEST=v0.47.9 run other-line 0.46.21 "$tmp/step89.sh")"
 [ "$rc" = 0 ] && grep -q "^gh release create v0.46.21 .* --latest=false$" "$tmp/calls-other-line" \
@@ -220,7 +222,8 @@ rc="$(run newest 0.47.5 "${ALL[@]}")"
 [ "$rc" = 0 ] && pass "0.47.5 while origin/main is 0.47.4: runs" || fail "newest" "rc=$rc $(cat "$tmp/out-newest")"
 called newest "git push origin HEAD:main" && ! called newest "refs/heads/release/" && ! called newest "ls-remote" \
     && pass "Step 8.9 pushes HEAD:main (no branch lookup)" || fail "newest push" "$(cat "$tmp/calls-newest")"
-called newest "publish-web-bundles 0.47.5 --skip-if-no-creds" && pass "Step 8.6 publishes the web client" || fail "newest web" "$(cat "$tmp/calls-newest")"
+grep -qx "publish-web-bundles 0.47.5 --skip-if-no-creds" "$tmp/calls-newest" \
+    && pass "Step 8.6 publishes the whole web client (app, loader, app/current.json: no --app-only)" || fail "newest web" "$(cat "$tmp/calls-newest")"
 grep -q "^gh release create v0.47.5 .*--notes-file /dev/null$" "$tmp/calls-newest" \
     && pass "Step 9: brand k2's release is Latest, as before (no --latest=false)" || fail "newest latest" "$(cat "$tmp/calls-newest")"
 called newest "k2-feed latest --repo Alakazam-211/K2" && pass "Step 10.65 runs k2-feed.sh latest, as before" || fail "newest 10.65" "$(cat "$tmp/calls-newest")"
@@ -233,6 +236,18 @@ rc="$(STUB_MAIN_VERSION=0.47.4 run newer 0.48.0 "$tmp/step89.sh")"
 rc="$(K2_SKIP_WEB_PUBLISH=1 run skip-web 0.47.5 "$tmp/step86.sh")"
 [ "$rc" = 0 ] && ! called skip-web "publish-web-bundles" && has skip-web "K2_SKIP_WEB_PUBLISH=1" \
     && pass "K2_SKIP_WEB_PUBLISH=1 skips Step 8.6 on any line" || fail "skip web" "rc=$rc $(cat "$tmp/out-skip-web")"
+rc="$(K2_SKIP_WEB_PUBLISH=1 K2_RELEASE_MAKE_LATEST=0 run skip-web-maint 0.46.21 "$tmp/step86.sh")"
+[ "$rc" = 0 ] && ! called skip-web-maint "publish-web-bundles" && has skip-web-maint "K2_SKIP_WEB_PUBLISH=1" \
+    && pass "K2_SKIP_WEB_PUBLISH=1 on a maintenance release: nothing uploaded" || fail "skip web maint" "rc=$rc $(cat "$tmp/out-skip-web-maint")"
+rc="$(K2_WEB_BUNDLE_PRUNE=1 K2_RELEASE_MAKE_LATEST=0 run prune-maint 0.46.21 "$tmp/step86.sh")"
+[ "$rc" = 0 ] && grep -qx "publish-web-bundles 0.46.21 --skip-if-no-creds --app-only" "$tmp/calls-prune-maint" \
+    && pass "K2_WEB_BUNDLE_PRUNE=1 on a maintenance release: still app/0.46.21/ only, no --prune" || fail "prune maint" "rc=$rc $(cat "$tmp/calls-prune-maint")"
+rc="$(K2_WEB_BUNDLE_PRUNE=1 run prune-newest 0.47.5 "$tmp/step86.sh")"
+[ "$rc" = 0 ] && grep -qx "publish-web-bundles 0.47.5 --skip-if-no-creds --prune" "$tmp/calls-prune-newest" \
+    && pass "K2_WEB_BUNDLE_PRUNE=1 on the newest line: --prune, as before" || fail "prune newest" "rc=$rc $(cat "$tmp/calls-prune-newest")"
+rc="$(STUB_DRY=1 K2_RELEASE_MAKE_LATEST=0 run dry86 0.46.21 "$tmp/step86.sh")"
+[ "$rc" = 0 ] && grep -qx "publish-web-bundles 0.46.21 --skip-if-no-creds --app-only --dry-run" "$tmp/calls-dry86" \
+    && has dry86 "(uploads app/0.46.21/ only to R2)" && pass "the dry run of a maintenance release: --app-only --dry-run" || fail "dry 8.6" "rc=$rc $(cat "$tmp/calls-dry86") $(cat "$tmp/out-dry86")"
 rc="$(K2_RELEASE_LINE=maintenance K2_RELEASE_MAKE_LATEST=0 STUB_LATEST=v0.47.4 run forced 0.47.5 "$tmp/step89.sh")"
 [ "$rc" = 0 ] && called forced "HEAD:refs/heads/release/0.47" && has forced "K2_RELEASE_LINE=maintenance" \
     && pass "K2_RELEASE_LINE=maintenance makes any run a maintenance release (release/0.47)" || fail "forced" "rc=$rc $(cat "$tmp/out-forced")"

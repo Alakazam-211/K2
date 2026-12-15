@@ -14,8 +14,10 @@
 #   1. the R2 web publish (Step 8.6): the web client the run built and kept
 #      (hold/web), uploaded as it is: app/<version>/, the loader,
 #      app/current.json (publish-web-bundles.sh --prepared; best effort as
-#      in release.sh, fatal with K2_REQUIRE_WEB_PUBLISH=1). Not when the run
-#      would have skipped it (a maintenance line, K2_SKIP_WEB_PUBLISH=1);
+#      in release.sh, fatal with K2_REQUIRE_WEB_PUBLISH=1). A maintenance
+#      line's run uploads app/<version>/ only (web.intent app-only:
+#      --app-only, the loader and app/current.json left as they are). Not
+#      when the run would have skipped it (K2_SKIP_WEB_PUBLISH=1);
 #   2. GitHub's Latest (Step 9): `gh release edit v<version> --latest` only
 #      when the run would have made it Latest (brand k2 on its newest line,
 #      or K2_RELEASE_MAKE_LATEST=1); then the updater manifests are read at
@@ -457,7 +459,7 @@ for m in $MANIFESTS; do
     cmp -s "$WORK/manifests/$m" "$HOLD_DIR/manifests/$m" || die "$TAG's $m is not the one the held run saved ($HOLD_DIR/manifests/$m): nothing was published"
 done
 echo "  ✓ $TAG's manifests ($MANIFESTS) are the saved ones, byte for byte"
-if [ "$WEB_INTENT" = publish ] && [ "$WEB_HELD" = true ]; then
+if { [ "$WEB_INTENT" = publish ] || [ "$WEB_INTENT" = app-only ]; } && [ "$WEB_HELD" = true ]; then
     [ "$(py tree-digest "$HOLD_DIR/web")" = "$WEB_DIGEST" ] || die "the kept web client ($HOLD_DIR/web) is not the one recorded: nothing was published"
     echo "  ✓ the kept web client is the recorded one"
 fi
@@ -494,7 +496,7 @@ would() { echo "  [dry] would: $*"; }
 
 # ── 1. R2 web publish (Step 8.6) ──
 step "1. R2 web publish (release.sh Step 8.6)"
-if [ "$WEB_INTENT" != publish ]; then
+if [ "$WEB_INTENT" != publish ] && [ "$WEB_INTENT" != app-only ]; then
     echo "  not this release's: the held run would have skipped it (${WEB_REASON:-skipped}); R2 is left as it is"
 elif [ "$WEB_HELD" != true ]; then
     echo "  ⚠ the held run built no web client (its Step 8.6 failed): publish it by hand: bash scripts/publish-web-bundles.sh $VERSION" >&2
@@ -502,7 +504,12 @@ elif [ "$WEB_HELD" != true ]; then
     fail_step web
 else
     args=("$VERSION" --prepared --skip-if-no-creds)
-    [ "$WEB_PRUNE" != true ] || args+=(--prune)
+    if [ "$WEB_INTENT" = app-only ]; then
+        echo "  ${WEB_REASON}: the loader and app/current.json are left as they are"
+        args+=(--app-only)
+    else
+        [ "$WEB_PRUNE" != true ] || args+=(--prune)
+    fi
     [ "$DRY" = 0 ] || args+=(--dry-run)
     set +e
     K2_WEB_OUT_DIR="$HOLD_DIR/web" bash "$ROOT/scripts/publish-web-bundles.sh" "${args[@]}"
@@ -634,5 +641,5 @@ if [ "$NOTE_HELD" = 1 ]; then
 fi
 py write "$HOLD_DIR/promoted.json" promoted_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" tag="$TAG" commit="$COMMIT" \
     late_arch:="$([ "$LATE_ARCH" = 1 ] && echo true || echo false)"
-echo "  ✓ $TAG is live: $([ "$WEB_INTENT" = publish ] && echo "R2 web, ")$([ "$LATEST_INTENT" = latest ] && echo "Latest, ")$([ "$K2_FEED_INTENT" = publish ] && echo "k2-feed, ")$([ "$K5_FEEDS_INTENT" = publish ] && echo "dl.k5.dev + k5-feed + k5-beta-feed + release-complete.json")"
+echo "  ✓ $TAG is live: $([ "$WEB_INTENT" = publish ] && echo "R2 web, ")$([ "$WEB_INTENT" = app-only ] && echo "R2 web (app/$VERSION/ only), ")$([ "$LATEST_INTENT" = latest ] && echo "Latest, ")$([ "$K2_FEED_INTENT" = publish ] && echo "k2-feed, ")$([ "$K5_FEEDS_INTENT" = publish ] && echo "dl.k5.dev + k5-feed + k5-beta-feed + release-complete.json")"
 echo "═══════════════════════════════════════════════════"

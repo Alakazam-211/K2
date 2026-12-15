@@ -10,8 +10,12 @@
 # as before. A maintenance release:
 #   - pushes the release commit to release/<major.minor> on origin, never
 #     main (Step 8.9); a missing branch is made first at the approved base;
-#   - skips the hosted web publish to R2 (Step 8.6): that bucket serves the
-#     newest line's web client;
+#   - uploads only its own web client to R2 (Step 8.6, publish-web-bundles.sh
+#     --app-only): the immutable app/<version>/ prefix, which this version's
+#     servers' web portals load by name (the edge loader HEADs
+#     /app/<version>/index.html). The loader and app/current.json stay the
+#     newest line's. (0.46.21 skipped the whole publish, so its servers'
+#     portals found no app/0.46.21/.)
 #   - creates its GitHub release with --latest=false (Step 9), so
 #     releases/latest stays where it is, and Step 10.65 checks it didn't
 #     move. When releases/latest is on this same line (v0.46.20 for 0.46.21)
@@ -85,7 +89,7 @@ k2rl_banner() {
     [ "${K2_RELEASE_MAKE_LATEST:-}" = 1 ] && latest="made Latest (K2_RELEASE_MAKE_LATEST=1)"
     echo ""
     echo "  ════════════════════════════════════════════════════════════════════"
-    echo "  maintenance release on line ${K2_RELEASE_LINE_OF}: pushes ${K2_RELEASE_PUSH_BRANCH}, no web publish, ${latest}"
+    echo "  maintenance release on line ${K2_RELEASE_LINE_OF}: pushes ${K2_RELEASE_PUSH_BRANCH}, web app/${VERSION:-<version>}/ only, ${latest}"
     echo "  (origin/main is on line ${K2_RELEASE_MAIN_LINE}$([ "${K2_RELEASE_LINE:-}" = maintenance ] && echo "; K2_RELEASE_LINE=maintenance"))"
     echo "  ════════════════════════════════════════════════════════════════════"
 }
@@ -174,9 +178,13 @@ k2rl_push() {
     git push origin "HEAD:refs/heads/$b"
 }
 
-# k2rl_skip_web: Step 8.6 skips the R2 web publish (maintenance, or
-# K2_SKIP_WEB_PUBLISH=1 by hand).
-k2rl_skip_web() { k2rl_maintenance || [ "${K2_SKIP_WEB_PUBLISH:-0}" = 1 ]; }
+# k2rl_skip_web: Step 8.6 skips the R2 web publish (K2_SKIP_WEB_PUBLISH=1
+# by hand).
+k2rl_skip_web() { [ "${K2_SKIP_WEB_PUBLISH:-0}" = 1 ]; }
+
+# k2rl_web_app_only: Step 8.6 uploads only app/<version>/ (a maintenance
+# release): the loader and app/current.json stay the newest line's.
+k2rl_web_app_only() { k2rl_maintenance; }
 
 # k2rl_latest_unchanged <repo>: Step 10.65 of a maintenance release that
 # isn't Latest: releases/latest is still what it was when the run started.

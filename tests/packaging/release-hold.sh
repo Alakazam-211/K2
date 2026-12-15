@@ -525,14 +525,19 @@ check 'pcalled k2p "curl -fsSL --max-time 20 https://github.com/$REPO/releases/l
 rc="$(promote k2 "$V2" k2p2)"
 check '[ "$rc" = 0 ] && phas k2p2 "v$V2 is already Latest" && ! pcalled k2p2 "gh release edit"' "run again: Latest is already set, not edited again" "rc=$rc $(tail -8 "$tmp/pout-k2p2")"
 
-echo "== maintenance line (no web publish, not Latest) =="
+echo "== maintenance line (web app/<version>/ only, not Latest) =="
+rc="$(run_release k2mlive k2 "$V2" T_LINE=maintenance)"
+check '[ "$rc" = 0 ] && [ "$(grep -c "^publish-web" "$tmp/calls-k2mlive")" = 1 ] && called k2mlive "publish-web $V2 --skip-if-no-creds --app-only out=default"' \
+    "unheld maintenance: Step 8.6 uploads app/$V2/ only (--app-only: no loader, no app/current.json)" "rc=$rc $(grep publish-web "$tmp/calls-k2mlive")"
 rc="$(run_release k2m k2 "$V2" K2_RELEASE_HOLD=1 T_LINE=maintenance)"
 H3="$tmp/audit-k2m/$V2/hold"
-check '[ "$rc" = 0 ] && ! grep -q "^publish-web" "$tmp/calls-k2m" && [ "$(hj "$H3" web.intent)" = skip ] && [ "$(hj "$H3" latest.intent)" = not-latest ]' \
-    "held maintenance: no web build, web and Latest not intended" "rc=$rc $(cat "$tmp/calls-k2m")"
+check '[ "$rc" = 0 ] && [ -z "$(publishing "$tmp/calls-k2m")" ] && [ "$(grep -c "^publish-web" "$tmp/calls-k2m")" = 1 ] && called k2m "publish-web $V2 --build-only out=default" && [ "$(hj "$H3" web.intent)" = app-only ] && [ "$(hj "$H3" web.held)" = true ] && [ "$(hj "$H3" latest.intent)" = not-latest ]' \
+    "held maintenance: the web client built and kept, nothing uploaded; web app-only, Latest not intended" "rc=$rc $(cat "$tmp/calls-k2m") web.intent=$(hj "$H3" web.intent) web.held=$(hj "$H3" web.held)"
 rc="$(promote k2m "$V2" k2mp)"
-check '[ "$rc" = 0 ] && [ "$(writes k2mp)" = "k2-feed publish $V2 --repo $REPO" ] && phas k2mp "a maintenance release that is not Latest"' \
-    "promote: only k2-feed (as the maintenance run would), Latest checked, not moved" "rc=$rc; got: $(writes k2mp); $(tail -8 "$tmp/pout-k2mp")"
+expect="publish-web $V2 --prepared --skip-if-no-creds --app-only out=$H3/web
+k2-feed publish $V2 --repo $REPO"
+check '[ "$rc" = 0 ] && [ "$(writes k2mp)" = "$expect" ] && phas k2mp "a maintenance release that is not Latest" && phas k2mp "the loader and app/current.json are left as they are"' \
+    "promote: app/$V2/ only from the kept copy (--app-only), then k2-feed; Latest checked, not moved" "rc=$rc; got: $(writes k2mp); $(tail -8 "$tmp/pout-k2mp")"
 
 echo "== resume, and the switch's values =="
 rc="$(run_release r1 k5 "$V5" K2_RELEASE_HOLD=1 T_STOP_AFTER_INIT=1)"
@@ -575,6 +580,31 @@ check '[ "$wrc" != 0 ] && grep -qF "bun run vite:build:web" "$W/bun.log" && ! gr
 wrc=0
 (cd "$ROOT" && env PATH="$W/bin:$PATH" K2_WEB_OUT_DIR="$W/out" bash scripts/publish-web-bundles.sh 9.9.9 --build-only) > "$W/out4.txt" 2>&1 || wrc=$?
 check '[ "$wrc" = 2 ] && grep -qF "K2_WEB_OUT_DIR is for --prepared only" "$W/out4.txt"' "K2_WEB_OUT_DIR without --prepared: refused" "rc=$wrc $(cat "$W/out4.txt")"
+# --app-only (a maintenance release): app/<ver>/ alone; the loader and
+# app/current.json are never written.
+mkdir -p "$W/apponly/app/9.9.9"
+echo app > "$W/apponly/app/9.9.9/index.html"
+: > "$W/aws.log"; wrc=0
+(cd "$ROOT" && env PATH="$W/bin:$PATH" R2_ENV_FILE=/nonexistent R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s R2_ACCOUNT_ID=a K2_WEB_OUT_DIR="$W/apponly" \
+    bash scripts/publish-web-bundles.sh 9.9.9 --prepared --app-only) > "$W/out5.txt" 2>&1 || wrc=$?
+check '[ "$wrc" = 0 ] && [ "$(grep -c . "$W/aws.log")" = 1 ] && grep -qF "aws s3 sync $W/apponly/app/9.9.9 s3://k2-web-bundles/app/9.9.9/" "$W/aws.log" && ! grep -q "loader\|current.json" "$W/aws.log" && grep -qF "Published web bundle app/9.9.9/ only (--app-only)" "$W/out5.txt"' \
+    "--prepared --app-only: one upload, app/9.9.9/; no loader (none prepared), no app/current.json" "rc=$wrc $(cat "$W/out5.txt") aws: $(cat "$W/aws.log")"
+: > "$W/aws.log"; wrc=0
+(cd "$ROOT" && env PATH="$W/bin:$PATH" R2_ENV_FILE=/nonexistent R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s R2_ACCOUNT_ID=a \
+    bash scripts/publish-web-bundles.sh 9.9.9 --app-only --dry-run --skip-if-no-creds) > "$W/out6.txt" 2>&1 || wrc=$?
+check '[ "$wrc" = 0 ] && [ ! -s "$W/aws.log" ] && grep -qF "[dry-run] aws s3 sync" "$W/out6.txt" && grep -qF "s3://k2-web-bundles/app/9.9.9/" "$W/out6.txt" && ! grep -q "loader files\|app/current.json =" "$W/out6.txt" && grep -qF "loader  : left as it is (--app-only: no loader, no app/current.json)" "$W/out6.txt"' \
+    "--app-only --dry-run: lists app/9.9.9/ only (no loader, no app/current.json), writes nothing" "rc=$wrc $(cat "$W/out6.txt")"
+wrc=0
+(cd "$ROOT" && env PATH="$W/bin:$PATH" R2_ENV_FILE=/nonexistent R2_ACCESS_KEY_ID=k R2_SECRET_ACCESS_KEY=s R2_ACCOUNT_ID=a \
+    bash scripts/publish-web-bundles.sh 9.9.9 --dry-run --skip-if-no-creds) > "$W/out7.txt" 2>&1 || wrc=$?
+check '[ "$wrc" = 0 ] && [ ! -s "$W/aws.log" ] && grep -qF "[dry-run] aws s3 sync" "$W/out7.txt" && grep -qF "[dry-run] aws s3 cp loader files" "$W/out7.txt" && grep -qF "[dry-run] would write app/current.json" "$W/out7.txt"' \
+    "without --app-only (the newest line) the dry run lists app/9.9.9/, the loader and app/current.json, as before" "rc=$wrc $(cat "$W/out7.txt")"
+for bad in "--app-only --prune" "--app-only --build-only"; do
+    wrc=0
+    # shellcheck disable=SC2086
+    (cd "$ROOT" && env PATH="$W/bin:$PATH" R2_ENV_FILE=/nonexistent bash scripts/publish-web-bundles.sh 9.9.9 $bad) > "$W/out8.txt" 2>&1 || wrc=$?
+    check '[ "$wrc" = 2 ] && grep -q "^ERROR: " "$W/out8.txt" && [ ! -s "$W/aws.log" ]' "$bad: refused (exit 2), nothing uploaded" "rc=$wrc $(cat "$W/out8.txt")"
+done
 check 'python3 -I -c "import sys; s=open(sys.argv[1]).read(); i=s.index; assert i(\"if [ \\\"\$BUILD_ONLY\\\" -eq 1 ]; then\n  echo \\\"\\\"\n  echo \\\"✓ Built (not uploaded)\") < i(\"if [ \\\"\$have_aws\\\" -eq 1 ]; then\n  upload_with_aws\")" "$ROOT/scripts/publish-web-bundles.sh"' \
     "--build-only exits before the first upload"
 

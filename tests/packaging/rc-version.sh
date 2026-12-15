@@ -92,6 +92,7 @@ hold() { # <version> <K2_RELEASE_HOLD or -> <K2RH_* to print...>
         k2dry_on() { return 1; }
         k2rl_skip_web() { return 1; }
         k2rl_maintenance() { return 1; }
+        k2rl_web_app_only() { return 1; }
         GH_LATEST_FLAG=(--latest=false)
         source "$1"
         k2rh_init >/dev/null || exit $?

@@ -39,7 +39,7 @@ names = ["k2_compute_signer_check", "k2_linux_builds_want_var", "k2_linux_builds
          "k2_linux_builds_can_set_var", "k2_compute_ready", "k2_compute_fallback", "k2_linux_builds_preflight",
          "k2_linux_builds_set_var", "k2_linux_builds_github_part", "k2_shadow_warn", "k2_compute_fatal",
          "k2_compute_problem", "k2_compute_on", "k2_shadow_start", "k2_shadow_collect", "k2_shadow_tree_check",
-         "k2_compute_unstage", "k2_compute_stage", "k2_shadow_report"]
+         "k2_compute_unstage", "k2_compute_stage", "k2_shadow_report", "k2_rolling_spans"]
 for n in names:
     m = re.search(r"^%s\(\) \{\n.*?^\}\n" % re.escape(n), s, re.S | re.M) \
         or re.search(r"^%s\(\) \{ .* \}\n" % re.escape(n), s, re.M)
@@ -95,6 +95,7 @@ k2cr_collect() {
 }
 k2cr_stage() { echo "k2cr_stage $* arm=${K2_COMPUTE_ARM:-}" >> "$STUB_CALLS"; mkdir -p "$1"; printf 'k2-node-linux-x86_64\nK2_9.9.9_amd64.deb\n' > "$K2_SHADOW_STATE/staged.txt"; : > "$1/k2-node-linux-x86_64"; : > "$1/K2_9.9.9_amd64.deb"; }
 k2cr_cancel_open() { echo "cancel-open" >> "$STUB_CALLS"; }
+k2cr_rolling_start() { echo "rolling-start" >> "$STUB_CALLS"; }
 k2cr_cancel_arm() { echo "cancel-arm" >> "$STUB_CALLS"; }
 k2cr_job_times() { :; }
 # The pre-flight's list of unpinned release nodes (tested in brand-mark-gate.sh).
@@ -566,6 +567,8 @@ if used:
 PY
 
 echo "syntax:"
+grep -n "^submit\|^rolling-start" "$tmp/calls-st-c" | cut -d: -f2 | tr '\n' ' ' | grep -q "^submit arm=compute rolling-start $" \
+    && pass "Step 1.6c starts the rolling fetch right after the submit (0.47.6)" || fail "rolling start" "$(cat "$tmp/calls-st-c")"
 bash -n "$REL" && pass "bash -n release.sh" || fail "bash -n" "release.sh"
 
 echo ""

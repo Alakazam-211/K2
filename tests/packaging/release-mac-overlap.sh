@@ -301,8 +301,8 @@ for x in (start, node_sub, poll[0], poll[1]):
     assert o < x < c, ("inside the build block", x)
 assert not (o < finish < c), "finish is outside it (resumed runs reach 8.5)"
 # The EXIT trap stops a build nobody will collect.
-m = re.search(r'^k2_arch_gate_on_exit\(\) \{\n    local rc=\$\?\n    k2_standalone_macos_daemon_kill \|\| true\n', s, re.M)
-assert m, "the EXIT trap kills the background build"
+m = re.search(r'^k2_arch_gate_on_exit\(\) \{\n(.*?)^\}\n', s, re.M | re.S)
+assert m and "\n    k2_standalone_macos_daemon_kill || true\n" in m.group(1), "the EXIT trap kills the background build"
 assert re.search(r'^trap k2_arch_gate_on_exit EXIT$', s, re.M)
 assert 'source "$PROJECT_DIR/scripts/lib/notary.sh"' in s
 PY

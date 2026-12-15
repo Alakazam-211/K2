@@ -70,6 +70,13 @@
 # (0.47.3): a compute-built x86_64 is signed and published while GitHub's
 # aarch64 leg still builds. A refusal stops that arch alone; the run ends
 # non-zero naming each arch NOT SIGNED.
+# When both arches are there at once (K2 Compute builds both), 1-4 and the
+# signature uploads run for both at the same time, then ONE merge and
+# upload of daemon-latest.json lists both, then both are checked as
+# published at the same time (0.47.6; K2_SIGN_PARALLEL=0: one after the
+# other, as before). Same keys, same checks, same order per arch
+# (signatures up before the manifest that names them). An arch whose
+# published check fails is taken back out of the manifest the others get.
 # Per arch: merge it into daemon-latest.json with scripts/merge-daemon-manifest.py
 # (the same script CI's old merge job ran: same keys and fields, plus
 # `sig2`) and upload the .sig/.sig2 files, THEN the manifest, so the
@@ -244,7 +251,12 @@ fi
 
 TAG="v$VERSION"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/k2-sign-daemon.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+# The batch's signing workers (sign_batch) are stopped before $WORK goes.
+SIGN_PIDS=""
+_sd_kill_tree() { local k; for k in $(pgrep -P "$1" 2>/dev/null); do _sd_kill_tree "$k"; done; kill "$1" 2>/dev/null || true; }
+trap 'for _p in $SIGN_PIDS; do _sd_kill_tree "$_p"; done; for _p in $SIGN_PIDS; do wait "$_p" 2>/dev/null || true; done; rm -rf "$WORK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 ASSETS="$WORK/assets"
 mkdir -p "$ASSETS"
 [ -z "$OUT" ] || mkdir -p "$OUT"
@@ -284,8 +296,8 @@ check_github_provenance() { # <file> <asset>
         die "$a: no valid build-provenance attestation from daemon-binaries.yml at $TAG ($TAG_COMMIT) — not signing"
     fi
     # Belts only (see the header): cheap, and they catch a sloppy mistake.
-    gh api "repos/$REPO/releases/tags/$TAG" > "$WORK/release.json" || die "can't read the $TAG release"
-    python3 -I - "$WORK/release.json" "$a" <<'PY' || die "$a: the release asset's uploader or upload time is wrong — not signing"
+    gh api "repos/$REPO/releases/tags/$TAG" > "$WORK/release-$a.json" || die "can't read the $TAG release"
+    python3 -I - "$WORK/release-$a.json" "$a" <<'PY' || die "$a: the release asset's uploader or upload time is wrong — not signing"
 import json, sys
 rel, name = json.load(open(sys.argv[1])), sys.argv[2]
 created = rel["created_at"]
@@ -530,14 +542,15 @@ PY
     ( set -e; verify_published "$ARCH" ) >/dev/null 2>&1
 }
 
-# sign_arch <arch> <arches signed so far, comma separated, this one last>:
-# fetch, 2. check, 3. sign, then (not --dry) upload this arch's signatures
-# (and compute-built bytes), THEN the manifest with every arch signed so
-# far, and check what was published. Runs in a subshell per arch: a
-# refusal (die) stops that arch alone.
-sign_arch() {
-    local ARCH="$1" done_arches="$2" A K E up=()
+# sign_arch_prepare <arch>: fetch, 2. check, 3. sign, then (not --dry)
+# upload this arch's signatures (and compute-built bytes). Writes
+# $WORK/state-<arch>: signed (uploaded; the manifest is next), published
+# (already on the release as this run would put it: left alone) or dry.
+# Runs in a subshell per arch: a refusal (die) stops that arch alone.
+sign_arch_prepare() {
+    local ARCH="$1" A K E up=()
     A="k2-daemon-linux-$ARCH" K="k5-cli-linux-$ARCH" E="k2-app-engine-linux-$ARCH"
+    rm -f "$WORK/state-$ARCH"
     fetch_arch "$ARCH"
     provenance "$A"
     python3 -I "$ROOT/scripts/lib/check-daemon-asset.py" "$ASSETS/$A" "$ARCH" "$VERSION" || die "$A failed the byte checks (above) — not signing"
@@ -558,23 +571,130 @@ sign_arch() {
     fi
     if [ "$DRY" = 0 ] && published_ok "$ARCH"; then
         log "linux-$ARCH: already signed and published with these bytes, and it checks out: left as it is (no re-sign, no upload)"
+        echo published > "$WORK/state-$ARCH"
         return 0
     fi
     K2U_SIGN_VIA="$VIA" k2u_sign u1 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig" raw || die "$A: U1 signing failed"
     K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw || die "$A: U2 signing failed"
     K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$K" "$K" "$VERSION" "$ASSETS/$K.sig2" raw || die "$K: U2 signing failed"
-    [ "$DRY" = 1 ] && return 0
+    if [ "$DRY" = 1 ]; then echo dry > "$WORK/state-$ARCH"; return 0; fi
     # 5. Upload: signatures (and compute-built bytes) first, the manifest last.
     up=("$ASSETS/$A.sig" "$ASSETS/$A.sig2" "$ASSETS/$K.sig2")
     # Files that came from compute aren't on the release yet.
     if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$A" ]; then up+=("$ASSETS/$A" "$ASSETS/$A.sha256"); fi
     if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$K" ]; then up+=("$ASSETS/$K" "$ASSETS/$K.sha256"); fi
     gh release upload "$TAG" -R "$REPO" "${up[@]}" --clobber || die "linux-$ARCH: uploading its signatures failed"
-    merge_manifest "$done_arches" || die "linux-$ARCH: merging daemon-latest.json failed"
-    gh release upload "$TAG" -R "$REPO" "$ASSETS/daemon-latest.json" --clobber || die "linux-$ARCH: uploading daemon-latest.json failed"
+    echo signed > "$WORK/state-$ARCH"
+}
+
+# publish_manifest <arches,…>: daemon-latest.json with them, uploaded (after
+# their signatures are up).
+publish_manifest() {
+    merge_manifest "$1" || die "merging daemon-latest.json (linux $1) failed"
+    gh release upload "$TAG" -R "$REPO" "$ASSETS/daemon-latest.json" --clobber || die "uploading daemon-latest.json (linux $1) failed"
+}
+
+# sign_arch <arch> <arches signed so far, comma separated, this one last>:
+# sign_arch_prepare, THEN the manifest with every arch signed so far, and
+# check what was published. Runs in a subshell per arch.
+sign_arch() {
+    local ARCH="$1" done_arches="$2"
+    sign_arch_prepare "$ARCH"
+    [ "$(cat "$WORK/state-$ARCH")" = signed ] || return 0
+    publish_manifest "$done_arches"
     # 6. What a 0.46.6 install sees, for this arch.
     verify_published "$ARCH"
     log "linux-$ARCH: signed (U1 + U2, k5-cli U2), published in daemon-latest.json, and the published files check out"
+}
+
+# sign_batch <arch>…: the arches whose files are all there now, at the same
+# time (see the header). Adds to SIGNED / FAILED / DONE_LIST as the
+# one-at-a-time loop does.
+sign_batch() {
+    local a rc i list ok=() fresh=() pids=() verified=() bad_v=()
+    log "signing ${*} at the same time (their logs follow, one arch after the other)"
+    for a in "$@"; do
+        ( set -e; sign_arch_prepare "$a" ) > "$WORK/sign-$a.log" 2>&1 &
+        pids+=("$!")
+    done
+    SIGN_PIDS="${pids[*]}"
+    i=0
+    for a in "$@"; do
+        rc=0
+        wait "${pids[$i]}" || rc=$?
+        cat "$WORK/sign-$a.log"
+        if [ "$rc" = 0 ]; then
+            ok+=("$a")
+            [ "$(cat "$WORK/state-$a")" = signed ] && fresh+=("$a")
+        else
+            FAILED+=("$a") WHY+=("its checks or signing failed (above)")
+        fi
+        i=$((i + 1))
+    done
+    [ "${#ok[@]}" -gt 0 ] || return 0
+    list="$DONE_LIST"
+    for a in "${ok[@]}"; do list="${list:+$list,}$a"; done
+    if [ "${#fresh[@]}" -gt 0 ]; then
+        # One manifest for all of them, after every signature is up.
+        set +e
+        ( set -e; publish_manifest "$list" )
+        rc=$?
+        set -e
+        if [ "$rc" != 0 ]; then
+            for a in "${fresh[@]}"; do FAILED+=("$a") WHY+=("publishing daemon-latest.json failed (above)"); done
+            # The ones left as published still are.
+            for a in "${ok[@]}"; do
+                case " ${fresh[*]} " in *" $a "*) ;; *) SIGNED+=("$a") DONE_LIST="${DONE_LIST:+$DONE_LIST,}$a" ;; esac
+            done
+            return 0
+        fi
+        # 6. What a 0.46.6 install sees, each fresh arch at the same time.
+        pids=()
+        for a in "${fresh[@]}"; do
+            ( set -e; verify_published "$a"; log "linux-$a: signed (U1 + U2, k5-cli U2), published in daemon-latest.json, and the published files check out" ) \
+                > "$WORK/verify-$a.log" 2>&1 &
+            pids+=("$!")
+        done
+        SIGN_PIDS="${pids[*]}"
+        i=0
+        for a in "${fresh[@]}"; do
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            cat "$WORK/verify-$a.log"
+            if [ "$rc" = 0 ]; then verified+=("$a"); else bad_v+=("$a"); FAILED+=("$a") WHY+=("the published files did not check out (above)"); fi
+            i=$((i + 1))
+        done
+    fi
+    list="$DONE_LIST"
+    for a in "${ok[@]}"; do
+        case " ${bad_v[*]-} " in *" $a "*) continue ;; esac
+        SIGNED+=("$a") list="${list:+$list,}$a"
+    done
+    SIGN_PIDS=""
+    # No arch at all checks out as published: the release's manifest goes
+    # back to what it was before this run (no broken Linux entries).
+    if [ "${#bad_v[@]}" -gt 0 ] && [ -z "$list" ]; then
+        cp "$WORK/daemon-latest.base.json" "$ASSETS/daemon-latest.json" \
+            && gh release upload "$TAG" -R "$REPO" "$ASSETS/daemon-latest.json" --clobber \
+            || log "WARNING: could not put daemon-latest.json back as it was: it may list linux-${bad_v[*]} (re-run this script)"
+    fi
+    # An arch that failed its published check comes back out of the
+    # manifest (as the next arch's merge took it out one at a time), and
+    # what stays is checked again against that manifest.
+    if [ "${#bad_v[@]}" -gt 0 ] && [ -n "$list" ]; then
+        set +e
+        ( set -e; publish_manifest "$list"; for a in ${verified[@]+"${verified[@]}"}; do verify_published "$a"; done )
+        rc=$?
+        set -e
+        if [ "$rc" != 0 ]; then
+            for a in ${verified[@]+"${verified[@]}"}; do FAILED+=("$a") WHY+=("the manifest without linux-${bad_v[*]} did not check out (above)"); done
+            local keep=() k
+            for k in "${SIGNED[@]}"; do case " ${verified[*]-} " in *" $k "*) ;; *) keep+=("$k") ;; esac; done
+            SIGNED=(${keep[@]+"${keep[@]}"})
+            list="$DONE_LIST"
+        fi
+    fi
+    DONE_LIST="$list"
 }
 
 # 2.–6., each arch as soon as its files are there (0.47.3): a compute-built
@@ -586,7 +706,7 @@ sign_arch() {
 PENDING=("${ARCHES[@]}") SIGNED=() FAILED=() WHY=() DONE_LIST=""
 DEADLINE=$(( $(date +%s) + WAIT_MIN * 60 ))
 while [ "${#PENDING[@]}" -gt 0 ]; do
-    names="" asked=0 still=() landed=0
+    names="" asked=0 still=() landed=0 ready=()
     for ARCH in "${PENDING[@]}"; do
         missing=""
         while IFS= read -r f; do
@@ -601,20 +721,29 @@ while [ "${#PENDING[@]}" -gt 0 ]; do
             still+=("$ARCH")
             continue
         fi
+        ready+=("$ARCH")
+    done
+    if [ "${#ready[@]}" -gt 1 ] && [ "${K2_SIGN_PARALLEL:-1}" != 0 ]; then
         landed=1
         k2_wait_done
-        # Its own subshell, errexit on (an `if ( … )` would turn it off):
-        # a refusal stops this arch only.
-        set +e
-        ( set -e; sign_arch "$ARCH" "${DONE_LIST:+$DONE_LIST,}$ARCH" )
-        rc=$?
-        set -e
-        if [ "$rc" = 0 ]; then
-            SIGNED+=("$ARCH") DONE_LIST="${DONE_LIST:+$DONE_LIST,}$ARCH"
-        else
-            FAILED+=("$ARCH") WHY+=("its checks or signing failed (above)")
-        fi
-    done
+        sign_batch "${ready[@]}"
+    else
+        for ARCH in ${ready[@]+"${ready[@]}"}; do
+            landed=1
+            k2_wait_done
+            # Its own subshell, errexit on (an `if ( … )` would turn it off):
+            # a refusal stops this arch only.
+            set +e
+            ( set -e; sign_arch "$ARCH" "${DONE_LIST:+$DONE_LIST,}$ARCH" )
+            rc=$?
+            set -e
+            if [ "$rc" = 0 ]; then
+                SIGNED+=("$ARCH") DONE_LIST="${DONE_LIST:+$DONE_LIST,}$ARCH"
+            else
+                FAILED+=("$ARCH") WHY+=("its checks or signing failed (above)")
+            fi
+        done
+    fi
     PENDING=(${still[@]+"${still[@]}"})
     [ "${#PENDING[@]}" -gt 0 ] || break
     [ "$landed" = 1 ] && continue

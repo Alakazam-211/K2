@@ -438,6 +438,28 @@ k2_mac_brand_end() {
     return "$rc"
 }
 
+# The parallel builds' background pids while they run (tauri, k5-cli, and
+# the sidecars when K2_MAC_BUILD_STOP_CHECK is set), for a caller's EXIT
+# trap: k2_mac_build_kill. A script's `&` jobs ignore Ctrl-C, so without it
+# an interrupted release left them building. Bounded: TERM, up to
+# K2_MAC_BUILD_KILL_GRACE seconds (3), then KILL (k2_kill_tree_hard), so the
+# wait after it never hangs an EXIT trap.
+K2_MAC_BUILD_PIDS=""
+k2_mac_build_kill() {
+    local p
+    for p in $K2_MAC_BUILD_PIDS; do k2_kill_tree_hard "$p" "${K2_MAC_BUILD_KILL_GRACE:-3}"; done
+    for p in $K2_MAC_BUILD_PIDS; do wait "$p" 2>/dev/null || true; done
+    K2_MAC_BUILD_PIDS=""
+}
+
+# K2_MAC_BUILD_STOP_CHECK=<command> (release.sh's Step 2): the sidecar build
+# runs in the background too, and every K2_MAC_BUILD_STOP_POLL_SECS (5) the
+# command is run; when it exits 0 (a pre-flight check failed meanwhile) the
+# three builds are stopped, `<command> report` prints why, and the build
+# returns 1. Nothing in this step signs anything (Step 3 does), so a stop
+# leaves only build files in target/. Unset (dev-build.sh, build-app.sh,
+# Step 8.5): the sidecars build in the foreground as before.
+#
 # k2_build_mac_binaries <app-path>   e.g. target/release/bundle/macos/K2.app
 # (target/release/bundle/macos/${K2RN_APP}: K5.app for brand k5).
 # Returns non-zero (after a FATAL line) on any failure. The build itself is
@@ -516,12 +538,40 @@ _k2_build_mac_binaries() {
         tpid=$!
         _k2_k5_cli_build_bg "$k5dir" "$k5_out" "$k5_target" &
         k5pid=$!
-        CARGO_BUILD_JOBS="$K2_MAC_SIDECAR_JOBS" _k2_mac_sidecar_cargo || src=$?
+        K2_MAC_BUILD_PIDS="$tpid $k5pid"
+        if [ -n "${K2_MAC_BUILD_STOP_CHECK:-}" ]; then
+            local spid
+            CARGO_BUILD_JOBS="$K2_MAC_SIDECAR_JOBS" _k2_mac_sidecar_cargo &
+            spid=$!
+            K2_MAC_BUILD_PIDS="$tpid $k5pid $spid"
+            # While the sidecars build, then (when they built) while tauri
+            # or k5-cli still do: a sidecar failure is still seen at once.
+            local phase
+            for phase in sidecars rest; do
+                while if [ "$phase" = sidecars ]; then kill -0 "$spid" 2>/dev/null; else kill -0 "$tpid" 2>/dev/null || kill -0 "$k5pid" 2>/dev/null; fi; do
+                    if "$K2_MAC_BUILD_STOP_CHECK"; then
+                        k2_mac_build_kill
+                        "$K2_MAC_BUILD_STOP_CHECK" report || true
+                        echo "FATAL: the Mac build was stopped (above): a check that runs beside it failed" >&2
+                        return 1
+                    fi
+                    sleep "${K2_MAC_BUILD_STOP_POLL_SECS:-5}"
+                done
+                if [ "$phase" = sidecars ]; then
+                    wait "$spid" || src=$?
+                    [ "$src" = 0 ] || break
+                fi
+            done
+            K2_MAC_BUILD_PIDS="$tpid $k5pid"
+        else
+            CARGO_BUILD_JOBS="$K2_MAC_SIDECAR_JOBS" _k2_mac_sidecar_cargo || src=$?
+        fi
         if [ "$src" != 0 ]; then
             k2_kill_tree "$tpid"
             [ -n "$k5pid" ] && k2_kill_tree "$k5pid"
             wait "$tpid" 2>/dev/null || true
             [ -n "$k5pid" ] && wait "$k5pid" 2>/dev/null || true
+            K2_MAC_BUILD_PIDS=""
             echo "FATAL: sidecar build (k2-daemon, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd) failed (the tauri build was stopped; k5-cli stopped)" >&2
             return 1
         fi
@@ -530,10 +580,12 @@ _k2_build_mac_binaries() {
         if [ "$k5rc" != 0 ]; then
             k2_kill_tree "$tpid"
             wait "$tpid" 2>/dev/null || true
+            K2_MAC_BUILD_PIDS=""
             echo "FATAL: the k5-cli build failed (the tauri build was stopped; its lines start with [k5-cli])" >&2
             return 1
         fi
         wait "$tpid" || trc=$?
+        K2_MAC_BUILD_PIDS=""
         [ "$trc" = 0 ] || { echo "FATAL: tauri build failed (its lines start with [tauri])" >&2; return 1; }
         [ -d "$tout/bundle/macos/$(basename "$app")" ] \
             || { echo "FATAL: $tout/bundle/macos/$(basename "$app") missing after tauri build" >&2; return 1; }

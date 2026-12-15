@@ -60,6 +60,12 @@
 #   _rt_end <id> [status|rc]          it ends (0 or "" = ok, another number = fail)
 #   _rt_mark <status>                 the open numbered step ends with <status>
 #   _rt_skip <id>...                  numbered steps this run doesn't run (skipped)
+#   _rt_span <id> "<label>" <start-epoch> <end-epoch> [status|rc]
+#                                     work that ran in the background (its
+#                                     own start and end), recorded as a
+#                                     finished sub-step of what is open now.
+#                                     Kind "machine"; never added to the
+#                                     totals (only numbered steps are)
 #   _rt_finish <rc>                   from the EXIT traps: close what is open,
 #                                     write the end record, print the table
 # Before _rt_init (or when it couldn't start) every call does nothing.
@@ -182,6 +188,7 @@ _rt_end()    { _rt_guarded _rt__end "$@"; }
 _rt_mark()   { _rt_guarded _rt__mark "$@"; }
 _rt_skip()   { _rt_guarded _rt__skip "$@"; }
 _rt_finish() { _rt_guarded _rt__finish "$@"; }
+_rt_span()   { _rt_guarded _rt__span "$@"; }
 
 _rt__init() {
     local version="$1" proj="$2" now dir root sha host
@@ -377,6 +384,27 @@ _rt__skip() {
         _RT_ROW[$_RT_SEQ]="0	$id	machine	skipped	0	0	$why"
         _rt_write "{\"type\":\"step\",\"run\":$(_rt_js "$_RT_RUN"),\"id\":$(_rt_js "$id"),\"parent\":null,\"depth\":0,\"label\":$(_rt_js "$why"),\"kind\":\"machine\",\"status\":\"skipped\",\"start\":$(_rt_js "$iso"),\"start_epoch\":$t,\"end\":$(_rt_js "$iso"),\"end_epoch\":$t,\"seconds\":0,\"resumed\":$_RT_RESUMED}"
     done
+}
+
+_rt__span() {
+    local id="$1" label="${2:-}" t0="${3:-}" t1="${4:-}" status parent="" depth iso0 iso1 secs=0
+    [ "$_RT_ON" = 1 ] || return 0
+    _rt_clean_id "$id" || { _rt_warn "id-$id" "bad sub-step id '$id'"; return 0; }
+    if ! _rt_isnum "$t0" || ! _rt_isnum "$t1"; then
+        _rt_warn "span-$id" "_rt_span $id: no start or end time; not recorded"
+        return 0
+    fi
+    status="$(_rt_status_of "${5:-}")"
+    label="${label//$'\t'/ }"
+    label="${label//$'\n'/ }"
+    [ "$t1" -ge "$t0" ] && secs=$((t1 - t0))
+    depth="$_RT_N"
+    [ "$_RT_N" -gt 0 ] && parent="${_RT_S_ID[$((_RT_N - 1))]}"
+    iso0="$(date -u -r "$t0" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -d "@$t0" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
+    iso1="$(date -u -r "$t1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -d "@$t1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
+    _RT_SEQ=$((_RT_SEQ + 1))
+    _RT_ROW[$_RT_SEQ]="$depth	$id	machine	$status	$secs	0	$label"
+    _rt_write "{\"type\":\"step\",\"run\":$(_rt_js "$_RT_RUN"),\"id\":$(_rt_js "$id"),\"parent\":$(_rt_js_or_null "$parent"),\"depth\":$depth,\"label\":$(_rt_js "$label"),\"kind\":\"machine\",\"status\":$(_rt_js "$status"),\"start\":$(_rt_js "$iso0"),\"start_epoch\":$t0,\"end\":$(_rt_js "$iso1"),\"end_epoch\":$t1,\"seconds\":$secs,\"resumed\":$_RT_RESUMED,\"background\":true}"
 }
 
 _rt__finish() {

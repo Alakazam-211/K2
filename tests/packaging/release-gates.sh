@@ -10,7 +10,11 @@
 #  - a failed gate prints the job's --failures summary and fails;
 #  - a node problem (no exit code) is told apart from a gate failure;
 #  - compute unreachable is detected before anything is sent;
-#  - release.sh --gates-only runs only the gates (no lock, no signing).
+#  - release.sh --gates-only runs only the gates (no lock, no signing);
+#  - vitest runs as 4 shard jobs (0.47.6) that avoid the release's build
+#    nodes, every shard must pass, and one failed shard cancels the rest;
+#  - the release's macOS check runs here in the background (0.47.6), in a
+#    checkout of its own with the uncommitted files, collected at Step 3.9.
 #
 # Run with: bash tests/packaging/release-gates.sh
 set -euo pipefail
@@ -63,6 +67,18 @@ echo "WORDING" >> "$STUB_CALLS"
 [ "${STUB_WORDING_FAIL:-0}" = 1 ] && { echo "FAIL codex: its answer \"Trust and continue\" is gone (stub)"; exit 1; }
 exit 0
 WORDING
+# The release's own checkout ignores target/ (the macOS check's checkout
+# lives there); fetch-frpc.sh and ci/vitest.sh as stand-ins that log.
+printf 'target/\n' > "$co/.gitignore"
+cat > "$co/scripts/fetch-frpc.sh" <<'FRPC'
+#!/usr/bin/env bash
+echo "FRPC src=${FRPC_SRC:-} in $(pwd -P)" >> "$STUB_CALLS"
+FRPC
+cat > "$co/scripts/ci/vitest.sh" <<'VT'
+#!/usr/bin/env bash
+echo "VITEST $*" >> "$STUB_CALLS"
+VT
+chmod +x "$co/scripts/fetch-frpc.sh" "$co/scripts/ci/vitest.sh"
 git -C "$co" init -q
 git -C "$co" add -A
 git -C "$co" -c user.email=t@t -c user.name=t commit -q -m gates
@@ -72,12 +88,21 @@ SHA="$(git -C "$co" rev-parse HEAD)"
 # STUB_FAIL / STUB_INFRA / STUB_NOLINE name gates that fail, lose their
 # node, or end 0 without a result line. Every call is logged.
 mkdir -p "$tmp/bin"
+# The node names the scripts use as defaults, read from them (this test
+# names no node of ours): K2_COMPUTE_AVOID's default, the Mac lane's.
+STUB_ARCH_NODE="$(sed -n 's/.*\${K2_COMPUTE_AVOID-\([^}]*\)}.*/\1/p' "$ROOT/scripts/lib/compute-tier.sh" | head -n 1)"
+STUB_MAC_NODE="$(sed -n 's/^K2RG_MAC_CHECK_NODE_DEFAULT="\(.*\)"$/\1/p' "$ROOT/scripts/lib/release-gates.sh")"
+[ -n "$STUB_ARCH_NODE" ] && [ -n "$STUB_MAC_NODE" ] || { echo "FAIL: can't read the scripts' default node names" >&2; exit 1; }
+export STUB_ARCH_NODE STUB_MAC_NODE
 cat > "$tmp/bin/k2" <<'STUB'
 #!/usr/bin/env bash
 echo "k2 $*" >> "$STUB_CALLS"
 gate_of() { # the gate a run line is for, from its command
     case "$*" in
         *ratchet.sh*) echo ratchet ;;
+        *vitest*--shard=*)
+            local all="$*" sh; sh="${all##*--shard=}"; sh="${sh%% *}"
+            echo "vitest-${sh%/*}of${sh#*/}" ;;
         *vitest*) echo vitest ;;
         *typecheck:web*) echo typecheck-web ;;
         *vite:build:web*) echo vite-build-web ;;
@@ -96,7 +121,15 @@ case "$1 $2" in
         # The CLI's own line on an unread bulletin goes to stderr (0.47.0:
         # the gates read it mixed into the JSON and fell back to local).
         [ "${STUB_BULLETIN:-0}" = 1 ] && echo "K2 bulletin for 2026-12-07 is unread: k2 organization bulletin" >&2
-        echo '{"nodes":[{"name":"k2n7-vin","os":"linux","arch":"x86_64","online":true,"state":"active"},{"name":"k2n1-m4","os":"macos","arch":"arm64","online":'"${STUB_M4_ONLINE:-true}"',"state":"active"},{"name":"k2-arch","os":"linux","arch":"x86_64","online":true,"state":"active"}]}'
+        # Placeholder nodes, plus the ones the scripts name themselves (the
+        # Mac lane's default, K2_COMPUTE_AVOID's default: STUB_MAC_NODE,
+        # STUB_ARCH_NODE) and a node the run pins vitest to.
+        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"}' "$1" "$2" "$3" "$4"; }
+        list="$(node build-node-1 linux x86_64 true),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
+        list="$list,$(node "$STUB_MAC_NODE" macos arm64 "${STUB_M4_ONLINE:-true}")"
+        [ "${STUB_NO_SPARE:-0}" = 1 ] || list="$list,$(node spare-x86 linux x86_64 true)"
+        [ -z "${K2_RELEASE_VITEST_NODE:-}" ] || list="$list,$(node "$K2_RELEASE_VITEST_NODE" linux x86_64 true)"
+        echo "{\"nodes\":[$list]}"
         [ "${STUB_NODES_JUNK:-0}" = 1 ] && echo "a hint line after the JSON"
         exit 0 ;;
     "compute run")
@@ -116,7 +149,7 @@ case "$1 $2" in
     "compute get")
         g="$(gate_of_id "$3")"
         # STUB_GATES_UNTIL=<file>: every job runs until that file exists.
-        if [ -n "${STUB_GATES_UNTIL:-}" ] && [ ! -e "$STUB_GATES_UNTIL" ]; then
+        if [ -n "${STUB_GATES_UNTIL:-}" ] && [ ! -e "$STUB_GATES_UNTIL" ] && ! has "$g" "${STUB_ENDED:-}"; then
             printf '{"job":"%s","state":"running","exit":null,"reason":null,"node":"k2n7-vin","queueSecs":5,"durationSecs":null,"endedAt":null}\n' "$3"
         elif has "$g" "${STUB_INFRA:-}"; then
             printf '{"job":"%s","state":"failed","exit":null,"reason":"mem_cap","node":"k2n7-vin","queueSecs":5,"durationSecs":60,"endedAt":1}\n' "$3"
@@ -131,11 +164,11 @@ case "$1 $2" in
         if [ "${4:-}" = "--failures" ]; then [ "${STUB_NO_FAILURES:-0}" = 1 ] || echo "FAILURE-SUMMARY-FOR-$g"; exit 0; fi
         has "$g" "${STUB_NOLINE:-}" && { echo "some output"; exit 0; }
         if has "$g" "${STUB_FAIL:-}"; then
-            case "$g" in vitest) echo "      Tests  1 failed | 12254 passed (12255)" ;; *) echo "error: could not compile" ;; esac
+            case "$g" in vitest|vitest-*) echo "      Tests  1 failed | 12254 passed (12255)" ;; *) echo "error: could not compile" ;; esac
             exit 0
         fi
         case "$g" in
-            vitest) echo " Test Files  954 passed (954)"; echo "      Tests  12255 passed | 2 skipped (12257)" ;;
+            vitest|vitest-*) echo " Test Files  954 passed (954)"; echo "      Tests  12255 passed | 2 skipped (12257)" ;;
             cargo-*) echo "    Finished \`dev\` profile [optimized + debuginfo] target(s) in 2m 01s" ;;
             typecheck-web) echo "typecheck:web: no errors" ;;
             vite-build-web) echo "✓ built in 1.92s" ;;
@@ -153,7 +186,9 @@ gates_only() { # <name> [env…] — release.sh --gates-only <SHA>; echoes rc
     export STUB_CALLS="$tmp/calls-$name"
     : > "$STUB_CALLS"
     local rc=0
-    (cd "$co" && env PATH="$tmp/bin:$PATH" "$@" bash scripts/release.sh --gates-only "$SHA") > "$tmp/out-$name" 2>&1 || rc=$?
+    # The launcher's avoid list (a build node, a node that also hosts other
+    # services, one this workspace can't see), as it would set it.
+    (cd "$co" && env PATH="$tmp/bin:$PATH" K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box,not-granted "$@" bash scripts/release.sh --gates-only "$SHA") > "$tmp/out-$name" 2>&1 || rc=$?
     echo "$rc"
 }
 runs() { grep "^RUN $2 " "$tmp/calls-$1" || true; }
@@ -162,7 +197,8 @@ echo "all gates pass (--gates-only):"
 rc="$(gates_only ok)"
 out="$(cat "$tmp/out-ok")"
 [ "$rc" = 0 ] && pass "exit 0" || fail "ok rc=$rc" "$out"
-for g in cargo-linux cargo-macos vitest typecheck-web vite-build-web ratchet; do
+SHARDS="vitest-1of4 vitest-2of4 vitest-3of4 vitest-4of4"
+for g in cargo-linux cargo-macos $SHARDS typecheck-web vite-build-web ratchet; do
     line="$(runs ok "$g")"
     [ -n "$line" ] && pass "$g: one job sent" || { fail "$g: no job" "$(cat "$tmp/calls-ok")"; continue; }
     for want in "--sha $SHA" "--detach" "--json" "--tier ci" "set -euo pipefail"; do
@@ -171,15 +207,47 @@ for g in cargo-linux cargo-macos vitest typecheck-web vite-build-web ratchet; do
     [[ "$line" == *--dirty* ]] && fail "$g: --gates-only tests the commit, never --dirty" "$line"
     printf '%s\n' "$out" | grep -qE "^  ✓ $g +job $(printf "%s00000000" "$g" | cut -c1-8) " && pass "$g: a pass line with its job id" || fail "$g pass line" "$out"
 done
-[[ "$(runs ok vitest)" == *"--any --os linux --arch x86_64"* && "$(runs ok vitest)" == *"--avoid k2-arch"* && "$(runs ok vitest)" == *"--cpus 4 --mem 8G"* \
-    && "$(runs ok vitest)" == *"--needs node@22,bun"* && "$(runs ok vitest)" == *"--maxWorkers=3"* && "$(runs ok vitest)" != *"compute run k2n1-m4 "* ]] \
-    && pass "vitest by default on a Linux x86 node K2 places (--cpus 4 --mem 8G, 3 workers), never the Mac lane an Intel compute build needs" || fail "vitest placement" "$(runs ok vitest)"
+[ -z "$(runs ok vitest)" ] && pass "no unsharded vitest job by default" || fail "an unsharded vitest job" "$(runs ok vitest)"
+for i in 1 2 3 4; do
+    line="$(runs ok "vitest-${i}of4")"
+    [[ "$line" == *"--any --os linux --arch x86_64"* && "$line" == *"--cpus 4 --mem 8G"* && "$line" == *"--needs node@22,bun"* \
+        && "$line" == *"bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=3 --shard=$i/4"* && "$line" != *"compute run $STUB_MAC_NODE "* ]] \
+        && pass "vitest shard $i/4: a Linux x86 node K2 places (--cpus 4 --mem 8G, 3 workers), --shard=$i/4" || fail "vitest shard $i" "$line"
+    # --avoid once per node, for every granted node of the avoid list; never
+    # for one the workspace can't see (refused: node_not_found).
+    [[ "$line" == *"--avoid $STUB_ARCH_NODE "* && "$line" == *"--avoid tenant-box "* && "$line" == *"--avoid build-node-1 "* \
+        && "$line" != *"--avoid not-granted"* && "$line" != *"--avoid spare-x86"* && "$line" != *"build-node-1,"* ]] \
+        && pass "vitest shard $i/4 avoids K2_COMPUTE_AVOID's and K2_RELEASE_VITEST_AVOID's it can see, one --avoid each" || fail "vitest shard $i avoid" "$line"
+done
+printf '%s\n' "$out" | grep -qE "^  → vitest-1of4 +job vitest-1 +vitest 1/4 \(Linux x86\)" \
+    && pass "each shard's submit line names it (vitest 1/4)" || fail "shard submit line" "$out"
+rc="$(gates_only nospare STUB_NO_SPARE=1)"
+line="$(runs nospare vitest-1of4)"
+[[ "$rc" = 0 && "$line" == *"--avoid $STUB_ARCH_NODE "* && "$line" != *"--avoid build-node-1"* && "$line" != *"--avoid tenant-box"* ]] \
+    && grep -q "no Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-nospare" \
+    && pass "no free Linux node outside the list: the shards keep only K2_COMPUTE_AVOID's, and say so" || fail "nospare rc=$rc" "$line $(cat "$tmp/out-nospare")"
 rc="$(gates_only vpin K2_RELEASE_VITEST_NODE=k2n7-vin)"
-[[ "$rc" = 0 && "$(runs vpin vitest)" == *"compute run k2n7-vin "* && "$(runs vpin vitest)" == *"--cpus 7"* && "$(runs vpin vitest)" == *"--maxWorkers=6"* ]] \
-    && pass "K2_RELEASE_VITEST_NODE pins the vitest gate to that node" || fail "vitest pin rc=$rc" "$(runs vpin vitest)"
-[[ "$(runs ok vitest)" == *"bash scripts/ci/vitest.sh --minWorkers=1"* && "$(runs vpin vitest)" == *"bash scripts/ci/vitest.sh --minWorkers=1"* \
-    && "$(runs ok vitest)$(runs vpin vitest)" != *"bunx vitest"* ]] \
-    && pass "the vitest gate runs scripts/ci/vitest.sh (failing test names at the end of its log)" || fail "vitest command" "$(runs ok vitest)"
+[[ "$rc" = 0 && "$(runs vpin vitest)" != *"--any"* && "$(runs vpin vitest)" == *"--cpus 7"* && "$(runs vpin vitest)" == *"--maxWorkers=6"* \
+    && "$(runs vpin vitest)" != *"--shard"* && -z "$(runs vpin vitest-1of4)" ]] \
+    && pass "K2_RELEASE_VITEST_NODE pins the vitest gate to that node, one job" || fail "vitest pin rc=$rc" "$(runs vpin vitest)"
+rc="$(gates_only vpin2 K2_RELEASE_VITEST_NODE=build-node-2 K2_RELEASE_VITEST_SHARDS=2)"
+[[ "$rc" = 0 && "$(runs vpin2 vitest-2of2)" == *"compute run build-node-2 "* && "$(runs vpin2 vitest-2of2)" == *"--maxWorkers=6 --shard=2/2"* ]] \
+    && pass "pinned and K2_RELEASE_VITEST_SHARDS=2: two shards on that node" || fail "vpin2 rc=$rc" "$(cat "$tmp/calls-vpin2")"
+rc="$(gates_only one K2_RELEASE_VITEST_SHARDS=1)"
+[[ "$rc" = 0 && "$(runs one vitest)" == *"--maxWorkers=3"* && "$(runs one vitest)" != *"--shard"* ]] \
+    && pass "K2_RELEASE_VITEST_SHARDS=1: one vitest job, as before" || fail "one rc=$rc" "$(runs one vitest)"
+rc="$(gates_only badshards K2_RELEASE_VITEST_SHARDS=0)"
+[ "$rc" != 0 ] && grep -q "K2_RELEASE_VITEST_SHARDS must be 1 to 16" "$tmp/out-badshards" && ! grep -q '^RUN' "$tmp/calls-badshards" \
+    && pass "a bad shard count refuses before anything is sent" || fail "badshards rc=$rc" "$(cat "$tmp/out-badshards")"
+rc="$(gates_only list2 K2_RELEASE_GATES_LIST=vitest-2of4)"
+[ "$rc" = 0 ] && [ "$(grep -c '^RUN' "$tmp/calls-list2")" = 1 ] && [ -n "$(runs list2 vitest-2of4)" ] \
+    && pass "--gates-only K2_RELEASE_GATES_LIST=vitest-2of4: that shard alone" || fail "list2 rc=$rc" "$(cat "$tmp/calls-list2")"
+rc="$(gates_only listv K2_RELEASE_GATES_LIST=vitest)"
+[ "$rc" = 0 ] && [ "$(grep -c '^RUN vitest-' "$tmp/calls-listv")" = 4 ] && [ "$(grep -c '^RUN' "$tmp/calls-listv")" = 4 ] \
+    && pass "--gates-only K2_RELEASE_GATES_LIST=vitest: all four shards" || fail "listv rc=$rc" "$(cat "$tmp/calls-listv")"
+[[ "$(runs vpin vitest)" == *"bash scripts/ci/vitest.sh --minWorkers=1"* && "$(runs ok vitest-1of4)" == *"bash scripts/ci/vitest.sh --minWorkers=1"* \
+    && "$(runs ok vitest-1of4)$(runs vpin vitest)" != *"bunx vitest"* ]] \
+    && pass "the vitest gate runs scripts/ci/vitest.sh (failing test names at the end of its log)" || fail "vitest command" "$(runs ok vitest-1of4)"
 [[ "$(runs ok cargo-linux)" == *"--os linux --arch x86_64"* && "$(runs ok cargo-linux)" == *"--needs rust@1.98.7,cmake@3,"* \
     && "$(runs ok cargo-linux)" == *"RUSTFLAGS='-D warnings' cargo check --workspace --all-targets"* \
     && "$(runs ok cargo-linux)" == *"--avoid k2-arch"* ]] && pass "cargo-linux: a Linux x86 node, the pinned Rust, -D warnings, never k2-arch" || fail "cargo-linux" "$(runs ok cargo-linux)"
@@ -188,13 +256,13 @@ rc="$(gates_only vpin K2_RELEASE_VITEST_NODE=k2n7-vin)"
 [[ "$(runs ok ratchet)" == *"bash scripts/ci/k2-node-mac-tests.sh check && bash scripts/ci/k2-daemon-mac-tests.sh check && python3 scripts/garden/zone-gate.py && python3 scripts/garden/zone-gate.py --area renderer && python3 scripts/garden/zone-gate.py --area builders && python3 scripts/garden/zone-gate.py --area k5 && bash scripts/garden/ratchet.sh"* ]] \
     && pass "ratchet: the two Mac test list checks, the zone gate for its three areas, then the ratchet, in one job" || fail "ratchet job's command" "$(runs ok ratchet)"
 printf '%s\n' "$out" | grep -q "Tests  12255 passed | 2 skipped (12257)" && pass "vitest's line shows its test result" || fail "vitest result" "$out"
-printf '%s\n' "$out" | grep -qE "Gates: 6 passed in [0-9]+m[0-9]{2}s wall-clock" && pass "a wall-clock summary" || fail "summary" "$out"
+printf '%s\n' "$out" | grep -qE "Gates: 9 passed in [0-9]+m[0-9]{2}s wall-clock" && pass "a wall-clock summary (the four shards each count)" || fail "summary" "$out"
 
 echo "the brand reaches every job (0.47.0 dry run: brand-k5 gates had built brand k2):"
 grep -q "K2_BRAND_DIR" "$tmp/calls-ok" && fail "the default brand sends no K2_BRAND_DIR" "$(grep K2_BRAND_DIR "$tmp/calls-ok")" || pass "the default brand sends no K2_BRAND_DIR"
 rc="$(gates_only brand K2_BRAND_DIR=brand/k5)"
 [ "$rc" = 0 ] && pass "brand k5: exit 0" || fail "brand k5 rc=$rc" "$(cat "$tmp/out-brand")"
-for g in cargo-linux cargo-macos vitest typecheck-web vite-build-web ratchet; do
+for g in cargo-linux cargo-macos $SHARDS typecheck-web vite-build-web ratchet; do
     [[ "$(runs brand "$g")" == *'export K2_BRAND_DIR="$PWD"/brand/k5; set -euo pipefail'* ]] && pass "brand k5: $g's command exports K2_BRAND_DIR=\$PWD/brand/k5 first" || fail "brand k5: $g" "$(runs brand "$g")"
 done
 [[ "$(runs brand cargo-linux)" == *"--cache k2-release-gate-linux-k5"* && "$(runs brand cargo-macos)" == *"--cache k2-release-gate-macos-k5"* ]] \
@@ -207,13 +275,17 @@ grep -qE "^k2 (compute run|compute nodes|compute get|compute logs|compute wait|c
     && pass "only compute calls" || fail "other k2 calls" "$(cat "$tmp/calls-ok")"
 ! grep -qiE "release lock|Signing approval|Bumping version" "$tmp/out-ok" && pass "no lock, no signing approval, no bump" || fail "did more than the gates" "$out"
 
-echo "a gate fails:"
-rc="$(gates_only vfail STUB_FAIL=vitest)"
+echo "a gate fails (one vitest shard, while the others still run):"
+rc="$(gates_only vfail STUB_FAIL=vitest-2of4 STUB_ENDED=vitest-2of4 STUB_GATES_UNTIL="$tmp/never")"
 out="$(cat "$tmp/out-vfail")"
 [ "$rc" = 1 ] && pass "exit 1" || fail "vfail rc=$rc" "$out"
-printf '%s\n' "$out" | grep -qE "^  ✗ vitest +job vitest00 .*exit 1" && pass "a fail line with job id and exit" || fail "fail line" "$out"
-printf '%s\n' "$out" | grep -q "FAILURE-SUMMARY-FOR-vitest" && pass "the job's --failures summary is printed" || fail "no failures summary" "$out"
+printf '%s\n' "$out" | grep -qE "^  ✗ vitest-2of4 +job vitest-2 .*exit 1" && pass "a fail line with the shard, its job id and exit" || fail "fail line" "$out"
+printf '%s\n' "$out" | grep -q "FAILURE-SUMMARY-FOR-vitest-2of4" && pass "the job's --failures summary is printed" || fail "no failures summary" "$out"
 printf '%s\n' "$out" | grep -q "1 failed | 12254 passed" && pass "its test result line is printed" || fail "no result line" "$out"
+[ "$(grep -c '^k2 compute cancel ' "$tmp/calls-vfail")" = 8 ] && ! grep -q '^k2 compute cancel vitest-2' "$tmp/calls-vfail" \
+    && printf '%s\n' "$out" | grep -q "cancelled 8 gate job(s) still open" \
+    && pass "the other 8 jobs (3 shards and the rest) are cancelled at once" || fail "vfail cancel" "$(grep cancel "$tmp/calls-vfail")"
+! printf '%s\n' "$out" | grep -q "Release gates passed" && pass "every shard must pass" || fail "passed with a failed shard" "$out"
 
 echo "a compile or type error (no failing tests for --failures to list):"
 rc="$(gates_only cfail STUB_FAIL=cargo-linux STUB_NO_FAILURES=1)"
@@ -222,9 +294,9 @@ out="$(cat "$tmp/out-cfail")"
     && pass "the end of the job's log is printed instead" || fail "cfail rc=$rc" "$out"
 
 echo "exit 0 but no result line is not trusted:"
-rc="$(gates_only noline STUB_NOLINE=vitest)"
+rc="$(gates_only noline STUB_NOLINE=vitest-3of4)"
 out="$(cat "$tmp/out-noline")"
-[ "$rc" = 1 ] && printf '%s\n' "$out" | grep -qE "^  ✗ vitest .*no test result line" && pass "exit 1, says why" || fail "noline rc=$rc" "$out"
+[ "$rc" = 1 ] && printf '%s\n' "$out" | grep -qE "^  ✗ vitest-3of4 .*no test result line" && pass "exit 1, says why" || fail "noline rc=$rc" "$out"
 
 echo "a node problem is not a gate failure:"
 rc="$(gates_only infra STUB_INFRA=cargo-linux)"
@@ -268,11 +340,11 @@ rc="$(lib_run relinfra 'k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_
 out="$(cat "$tmp/out-relinfra")"
 printf '%s\n' "$out" | grep -q "RC=0 INFRA=\[typecheck-web\]" && pass "release: a node problem leaves the gate to run here (K2RG_INFRA)" || fail "relinfra" "$out"
 rc="$(lib_run reldirty 'printf x > untracked.txt; k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_all; rm -f untracked.txt')"
-[ "$(grep -c '^RUN .* --dirty' "$tmp/calls-reldirty")" = 5 ] && pass "release: a dirty checkout ships --dirty on every job" || fail "reldirty" "$(cat "$tmp/calls-reldirty")"
+[ "$(grep -c '^RUN .* --dirty' "$tmp/calls-reldirty")" = 8 ] && pass "release: a dirty checkout ships --dirty on every job" || fail "reldirty" "$(cat "$tmp/calls-reldirty")"
 rc="$(lib_run relmac 'k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_all' K2_RELEASE_MAC_CHECK=compute)"
 [ -n "$(runs relmac cargo-macos)" ] && pass "K2_RELEASE_MAC_CHECK=compute sends the mac check too" || fail "relmac" "$(cat "$tmp/calls-relmac")"
 rc="$(lib_run cancel 'k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_all; k2rg_cancel_open')"
-[ "$(grep -c '^k2 compute cancel .* --force' "$tmp/calls-cancel")" = 5 ] && pass "k2rg_cancel_open cancels every open gate job" || fail "cancel" "$(cat "$tmp/calls-cancel")"
+[ "$(grep -c '^k2 compute cancel .* --force' "$tmp/calls-cancel")" = 8 ] && pass "k2rg_cancel_open cancels every open gate job" || fail "cancel" "$(cat "$tmp/calls-cancel")"
 
 echo "the ratchet gate here (k2rg_local ratchet), with stub scripts that record their run:"
 mkdir -p "$co/scripts/ci" "$co/scripts/garden"
@@ -328,12 +400,24 @@ step_run() { # <name> [env…]; echoes rc
     (cd "$co" && env PATH="$tmp/bin:$PATH" PROJECT_DIR="$co" "$@" bash -c 'set -euo pipefail
         source scripts/lib/rust-pin.sh; source scripts/lib/compute-tier.sh; source scripts/lib/linux-gate-spec.sh; source scripts/lib/release-gates.sh
         source scripts/lib/release-timer.sh; source scripts/lib/release-dry.sh
+        # The memory of this Mac, as the test says: default 64 GiB.
+        _k2rg_mem_bytes() { echo "${STUB_MEM_BYTES:-68719476736}"; }
         k2rg_local() { echo "LOCAL $1" >> "$STUB_CALLS"
-            echo "LOCALAT $1 $(pwd -P) $(git rev-parse HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l | tr -d " ") brand=${K2_BRAND_DIR:-none} target=${CARGO_TARGET_DIR:-none}" >> "$STUB_CALLS"
-            [ "${STUB_LOCAL_FAIL:-0}" != 1 ] || [ "$1" = cargo-macos ]; }
+            echo "LOCALAT $1 $(pwd -P) $(git rev-parse HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l | tr -d " ") brand=${K2_BRAND_DIR:-none} target=${CARGO_TARGET_DIR:-none} jobs=${CARGO_BUILD_JOBS:-none} untracked=$(test -f notes-untracked.txt && echo yes || echo no)" >> "$STUB_CALLS"
+            if [ "$1" = cargo-macos ]; then
+                [ -z "${STUB_MAC_UNTIL:-}" ] || while [ ! -e "$STUB_MAC_UNTIL" ]; do sleep 0.1; done
+                [ "${STUB_MAC_FAIL:-0}" != 1 ] || { echo "error[E0308]: mismatched types (stub)"; return 101; }
+                echo "    Finished \`dev\` profile [unoptimized + debuginfo] target(s) in 1.00s"
+                return 0
+            fi
+            [ "${STUB_LOCAL_FAIL:-0}" != 1 ]; }
         on_exit() { echo "HOLD=$(cat "${K2_WIN_SIGN_HOLD:-/nonexistent}" 2>/dev/null || echo gone)"; }
         trap on_exit EXIT
         source "$1"
+        if [ -n "$K2RG_MAC_BG_PID" ] && kill -0 "$K2RG_MAC_BG_PID" 2>/dev/null && [ ! -e "$K2RG_MAC_BG_DIR/rc" ]; then
+            echo "MACBG=running"
+        fi
+        if [ -n "${STUB_MAC_UNTIL:-}" ]; then touch "$STUB_MAC_UNTIL"; fi
         if [ -n "$K2_GATES_BG_PID" ]; then
             if kill -0 "$K2_GATES_BG_PID" 2>/dev/null && [ ! -e "$K2RG_STATE/wait.rc" ] && [ "$(cat "$K2_WIN_SIGN_HOLD")" = pending ]; then
                 echo "OVERLAP=yes"
@@ -376,9 +460,10 @@ rc="$(step_run s-down STUB_DOWN=1)"
 [ "$rc" = 0 ] && [ "$(locals s-down)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && ! grep -q '^RUN' "$tmp/calls-s-down" \
     && grep -q "K2 Compute is unreachable" "$tmp/out-s-down" && grep -q "LINUX_OK=0" "$tmp/out-s-down" \
     && pass "unreachable: says so, the old local gates, Step 0.6 runs its own job" || fail "s-down rc=$rc locals=$(locals s-down)" "$(cat "$tmp/out-s-down")"
-rc="$(step_run s-refuse STUB_REFUSE=vitest)"
+rc="$(step_run s-refuse STUB_REFUSE=vitest-3of4)"
 [ "$rc" = 0 ] && [ "$(locals s-refuse)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && grep -q "refused a gate job" "$tmp/out-s-refuse" \
-    && [ "$(grep -c '^k2 compute cancel' "$tmp/calls-s-refuse")" = 4 ] && grep -q "LINUX_OK=0" "$tmp/out-s-refuse" \
+    && [ "$(grep -c '^k2 compute cancel' "$tmp/calls-s-refuse")" = 7 ] && grep -q "LINUX_OK=0" "$tmp/out-s-refuse" \
+    && ! grep -q "in the background" "$tmp/out-s-refuse" \
     && pass "a refused job: the sent ones cancelled, the old local gates" || fail "s-refuse rc=$rc locals=$(locals s-refuse)" "$(cat "$tmp/out-s-refuse" "$tmp/calls-s-refuse")"
 rc="$(step_run s-infra STUB_INFRA=cargo-linux)"
 [ "$rc" = 0 ] && [ "$(locals s-infra)" = "cargo-macos cargo-linux" ] && grep -q "LINUX_OK=1" "$tmp/out-s-infra" \
@@ -388,16 +473,16 @@ rc="$(step_run s-infra STUB_INFRA=cargo-linux)"
 # file changed after the gates were sent), and Step 3.6 holds its target/.
 printf '# changed after the gates were sent (Step 1 / Step 2)\n' >> "$co/rust-toolchain.toml"
 printf '#!/usr/bin/env bash\necho "BUN $* in $(pwd -P)" >> "$STUB_CALLS"\n' > "$tmp/bin/bun"; chmod +x "$tmp/bin/bun"
-rc="$(step_run s-clean STUB_INFRA=vitest,cargo-linux K2_BRAND_DIR=brand/k5)"
+rc="$(step_run s-clean STUB_INFRA=vitest-2of4,cargo-linux K2_BRAND_DIR=brand/k5)"
 coP="$(cd "$co" && pwd -P)"
-wt_vitest="$(grep '^LOCALAT vitest ' "$tmp/calls-s-clean" | cut -d' ' -f3)"
+wt_vitest="$(grep '^LOCALAT vitest-2of4 ' "$tmp/calls-s-clean" | cut -d' ' -f3 || true)"
 [ "$rc" = 0 ] && [ -n "$wt_vitest" ] && [ "$wt_vitest" != "$coP" ] \
-    && grep -qx "LOCALAT vitest $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target" "$tmp/calls-s-clean" \
-    && grep -qx "LOCALAT cargo-linux $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target" "$tmp/calls-s-clean" \
+    && grep -qx "LOCALAT vitest-2of4 $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target jobs=none untracked=no" "$tmp/calls-s-clean" \
+    && grep -qx "LOCALAT cargo-linux $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target jobs=none untracked=no" "$tmp/calls-s-clean" \
     && grep -qx "BUN install --frozen-lockfile in $wt_vitest" "$tmp/calls-s-clean" \
-    && pass "a rerun here (vitest, cargo-linux) runs at the gates' commit in a clean worktree: its brand dir, its own target/, bun install" \
+    && pass "a rerun here (a vitest shard, cargo-linux) runs at the gates' commit in a clean worktree: its brand dir, its own target/, bun install" \
     || fail "s-clean rc=$rc" "$(grep -E '^(LOCAL|BUN)' "$tmp/calls-s-clean"; tail -5 "$tmp/out-s-clean")"
-[ "$(git -C "$co" worktree list | wc -l | tr -d ' ')" = 1 ] && [ ! -e "$wt_vitest" ] && [ -n "$(git -C "$co" status --porcelain --untracked-files=no)" ] \
+[ "$(git -C "$co" worktree list | grep -vc '/target/release-mac-check/checkout ')" = 1 ] && [ ! -e "$wt_vitest" ] && [ -n "$(git -C "$co" status --porcelain --untracked-files=no)" ] \
     && pass "the clean worktree is removed after Step 3.9; the release checkout is left as it was" \
     || fail "s-clean worktree" "$(git -C "$co" worktree list)"
 git -C "$co" checkout -q -- rust-toolchain.toml
@@ -420,6 +505,106 @@ rc="$(step_run s-infra-fail STUB_INFRA=cargo-linux STUB_LOCAL_FAIL=1)"
 rc="$(step_run s-local K2_RELEASE_GATES=local)"
 [ "$rc" = 0 ] && [ "$(locals s-local)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && ! grep -q '^k2 ' "$tmp/calls-s-local" \
     && pass "K2_RELEASE_GATES=local: the old path, no k2 call" || fail "s-local rc=$rc" "$(cat "$tmp/out-s-local")"
+
+echo "the release's macOS check here, in the background (0.47.6):"
+coP="$(cd "$co" && pwd -P)"
+mwt="$coP/target/release-mac-check/checkout"
+mck="$coP/target/release-mac-check"
+# By now earlier runs have warmed it (a passed check marks the pin's dir).
+[ -f "$mck/rust-1.98.7/.warm" ] && pass "a passed check marks its Rust pin's target dir warm" || fail "warm marker" "$(ls -la "$mck" "$mck/rust-1.98.7" 2>&1)"
+# Cold (a new pin, or the first run): joined at Step 0.5, before the bump
+# and the build, whatever the memory; cargo's own job count; another pin's
+# target dir is removed.
+mkdir -p "$mck/rust-1.0.0/target"; : > "$mck/rust-1.0.0/.warm"
+rm -f "$mck/rust-1.98.7/.warm"
+rc="$(step_run m-cold)"
+[ "$rc" = 0 ] && grep -q "joined at Step 0.5" "$tmp/out-m-cold" && ! grep -qx "MACBG=running" "$tmp/out-m-cold" \
+    && grep -qx "LOCALAT cargo-macos $coP/target/release-mac-check/checkout $SHA dirty=0 brand=none target=$mck/rust-1.98.7/target jobs=none untracked=no" "$tmp/calls-m-cold" \
+    && [ "$(grep -n "✓ cargo-macos     here, in the background" "$tmp/out-m-cold" | cut -d: -f1)" -lt "$(grep -n "The gate jobs run on while Steps 1" "$tmp/out-m-cold" | cut -d: -f1)" ] \
+    && pass "cold: collected at Step 0.5 (before the bump, the submits and the build), cargo's own jobs" || fail "m-cold rc=$rc" "$(cat "$tmp/out-m-cold"; grep LOCALAT "$tmp/calls-m-cold")"
+[ ! -e "$mck/rust-1.0.0" ] && [ -f "$mck/rust-1.98.7/.warm" ] && pass "another pin's target dir is removed; this pin's is warm after the run" || fail "prune" "$(ls "$mck")"
+# Warm, under 24 GiB: still joined at Step 0.5 (it never builds beside Step 2 there).
+rc="$(step_run m-small STUB_MEM_BYTES=17179869184)"
+[ "$rc" = 0 ] && grep -q "joined at Step 0.5" "$tmp/out-m-small" && grep -q "jobs=none" "$tmp/calls-m-small" \
+    && pass "16 GiB: joined at Step 0.5, never beside Step 2's build" || fail "m-small rc=$rc" "$(cat "$tmp/out-m-small")"
+# Warm, 24 GiB and more: beside Step 2, one crate at a time.
+rc="$(step_run m-big STUB_MEM_BYTES=25769803776)"
+[ "$rc" = 0 ] && grep -q "CARGO_BUILD_JOBS=1; joined at Step 3.9" "$tmp/out-m-big" && grep -q "jobs=1 " "$tmp/calls-m-big" \
+    && pass "24 GiB: beside Step 2 with CARGO_BUILD_JOBS=1, joined at Step 3.9" || fail "m-big rc=$rc" "$(cat "$tmp/out-m-big")"
+rc="$(step_run m-join K2_RELEASE_MAC_CHECK_JOIN=0.5)"
+[ "$rc" = 0 ] && grep -q "joined at Step 0.5" "$tmp/out-m-join" && pass "K2_RELEASE_MAC_CHECK_JOIN=0.5 wins" || fail "m-join rc=$rc" "$(cat "$tmp/out-m-join")"
+# A failure seen at Step 0.5 (it failed while the approval waited) stops the
+# run there, before the bump.
+rc="$(step_run m-early STUB_MAC_FAIL=1 STUB_MEM_BYTES=17179869184)"
+[ "$rc" = 1 ] && grep -q "FATAL: the macOS cargo check failed (above)" "$tmp/out-m-early" && ! grep -q "The gate jobs run on while Steps 1" "$tmp/out-m-early" \
+    && pass "a failed check is collected at Step 0.5: FATAL before the watcher, the bump and the build" || fail "m-early rc=$rc" "$(cat "$tmp/out-m-early")"
+rc="$(step_run m-overlap STUB_MAC_UNTIL="$tmp/mac-end")"
+[ "$rc" = 0 ] && grep -qx "MACBG=running" "$tmp/out-m-overlap" && grep -q "running here in the background since before the approval" "$tmp/out-m-overlap" \
+    && grep -q "✓ cargo-macos     here, in the background" "$tmp/out-m-overlap" && grep -q "Pre-flight gates passed." "$tmp/out-m-overlap" \
+    && pass "Step 0.5 returns while the macOS check still runs; Step 3.9 collects it" || fail "m-overlap rc=$rc" "$(cat "$tmp/out-m-overlap")"
+before_line() { local a b; a="$(grep -nF -- "$2" "$tmp/out-$1" | head -1 | cut -d: -f1)"; b="$(grep -nF -- "$3" "$tmp/out-$1" | head -1 | cut -d: -f1)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; }
+before_line m-overlap "cargo-macos     here, in the background (pid" "Step 0.5: Pre-flight gates" \
+    && pass "it starts in the submit block (before the approval), after the gate jobs" || fail "m-overlap order" "$(cat "$tmp/out-m-overlap")"
+grep -qx "LOCALAT cargo-macos $mwt $SHA dirty=0 brand=none target=$coP/target/release-mac-check/rust-1.98.7/target jobs=1 untracked=no" "$tmp/calls-m-overlap" \
+    && grep -qx "FRPC src=/usr/bin/true in $mwt" "$tmp/calls-m-overlap" \
+    && pass "in its own checkout at the gates' commit, its own target dir, a stand-in frpc" || fail "m-overlap where" "$(grep -E '^(LOCALAT|FRPC)' "$tmp/calls-m-overlap")"
+# The release checkout's uncommitted and untracked files are what the
+# foreground check saw: they ride into the check's checkout; a brand dir and
+# a jobs count reach it; the checkout is reused (no second worktree).
+printf '# uncommitted\n' >> "$co/rust-toolchain.toml"
+printf 'x\n' > "$co/notes-untracked.txt"
+rc="$(step_run m-dirty K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_CHECK_BG_JOBS=3)"
+grep -qx "LOCALAT cargo-macos $mwt $SHA dirty=1 brand=$mwt/brand/k5 target=$coP/target/release-mac-check/rust-1.98.7/target jobs=3 untracked=yes" "$tmp/calls-m-dirty" \
+    && [ "$(git -C "$co" worktree list | grep -c '/target/release-mac-check/checkout ')" = 1 ] \
+    && pass "uncommitted and untracked files, the brand and K2_RELEASE_MAC_CHECK_BG_JOBS reach it; its checkout is reused" \
+    || fail "m-dirty rc=$rc" "$(grep -E '^LOCALAT' "$tmp/calls-m-dirty"; git -C "$co" worktree list)"
+git -C "$co" checkout -q -- rust-toolchain.toml
+rm -f "$co/notes-untracked.txt"
+rc="$(step_run m-clean)"
+grep -qx "LOCALAT cargo-macos $mwt $SHA dirty=0 brand=none target=$coP/target/release-mac-check/rust-1.98.7/target jobs=1 untracked=no" "$tmp/calls-m-clean" \
+    && pass "the next run's checkout drops the last run's carried files" || fail "m-clean rc=$rc" "$(grep -E '^LOCALAT' "$tmp/calls-m-clean")"
+rc="$(step_run m-fail STUB_MAC_FAIL=1)"
+[ "$rc" = 1 ] && grep -q "✗ cargo-macos     here, in the background · exit 101" "$tmp/out-m-fail" && grep -q "error\[E0308\]: mismatched types (stub)" "$tmp/out-m-fail" \
+    && grep -q "FATAL: the macOS cargo check failed (above)" "$tmp/out-m-fail" && grep -qx "HOLD=failed" "$tmp/out-m-fail" && ! grep -q "LINUX_OK=" "$tmp/out-m-fail" \
+    && pass "a failed macOS check stops the run at Step 3.9 with its log's end; Windows signing refused" || fail "m-fail rc=$rc" "$(cat "$tmp/out-m-fail")"
+rc="$(step_run m-fg K2_RELEASE_MAC_CHECK_BG=0)"
+[ "$rc" = 0 ] && grep -qx "LOCALAT cargo-macos $coP $SHA dirty=0 brand=none target=none jobs=none untracked=no" "$tmp/calls-m-fg" && ! grep -qx "MACBG=running" "$tmp/out-m-fg" \
+    && grep -q "cargo-macos: here, beside the jobs" "$tmp/out-m-fg" \
+    && pass "K2_RELEASE_MAC_CHECK_BG=0: the foreground check at Step 0.5, as before" || fail "m-fg rc=$rc" "$(cat "$tmp/out-m-fg") $(grep LOCALAT "$tmp/calls-m-fg")"
+# A path git doesn't ignore inside the checkout is refused: the foreground check instead.
+rc="$(step_run m-notignored K2_RELEASE_MAC_CHECK_DIR="$co/not-ignored")"
+[ "$rc" = 0 ] && grep -q "where git doesn't ignore it" "$tmp/out-m-notignored" && grep -q "runs here at Step 0.5 instead, in the foreground" "$tmp/out-m-notignored" \
+    && grep -qx "LOCALAT cargo-macos $coP $SHA dirty=0 brand=none target=none jobs=none untracked=no" "$tmp/calls-m-notignored" \
+    && pass "a check dir git doesn't ignore: refused, the foreground check runs" || fail "m-notignored rc=$rc" "$(cat "$tmp/out-m-notignored")"
+rm -rf "$co/not-ignored"
+# Step 2's stop check (release.sh k2_release_build_stop_check) sees a failed
+# macOS check or gate at once; `report` prints it as Step 3.9 would.
+{
+    awk '/^k2_release_build_stop_check\(\) \{/,/^}/' "$ROOT/scripts/release.sh"
+} > "$tmp/stopcheck.sh"
+grep -q '^k2_release_build_stop_check() {' "$tmp/stopcheck.sh" && pass "found k2_release_build_stop_check" || fail "no stop check" "$(head -3 "$tmp/stopcheck.sh")"
+stop_run() { # <name> <script> [env…]
+    local name="$1" script="$2"; shift 2
+    export STUB_CALLS="$tmp/calls-$name"
+    : > "$STUB_CALLS"
+    local rc=0
+    (cd "$co" && env PATH="$tmp/bin:$PATH" "$@" bash -c "set -euo pipefail; source scripts/lib/rust-pin.sh; source scripts/lib/compute-tier.sh; source scripts/lib/linux-gate-spec.sh; source scripts/lib/release-gates.sh; source \"$tmp/stopcheck.sh\"; $script") > "$tmp/out-$name" 2>&1 || rc=$?
+    echo "$rc"
+}
+rc="$(stop_run stop-none 'K2RG_STATE="$(mktemp -d)"; K2_GATES_BG_PID=""; if k2_release_build_stop_check; then echo STOP; else echo GO; fi')"
+grep -qx GO "$tmp/out-stop-none" && pass "nothing failed: the build goes on" || fail "stop-none rc=$rc" "$(cat "$tmp/out-stop-none")"
+rc="$(stop_run stop-gate 'K2RG_STATE="$(mktemp -d)"; ( echo "  ✗ vitest-2of4     job vitest-2 · exit 1" > "$K2RG_STATE/wait.log"; echo 1 > "$K2RG_STATE/wait.rc" ) & K2_GATES_BG_PID=$!; sleep 0.3; : > "$K2RG_STATE/jobs.tsv"; K2RG_T0=$(date +%s); k2_release_build_stop_check && echo STOP; k2_release_build_stop_check report')"
+grep -qx STOP "$tmp/out-stop-gate" && grep -q "A pre-flight gate failed while Step 2 built: stopping the build now" "$tmp/out-stop-gate" \
+    && grep -q "✗ vitest-2of4" "$tmp/out-stop-gate" && grep -q "FATAL: a pre-flight gate failed (above)" "$tmp/out-stop-gate" \
+    && pass "a failed gate job: stop, and report it with the gate's ✗ line" || fail "stop-gate rc=$rc" "$(cat "$tmp/out-stop-gate")"
+rc="$(stop_run stop-mac 'K2RG_STATE="$(mktemp -d)"; K2RG_MAC_BG_DIR="$K2RG_STATE/mac"; mkdir -p "$K2RG_MAC_BG_DIR"; echo "error: boom (stub)" > "$K2RG_MAC_BG_DIR/log"; date +%s > "$K2RG_MAC_BG_DIR/t0"; date +%s > "$K2RG_MAC_BG_DIR/t1"; echo 101 > "$K2RG_MAC_BG_DIR/rc"; K2_GATES_BG_PID=""; k2_release_build_stop_check && echo STOP; k2_release_build_stop_check report')"
+grep -qx STOP "$tmp/out-stop-mac" && grep -q "The macOS check failed while Step 2 built" "$tmp/out-stop-mac" && grep -q "error: boom (stub)" "$tmp/out-stop-mac" \
+    && grep -q "FATAL: the macOS cargo check failed (above)" "$tmp/out-stop-mac" \
+    && pass "a failed macOS check: stop, and report it with its log's end" || fail "stop-mac rc=$rc" "$(cat "$tmp/out-stop-mac")"
+
+echo "k2rg_local runs one vitest shard (Step 3.9's rerun of a shard a node couldn't run):"
+rc="$(lib_run shard 'k2rg_local vitest-2of4')"
+[ "$rc" = 0 ] && grep -qx "VITEST --shard=2/4" "$tmp/calls-shard" && pass "k2rg_local vitest-2of4 runs vitest.sh --shard=2/4" || fail "shard rc=$rc" "$(cat "$tmp/calls-shard")"
 
 echo "release.sh wiring:"
 REL="$ROOT/scripts/release.sh"

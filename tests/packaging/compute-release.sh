@@ -145,7 +145,15 @@ case "$verb" in
         python3 "$GEN" "$kind" "$arch" "$S/$job/files" "$STUB_VERSION" "$STUB_COMMIT" "$STUB_TREE"
         printf '{"job": "%s", "short": "%s"}\n' "$job" "${job:0:8}"
         ;;
-    wait) exit 0 ;;
+    wait)
+        # STUB_HOLD=1: a job runs until $STUB_DIR/<job>/ended exists; a wait
+        # on a running one ends with still_running (as --max-wait does).
+        if [ "${STUB_HOLD:-0}" = 1 ]; then
+            for j in "$@"; do
+                case "$j" in job*) [ -e "$S/$j/ended" ] || { sleep 0.2; echo "error: still_running" >&2; exit 4; } ;; esac
+            done
+        fi
+        exit 0 ;;
     get)
         job="$1"
         STUB_JOBDIR="$S/$job" python3 - <<'PY'
@@ -910,6 +918,122 @@ rc=0
 ) >"$tmp/norel.submit" 2>&1 || rc=$?
 [ "$rc" != 0 ] && grep -q "L3: no VITE_K2_SERVED_ZONES on this Mac" "$tmp/norel.submit" && ! grep -q 'compute run' "$tmp/calls-norel" \
     && pass "a release (K2_LINUX_BUILDS=compute) without the list: L3 is refused, nothing submitted" || fail "release without list" "rc=$rc $(cat "$tmp/norel.submit") $(cat "$tmp/calls-norel")"
+
+echo "rolling fetch + check (0.47.6): each job as soon as it ends, in the background:"
+unset K2_LINUX_BUILDS STUB_TAMPER
+export K2_COMPUTE_OAUTH=placeholder
+# roll <name> <script>: init, submit, k2cr_rolling_start, then <script> (it
+# ends jobs with `end <label>` and may call collect). STUB_HOLD keeps every
+# job running until it is ended.
+roll() {
+    local name="$1" script="$2"
+    export STUB_DIR="$tmp/stub-$name" STUB_CALLS="$tmp/calls-$name"
+    rm -rf "${STUB_DIR:?}" "${tmp:?}/$name" "${tmp:?}/$name-files"
+    mkdir -p "$STUB_DIR"
+    : > "$STUB_CALLS"
+    (
+        cd "$repo"
+        export STUB_HOLD=1
+        # shellcheck source=scripts/lib/compute-release.sh
+        source "$ROOT/scripts/lib/compute-release.sh"
+        job_of() { awk -F'\t' -v l="$1" '$1 == l { print $2 }' "$K2CR_STATE/jobs.tsv"; }
+        end() { touch "$STUB_DIR/$(job_of "$1")/ended"; }
+        # until_done <label>: its worker wrote rolling.done (at most ~15 s).
+        until_done() { local i=0; until [ -f "$K2CR_STATE/$1/rolling.done" ]; do i=$((i + 1)); [ "$i" -lt 150 ] || return 1; sleep 0.1; done; }
+        state_of() { cat "$K2CR_STATE/$1/rolling.state" 2>/dev/null || echo none; }
+        k2cr_init "$VERSION" "$COMMIT" "$tmp/$name" "$tmp/$name-files"
+        k2cr_submit_release_set >"$tmp/$name.submit" 2>&1
+        k2cr_rolling_start >"$tmp/$name.start" 2>&1
+        eval "$script"
+    ) > "$tmp/$name.out" 2>&1 || echo "ROLL-EXIT=$?" >> "$tmp/$name.out"
+}
+fetches() { grep -c "^k2 compute fetch $(awk -F'\t' -v l="$2" '$1 == l { print $2 }' "$tmp/$1/jobs.tsv") " "$tmp/calls-$1" || true; }
+roll roll-ok '
+    end V1; until_done V1; echo "after V1: L1=$(state_of L1) L3=$(state_of L3) V1=$(state_of V1)"
+    end L3; until_done L3
+    end L1; until_done L1
+    k2cr_wait 1 >/dev/null; rc=0; k2cr_collect > "$tmp/roll-ok.collect" 2>&1 || rc=$?; echo "COLLECT=$rc"'
+grep -qx "after V1: L1=waiting L3=waiting V1=done" "$tmp/roll-ok.out" && [ -s "$tmp/roll-ok/V1.verdict.json" ] \
+    && pass "a job that ends first (V1) is fetched and checked while the others still run" || fail "roll-ok order" "$(cat "$tmp/roll-ok.out")"
+grep -qx "COLLECT=0" "$tmp/roll-ok.out" && grep -q "fetched and checked as each ended (in the background): L1 L3 V1" "$tmp/roll-ok.collect" \
+    && grep -q "✓ L1 verified" "$tmp/roll-ok.collect" && grep -q "✓ V1 verified" "$tmp/roll-ok.collect" && grep -q "✓ L3 verified" "$tmp/roll-ok.collect" \
+    && grep -q 'L1 on .* and V1 on .*: two nodes' "$tmp/roll-ok.collect" && grep -q 'identical in both builds: .*k2-daemon-linux-x86_64' "$tmp/roll-ok.collect" \
+    && pass "collect (Step 7.9c) uses all three, and still checks the two nodes and the identical files" || fail "roll-ok collect" "$(cat "$tmp/roll-ok.out" "$tmp/roll-ok.collect")"
+[ "$(fetches roll-ok L1)" = 1 ] && [ "$(fetches roll-ok L3)" = 1 ] && [ "$(fetches roll-ok V1)" = 1 ] \
+    && pass "each job is fetched once (not again at Step 7.9c)" || fail "roll-ok fetch count" "$(grep 'compute fetch' "$tmp/calls-roll-ok")"
+[ "$(cut -f1 "$tmp/roll-ok/rolling.used" | tr '\n' ' ')" = "L1 L3 V1 " ] && pass "rolling.used lists them, with their times, for the step timings" || fail "rolling.used" "$(cat "$tmp/roll-ok/rolling.used")"
+# The verdicts are the ones a plain collect writes (same check, same files).
+rc="$(run_case plain)"
+for l in L1 L3 V1; do
+    python3 - "$tmp/plain/$l.verdict.json" "$tmp/roll-ok/$l.verdict.json" <<'PYV' && pass "$l: the background verdict says what a Step 7.9c check says" || fail "$l verdict differs" "$(cat "$tmp/plain/$l.verdict.json" "$tmp/roll-ok/$l.verdict.json")"
+import json, sys
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+for k in ("job", "short"):
+    a.pop(k, None); b.pop(k, None)
+drop = lambda v: json.loads(json.dumps(v).replace(sys.argv[1].rsplit("/", 2)[0], "X").replace(sys.argv[2].rsplit("/", 2)[0], "X"))
+a, b = drop(a), drop(b)
+assert a["ok"] == b["ok"] and a.get("problems") == b.get("problems") and a.get("files") == b.get("files"), (a, b)
+PYV
+done
+# A tampered fetch fails the same way, in the same lines, as without the rolling fetch.
+export STUB_TAMPER=swap
+rc_plain="$(run_case swap-plain)"
+roll roll-swap '
+    end L3; end V1; end L1; until_done L1; until_done L3; until_done V1
+    rc=0; k2cr_collect > "$tmp/roll-swap.collect" 2>&1 || rc=$?; echo "COLLECT=$rc"'
+unset STUB_TAMPER
+marks() { grep -E '^  (✓|✗) (L1|L3|V1) ' "$1" | sed 's/ (job [^)]*)//' || true; }
+[ "$rc_plain" = 1 ] && grep -qx "COLLECT=1" "$tmp/roll-swap.out" && [ "$(marks "$tmp/roll-swap.collect")" = "$(marks "$tmp/swap-plain.collect")" ] \
+    && grep -q "✗ L1 NOT verified" "$tmp/roll-swap.collect" \
+    && pass "a job that fails its check fails Step 7.9c as before (same ✓/✗ lines, exit 1)" || fail "roll-swap" "$(cat "$tmp/roll-swap.out"; marks "$tmp/roll-swap.collect"; echo ---; marks "$tmp/swap-plain.collect")"
+[ "$(fetches roll-swap L1)" = 2 ] && [ "$(fetches roll-swap V1)" = 2 ] \
+    && pass "a check that failed in the background runs again at Step 7.9c, on a fresh fetch (not reused)" || fail "roll-swap refetch" "$(grep 'compute fetch' "$tmp/calls-roll-swap")"
+# A fetched file gone, or a verdict that doesn't read: the normal path.
+roll roll-gone '
+    end L1; end L3; end V1; until_done L1; until_done L3; until_done V1
+    rm -f "$K2CR_FILES/L3/dist/"*.deb
+    printf "{not json" > "$K2CR_STATE/V1.verdict.json"
+    rc=0; k2cr_collect > "$tmp/roll-gone.collect" 2>&1 || rc=$?; echo "COLLECT=$rc"'
+grep -qx "COLLECT=0" "$tmp/roll-gone.out" && grep -q "fetched and checked as each ended (in the background): L1$" "$tmp/roll-gone.collect" \
+    && [ "$(fetches roll-gone L3)" = 2 ] && [ "$(fetches roll-gone V1)" = 2 ] && [ "$(fetches roll-gone L1)" = 1 ] && grep -q "✓ L3 verified" "$tmp/roll-gone.collect" \
+    && pass "a fetched file gone, or a verdict that doesn't read: fetched and checked again at Step 7.9c" || fail "roll-gone" "$(cat "$tmp/roll-gone.out" "$tmp/roll-gone.collect")"
+# A job still running at collect: its worker is stopped and collect fetches
+# it itself (out of order: L3 and V1 ended, L1 not).
+roll roll-late '
+    end L3; end V1; until_done L3; until_done V1
+    w="$(echo "$K2CR_ROLLING_PIDS" | tr " " "\n" | sed -n "s/^L1://p")"
+    rc=0; k2cr_collect > "$tmp/roll-late.collect" 2>&1 || rc=$?; echo "COLLECT=$rc"
+    kill -0 "$w" 2>/dev/null && echo "L1 WORKER ALIVE" || echo "L1 worker gone"'
+grep -q "fetched and checked as each ended (in the background): L3 V1$" "$tmp/roll-late.collect" && grep -qx "L1 worker gone" "$tmp/roll-late.out" \
+    && [ "$(fetches roll-late L1)" = 1 ] && [ "$(fetches roll-late L3)" = 1 ] && grep -q "✓ L1 verified" "$tmp/roll-late.collect" \
+    && pass "a job not ended yet: its worker is stopped, collect fetches and checks it itself" || fail "roll-late" "$(cat "$tmp/roll-late.out" "$tmp/roll-late.collect")"
+# The check collect would run now differs (here: compute mode wants baked
+# OAuth): the worker's verdict is not used; collect fetches and checks again.
+roll roll-args '
+    end L1; end L3; end V1; until_done L1; until_done L3; until_done V1
+    export K2_LINUX_BUILDS=compute
+    rc=0; k2cr_collect > "$tmp/roll-args.collect" 2>&1 || rc=$?; echo "COLLECT=$rc"'
+grep -q "fetched and checked as each ended (in the background): L3$" "$tmp/roll-args.collect" && [ "$(fetches roll-args L1)" = 2 ] && [ "$(fetches roll-args L3)" = 1 ] \
+    && grep -qx "COLLECT=1" "$tmp/roll-args.out" && grep -q "✗ L1 NOT verified" "$tmp/roll-args.collect" \
+    && pass "a check that would differ now (compute mode's baked OAuth): collect runs it again on a fresh fetch" || fail "roll-args" "$(cat "$tmp/roll-args.out" "$tmp/roll-args.collect")"
+# Off; cancel; a re-init (a resumed run) drops the markers.
+roll roll-cancel '
+    w="$(echo "$K2CR_ROLLING_PIDS" | tr " " "\n" | sed -n "s/^L1://p")"
+    k2cr_cancel_open 2>/dev/null
+    kill -0 "$w" 2>/dev/null && echo "WORKER ALIVE" || echo "worker gone"; echo "PIDS=[$K2CR_ROLLING_PIDS]"'
+grep -qx "worker gone" "$tmp/roll-cancel.out" && grep -qx "PIDS=\[\]" "$tmp/roll-cancel.out" \
+    && pass "k2cr_cancel_open (an aborted release) stops the workers" || fail "roll-cancel" "$(cat "$tmp/roll-cancel.out")"
+roll roll-reinit '
+    end L1; end L3; end V1; until_done L1; until_done L3; until_done V1
+    k2cr_init "$VERSION" "$COMMIT" "$tmp/roll-reinit" "$tmp/roll-reinit-files"
+    echo "MARKERS=$(find "$K2CR_STATE" -name "rolling.*" | wc -l | tr -d " ")"'
+grep -qx "MARKERS=0" "$tmp/roll-reinit.out" && pass "a new k2cr_init on the same state dir drops the last run's markers" || fail "roll-reinit" "$(cat "$tmp/roll-reinit.out")"
+export K2_COMPUTE_ROLLING_FETCH=0
+roll roll-off 'echo "PIDS=[$K2CR_ROLLING_PIDS]"; end L1; end L3; end V1; rc=0; k2cr_collect > "$tmp/roll-off.collect" 2>&1 || rc=$?; echo "COLLECT=$rc"'
+unset K2_COMPUTE_ROLLING_FETCH
+grep -qx "PIDS=\[\]" "$tmp/roll-off.out" && grep -qx "COLLECT=0" "$tmp/roll-off.out" && ! grep -q "in the background" "$tmp/roll-off.collect" \
+    && [ "$(fetches roll-off L1)" = 1 ] && pass "K2_COMPUTE_ROLLING_FETCH=0: no workers, collect does it all as before" || fail "roll-off" "$(cat "$tmp/roll-off.out")"
+grep -q "Each of the 3 jobs is fetched and checked here as soon as it ends" "$tmp/roll-ok.start" && pass "the start says so" || fail "start line" "$(cat "$tmp/roll-ok.start")"
 
 echo ""
 echo "compute-release: $pass passed, $fail failed"

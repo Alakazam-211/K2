@@ -444,12 +444,8 @@ tests/packaging/release-gates.sh	782207f93c0ab25285e79d8ccd3e2562c84da6f7f96a92d
 tests/packaging/release-gates.sh	7b5ddd82babf5e3e6e429eee6738946b34db5ed97e638d0e01380cecdf5d4bc1	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	979b7bfc9dfb34d85026064aa277f22fe61ee3658d373f2293673e148c1d0e42	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	d9556f92a0a07375e1f84042023966103de8d129a18e2b7e5cbc5ae9eec4cd6f	release path: config or text the release reads; changing it needs K2's OK
-tests/packaging/release-gates.sh	f21fb64450a6aefe29ff1487c06a4d177b3a918a36339aea51b2392f1cd8635c	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	445e5cfe5a241e6fbfd041f3029b12a6522717a9b54555d0510a3e8fbfd05380	our own server or machine name in a test, public since before 0.47.5 or beside names that are
-tests/packaging/release-gates.sh	55efea766edaadc4a96623c1d1f338bbe2ca920316064099146f1a19c4f4da81	our own server or machine name in a test, public since before 0.47.5 or beside names that are
 tests/packaging/release-gates.sh	6a0941172978a9c9375b802a85d85ed2da15dfdcbf496fed989c93ff239334b5	our own server or machine name in a test, public since before 0.47.5 or beside names that are
-tests/packaging/release-gates.sh	7761697739e3cd3b317b82c462ba2a441b88ff23b2c0d3cc012fa417bb891e2e	our own server or machine name in a test, public since before 0.47.5 or beside names that are
-tests/packaging/release-gates.sh	d6c78c70d89b1aa1072a2b872c4e2369e836c088d8dcf52eb5412e51f864f15a	our own server or machine name in a test, public since before 0.47.5 or beside names that are
 tests/release/k2sign-ac.sh	c2ce5444c1abe7a0e02fe0b31b4362a6b44e514206c29f1664cc3d5f75053170	release path: config or text the release reads; changing it needs K2's OK
 tests/release/k2sign-s1.sh	3659759e927cb824a5ad7a9373f41afcfec7a3b4706e872604850b3e2c5be19e	release path: config or text the release reads; changing it needs K2's OK
 tests/release/k2sign-s1.sh	4377a0f169f1c50a917fb0d927dbbc11248373a66ba78b1129c35437ca94fc94	release path: config or text the release reads; changing it needs K2's OK

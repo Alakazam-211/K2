@@ -18,6 +18,10 @@
 #   k2cr_stage <dist-dir>        compute mode: copy the verified x86 files
 #                                where release.sh signs and publishes them
 #   k2cr_cancel_open             best effort, for an aborted release
+#   k2cr_rolling_start           after the submit: fetch + check each job in
+#                                the background as soon as it ends
+#                                (k2cr_collect uses what is ready)
+#   k2cr_rolling_kill            stop those background workers
 #
 # Standalone (a dry run of the shadow builds for any commit; no bump, no
 # tag, no signing, no publishing, no GitHub compare; only git reads here
@@ -179,6 +183,11 @@ k2cr_init() {
     K2CR_STATE="$(cd "$K2CR_STATE" && pwd)"
     K2CR_FILES="$(cd "$K2CR_FILES" && pwd)"
     : > "$K2CR_STATE/jobs.tsv"
+    # A rolling fetch's markers from an earlier run of this version (a
+    # K2_RELEASE_RESUME run reuses the state dir) never count for this one.
+    k2cr_rolling_kill
+    K2CR_ROLLING_LABELS=""
+    rm -f "$K2CR_STATE"/*/rolling.* "$K2CR_STATE/rolling.used"
     {
         echo "version $K2CR_VERSION"
         echo "commit  $K2CR_COMMIT"
@@ -573,28 +582,199 @@ _k2cr_fetch_one() {
     return 0
 }
 
-# Fetch and verify every job. 0 = every job verified.
-k2cr_collect() {
-    local label job node kind arch argv_json bad=0 d require="" cross=""
-    [ "${K2_COMPUTE_REQUIRE_BAKED_OAUTH:-0}" = "1" ] && require="--require-oauth baked"
-    [ "${K2_LINUX_BUILDS:-}" = "compute" ] && require="--require-oauth baked"
+# _k2cr_check_args <label> <job> <node> <kind> <arch> <argv-json>: the
+# arguments of compute_release.py check-job for one job, one per line: the
+# same for k2cr_collect and the rolling workers, so a worker's verdict is
+# reused only when collect would have run exactly this check.
+_k2cr_check_args() {
+    local label="$1" kind="$4" arch="$5" argv_json="$6" d="$K2CR_STATE/$1" pins zsha zbsha
+    printf '%s\n' check-job --label "$label" --get "$d/get.json" --receipt "$d/receipt.json" \
+        --fetched "$d/fetch.json" --commit "$K2CR_COMMIT" --tree "$K2CR_TREE" --argv-json "$argv_json" \
+        --nodes "$(k2cr_release_nodes)" --version "$K2CR_VERSION" --kind "$kind" --arch "$arch"
+    # Baked mail OAuth is the daemon's (linux-bins): the Linux app build
+    # compiles no daemon and takes no OAuth values, so its build-info has
+    # no "oauth" (the first compute-built release app, 0.47.4, failed here).
+    if [ "$kind" = linux-bins ] && { [ "${K2_COMPUTE_REQUIRE_BAKED_OAUTH:-0}" = "1" ] || [ "${K2_LINUX_BUILDS:-}" = "compute" ]; }; then
+        printf '%s\n' --require-oauth baked
+    fi
     # The cross toolchain hashes an aarch64 build must record: the pins at
     # the release commit (Steward 11-11).
-    local pins zsha zbsha
-    pins="$(git show "${K2CR_COMMIT}:scripts/ci/cross-pins.sh" 2>/dev/null || true)"
-    zsha="$(printf '%s\n' "$pins" | sed -n 's/^K2_CROSS_ZIG_SHA256_X86_64="\([0-9a-f]*\)"$/\1/p')"
-    zbsha="$(printf '%s\n' "$pins" | sed -n 's/^K2_CROSS_ZIGBUILD_CRATE_SHA256="\([0-9a-f]*\)"$/\1/p')"
+    if [ "$arch" = aarch64 ]; then
+        pins="$(git show "${K2CR_COMMIT}:scripts/ci/cross-pins.sh" 2>/dev/null || true)"
+        zsha="$(printf '%s\n' "$pins" | sed -n 's/^K2_CROSS_ZIG_SHA256_X86_64="\([0-9a-f]*\)"$/\1/p')"
+        zbsha="$(printf '%s\n' "$pins" | sed -n 's/^K2_CROSS_ZIGBUILD_CRATE_SHA256="\([0-9a-f]*\)"$/\1/p')"
+        if [ -n "$zsha" ] && [ -n "$zbsha" ]; then
+            printf '%s\n' --cross-zig-sha256 "$zsha" --cross-zigbuild-sha256 "$zbsha"
+        fi
+    fi
+}
+
+# _k2cr_check_job <label> <job> <node> <kind> <arch> <argv-json>: runs
+# check-job into <label>.verdict.json; its exit code.
+_k2cr_check_job() {
+    local -a a=()
+    local x
+    while IFS= read -r x; do a+=("$x"); done < <(_k2cr_check_args "$@")
+    python3 "$K2CR_PY" "${a[@]}" > "$K2CR_STATE/$1.verdict.json"
+}
+
+# ── Rolling fetch + check (0.47.6) ──
+# k2cr_collect used to fetch the jobs only at Step 7.9c, after the Mac
+# build, VM smoke and notarizations (~6 min of relay transfers and checks on
+# the critical path). k2cr_rolling_start (release.sh, right after the
+# submit) starts one background worker per job: it waits for that job
+# (`k2 compute wait <job>`), then fetches it and runs check-job, into the
+# same files k2cr_collect uses. Nothing is decided early: a failed fetch or
+# check is only read at Step 7.9c, as before. k2cr_collect first ends the
+# workers (one still fetching is waited for; one still waiting is stopped),
+# then uses a worker's result only when it fetched (fetch.status ok), for
+# this run's job id, with the very check-job arguments collect would pass
+# (rolling.args); any other job is fetched and checked there, as before.
+# K2_COMPUTE_ROLLING_FETCH=0: off. K2_COMPUTE_ROLLING_MAX_MIN (default 240):
+# how long a worker waits before it leaves its job to Step 7.9c.
+K2CR_ROLLING_PIDS=""
+K2CR_ROLLING_LABELS=""
+
+_k2cr_kill_tree() {
+    local pid="$1" kid
+    for kid in $(pgrep -P "$pid" 2>/dev/null); do _k2cr_kill_tree "$kid"; done
+    kill "$pid" 2>/dev/null || true
+}
+
+_k2cr_rolling_worker() { # <label> <job> <node> <kind> <arch> <argv-json>
+    local label="$1" job="$2" d="$K2CR_STATE/$1" deadline rc
+    deadline=$(( $(date +%s) + ${K2_COMPUTE_ROLLING_MAX_MIN:-240} * 60 ))
+    echo waiting > "$d/rolling.state"
+    while :; do
+        rc=0
+        k2cr_k2 compute wait "$job" --max-wait 9m --quiet >/dev/null 2>"$d/rolling.wait.err" </dev/null || rc=$?
+        grep -q still_running "$d/rolling.wait.err" 2>/dev/null || break
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            echo "  $label: still running after ${K2_COMPUTE_ROLLING_MAX_MIN:-240} min; left to Step 7.9c"
+            echo gave-up > "$d/rolling.state"
+            return 0
+        fi
+    done
+    echo fetching > "$d/rolling.state"
+    date +%s > "$d/rolling.t0"
+    _k2cr_fetch_one "$label" "$job" || true
+    if [ "$(cat "$d/fetch.status" 2>/dev/null)" = ok ]; then
+        [ "$4" = linux-bins ] && [ -f "$K2CR_FILES/$label/dist/build-info.json" ] \
+            && cp "$K2CR_FILES/$label/dist/build-info.json" "$d/build-info.json"
+        _k2cr_check_args "$@" > "$d/rolling.args"
+        rc=0
+        _k2cr_check_job "$@" || rc=$?
+        echo "$rc" > "$d/rolling.check.rc"
+    fi
+    date +%s > "$d/rolling.t1"
+    # Last: its presence says the rest is written.
+    printf '%s\n' "$job" > "$d/rolling.done"
+    echo done > "$d/rolling.state"
+    echo "  $label: fetched ($(cat "$d/fetch.status" 2>/dev/null)) and checked (exit $(cat "$d/rolling.check.rc" 2>/dev/null || echo -)) as soon as it ended"
+}
+
+k2cr_rolling_start() {
+    [ "${K2_COMPUTE_ROLLING_FETCH:-1}" != 0 ] || return 0
+    [ -n "${K2CR_STATE:-}" ] && [ -s "$K2CR_STATE/jobs.tsv" ] || return 0
+    local label job node kind arch argv_json n=0
+    while IFS=$'\t' read -r label job node kind arch argv_json; do
+        [ -n "$label" ] && [ -n "$job" ] || continue
+        case " $K2CR_ROLLING_LABELS " in *" $label "*) continue ;; esac
+        mkdir -p "$K2CR_STATE/$label"
+        rm -f "$K2CR_STATE/$label"/rolling.*
+        _k2cr_rolling_worker "$label" "$job" "$node" "$kind" "$arch" "$argv_json" \
+            > "$K2CR_STATE/$label.rolling.log" 2>&1 </dev/null &
+        K2CR_ROLLING_PIDS="$K2CR_ROLLING_PIDS $label:$!"
+        K2CR_ROLLING_LABELS="$K2CR_ROLLING_LABELS $label"
+        n=$((n + 1))
+    done < "$K2CR_STATE/jobs.tsv"
+    [ "$n" = 0 ] || echo "  Each of the $n jobs is fetched and checked here as soon as it ends (in the background; Step 7.9c uses what is ready)."
+}
+
+# End the workers: wait for one that is fetching, stop the rest.
+_k2cr_rolling_join() {
+    local e label pid st
+    for e in $K2CR_ROLLING_PIDS; do
+        label="${e%%:*}" pid="${e#*:}"
+        st="$(cat "$K2CR_STATE/$label/rolling.state" 2>/dev/null || true)"
+        case "$st" in
+            fetching|done) ;;
+            *) _k2cr_kill_tree "$pid" ;;
+        esac
+        wait "$pid" 2>/dev/null || true
+    done
+    K2CR_ROLLING_PIDS=""
+}
+
+k2cr_rolling_kill() {
+    local e pid
+    for e in $K2CR_ROLLING_PIDS; do
+        pid="${e#*:}"
+        _k2cr_kill_tree "$pid"
+        wait "$pid" 2>/dev/null || true
+    done
+    K2CR_ROLLING_PIDS=""
+}
+
+# 0 = the worker's fetch and check of <label> stand for this run's job and
+# for the check collect would run now: it passed (a failed or interrupted
+# check is run again here, on a fresh fetch), its verdict reads as ok, and
+# every file it fetched is still there at its size. Anything else: the
+# normal Step 7.9c path.
+_k2cr_rolling_ready() { # <label> <job> <node> <kind> <arch> <argv-json>
+    local d="$K2CR_STATE/$1"
+    case " $K2CR_ROLLING_LABELS " in *" $1 "*) ;; *) return 1 ;; esac
+    [ -f "$d/rolling.done" ] && [ "$(cat "$d/rolling.done")" = "$2" ] || return 1
+    [ "$(cat "$d/fetch.status" 2>/dev/null)" = ok ] || return 1
+    [ "$(cat "$d/rolling.check.rc" 2>/dev/null)" = 0 ] || return 1
+    [ -s "$d/get.json" ] && [ -s "$d/receipt.json" ] && [ -s "$d/fetch.json" ] && [ -s "$K2CR_STATE/$1.verdict.json" ] || return 1
+    python3 -I - "$d/fetch.json" "$K2CR_STATE/$1.verdict.json" <<'PY' || return 1
+import json, os, sys
+try:
+    fetched = json.load(open(sys.argv[1]))
+    verdict = json.load(open(sys.argv[2]))
+except Exception:
+    sys.exit(1)
+if verdict.get("ok") is not True:
+    sys.exit(1)
+for f in fetched.get("files") or []:
+    p = f.get("path")
+    if not p or not os.path.isfile(p) or os.path.getsize(p) != f.get("bytes"):
+        sys.exit(1)
+PY
+    _k2cr_check_args "$@" | cmp -s - "$d/rolling.args"
+}
+
+# Fetch and verify every job. 0 = every job verified.
+k2cr_collect() {
+    local label job node kind arch argv_json bad=0 d ready=" " vrc
+    # The rolling workers first: none may still write into a job's files.
+    _k2cr_rolling_join
+    : > "$K2CR_STATE/rolling.used"
+    while IFS=$'\t' read -r label job node kind arch argv_json; do
+        [ -n "$label" ] || continue
+        if _k2cr_rolling_ready "$label" "$job" "$node" "$kind" "$arch" "$argv_json"; then
+            ready="$ready$label "
+            printf '%s\t%s\t%s\n' "$label" "$(cat "$K2CR_STATE/$label/rolling.t0" 2>/dev/null)" \
+                "$(cat "$K2CR_STATE/$label/rolling.t1" 2>/dev/null)" >> "$K2CR_STATE/rolling.used"
+        fi
+    done < "$K2CR_STATE/jobs.tsv"
+    if [ "$ready" != " " ]; then
+        echo "  fetched and checked as each ended (in the background):${ready% }"
+    fi
     # Phase 1: fetch all jobs concurrently so relay transfers overlap
     # (K2_COMPUTE_COLLECT_PARALLEL=0 restores the serial loop).
     local pids=() pid fetch_status
     if [ "${K2_COMPUTE_COLLECT_PARALLEL:-1}" = "0" ]; then
         while IFS=$'\t' read -r label job node kind arch argv_json; do
             [ -n "$label" ] || continue
+            case "$ready" in *" $label "*) continue ;; esac
             _k2cr_fetch_one "$label" "$job" || true
         done < "$K2CR_STATE/jobs.tsv"
     else
         while IFS=$'\t' read -r label job node kind arch argv_json; do
             [ -n "$label" ] || continue
+            case "$ready" in *" $label "*) continue ;; esac
             _k2cr_fetch_one "$label" "$job" &
             pids+=("$!")
         done < "$K2CR_STATE/jobs.tsv"
@@ -622,22 +802,18 @@ k2cr_collect() {
                 echo "  ✗ $label: compute collect worker failed (no status)" >&2
                 bad=1; continue ;;
         esac
-        cross=""
-        [ "$arch" = aarch64 ] && [ -n "$zsha" ] && [ -n "$zbsha" ] && cross="--cross-zig-sha256 $zsha --cross-zigbuild-sha256 $zbsha"
         # The fetched build-info.json, kept with the receipt: the signer
         # checks an aarch64 build's toolchain hashes in it.
         [ "$kind" = linux-bins ] && [ -f "$K2CR_FILES/$label/dist/build-info.json" ] \
             && cp "$K2CR_FILES/$label/dist/build-info.json" "$d/build-info.json"
-        # Baked mail OAuth is the daemon's (linux-bins): the Linux app build
-        # compiles no daemon and takes no OAuth values, so its build-info has
-        # no "oauth" (the first compute-built release app, 0.47.4, failed here).
-        local req_job=""
-        [ "$kind" = linux-bins ] && req_job="$require"
-        # shellcheck disable=SC2086
-        if python3 "$K2CR_PY" check-job --label "$label" --get "$d/get.json" --receipt "$d/receipt.json" \
-            --fetched "$d/fetch.json" --commit "$K2CR_COMMIT" --tree "$K2CR_TREE" --argv-json "$argv_json" \
-            --nodes "$(k2cr_release_nodes)" --version "$K2CR_VERSION" --kind "$kind" --arch "$arch" $req_job $cross \
-            > "$K2CR_STATE/$label.verdict.json"; then
+        # check-job (the arguments: _k2cr_check_args), or the rolling
+        # worker's run of the very same check on these very files.
+        vrc=0
+        case "$ready" in
+            *" $label "*) vrc="$(cat "$d/rolling.check.rc")" ;;
+            *) _k2cr_check_job "$label" "$job" "$node" "$kind" "$arch" "$argv_json" || vrc=$? ;;
+        esac
+        if [ "$vrc" = 0 ]; then
             echo "  ✓ $label verified (job ${job:0:8} on $node)" | tee -a "$K2CR_STATE/summary.txt"
         else
             echo "  ✗ $label NOT verified (job ${job:0:8} on $node):" | tee -a "$K2CR_STATE/summary.txt" >&2
@@ -798,8 +974,10 @@ k2cr_cancel_arm() {
     done < "$K2CR_STATE/jobs.tsv"
 }
 
-# Release aborted before collect: stop jobs nobody will read.
+# Release aborted before collect: stop jobs nobody will read (and the
+# rolling workers waiting on them).
 k2cr_cancel_open() {
+    k2cr_rolling_kill
     [ -n "${K2CR_STATE:-}" ] && [ -s "$K2CR_STATE/jobs.tsv" ] && [ "${K2CR_COLLECTED:-0}" = "0" ] || return 0
     local job
     for job in $(k2cr_jobs); do

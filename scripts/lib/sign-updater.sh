@@ -380,7 +380,9 @@ k2u_audit() {
     dir="${K2_RELEASE_AUDIT_DIR:-$HOME/k2-release-audit}/$version"
     mkdir -p "$dir" || return 1
     f="$dir/signatures.tsv"
-    [ -s "$f" ] || printf 'time\tasset\tsha256\tkey_id\ttrusted_comment\tuser\n' > "$f"
+    # The header once, never over a line another signer wrote meanwhile
+    # (sign-daemon.sh signs two arches at once): noclobber creates it.
+    [ -s "$f" ] || ( set -C; printf 'time\tasset\tsha256\tkey_id\ttrusted_comment\tuser\n' > "$f" ) 2>/dev/null || true
     sha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$file")" || return 1
     who="${USER:-$(id -un)}"
     [ "$backend" = k2sign ] && who="_k2sign (copy; the real log is /var/k2sign/audit/$version)"

@@ -99,6 +99,42 @@ check '[ "$(grep -c "^windows " "$L/ran.log")" = 1 ]' "exactly one Windows build
 check '[ "$(grep -c "notarytool submit" "$L/xcrun.log")" = 3 ]' "the three notarizations still ran" "$(cat "$L/xcrun.log")"
 check '[ ! -s "$L/forbidden.log" ]' "no publishing stand-in was called" "$(cat "$L/forbidden.log")"
 
+echo "0.47.6: the macOS check, the VM smoke and the Linux fetch run beside the rest:"
+L="$work/log-ok"
+check 'before ok "cargo-macos     here, in the background" "Step 1.55: Signing approval" && grep -qx "mac-check-bg-start" "$L/ran.log"' \
+    "the macOS check starts in the background with the gate jobs, before the approval" "$(grep -n "cargo-macos\|1.55" "$work/ok.out" | head)"
+check 'before ok "Step 3.9: Pre-flight gates" "✓ cargo-macos     here, in the background" && before ok "✓ cargo-macos     here, in the background" "Step 4: Notarizing app"' \
+    "Step 3.9 collects it, before Step 4" "$(grep -n "cargo-macos\|Step 3.9\|Step 4:" "$work/ok.out" | head)"
+check 'grep -qx "compute-rolling-start" "$L/ran.log"' "Step 1.6c starts the rolling Linux fetch" "$(cat "$L/ran.log")"
+check 'before ok "The VM pairing smoke runs in the background" "Step 7.9c:" && before ok "Step 7.9c:" "✓ VM pairing smoke passed." && before ok "✓ VM pairing smoke passed." "Step 8.6:"' \
+    "the VM smoke runs in the background from Step 7.5 and is joined before Step 8.6 uploads anything" "$(grep -n "VM pairing\|Step 7.9c\|Step 8.6" "$work/ok.out")"
+check 'grep -qF "  | " "$work/ok.out" && grep -qF "✓ /boot-status 200 (stub VM)" "$work/ok.out"' "its log is shown when it is joined" "$(grep -n "boot-status" "$work/ok.out")"
+check 'grep -qE "^ +7\.5:vm-smoke +machine +ok" "$work/ok.out" && grep -qE "^ +3\.9:mac-check-bg +machine +ok" "$work/ok.out"' \
+    "the step timings show both background runs" "$(grep -n "vm-smoke\|mac-check" "$work/ok.out")"
+
+rc="$(rehearse vmfail T_VM_FAIL=1 T_VM_SLEEP=1)"
+L="$work/log-vmfail"
+check '[ "$rc" != 0 ] && grep -qF "FATAL: the clean-VM pairing smoke failed (rc=1, above)" "$work/vmfail.out" && grep -qF "stub VM failing on purpose" "$work/vmfail.out" && [ ! -e "$K2_RELEASE_LOCK" ]' \
+    "a failed VM smoke stops the run with its log" "rc=$rc; $(tail_of vmfail)"
+check '! grep -qF "Step 8.6:" "$work/vmfail.out" && ! grep -qF "Step 8.9: Committing" "$work/vmfail.out" && ! grep -qF "[dry] would: gh release create" "$work/vmfail.out" && grep -q "^DRY_EXIT=[1-9]" "$work/vmfail.out"' \
+    "…before Step 8.6: nothing uploaded, signed or tagged" "$(tail_of vmfail)"
+
+echo "0.47.6: a check that fails while Step 2 builds stops the build there:"
+rc="$(rehearse buildstop T_GATES_RESULT=fail T_BUILD_SLEEP=20)"
+L="$work/log-buildstop"
+check '[ "$rc" != 0 ] && grep -qx "build-stopped" "$L/ran.log" && grep -qF "A pre-flight gate failed while Step 2 built: stopping the build now" "$work/buildstop.out"' \
+    "a gate job that failed stops the build (not after it)" "rc=$rc; $(tail_of buildstop)"
+check 'grep -qF "✗ vitest" "$work/buildstop.out" && grep -qF "FATAL: a pre-flight gate failed (above)." "$work/buildstop.out" && ! grep -qF "Step 3: Signing" "$work/buildstop.out"' \
+    "…with the gate's ✗ line and FATAL, before Step 3 signs anything" "$(tail_of buildstop)"
+check '[ "$(cat "$L/gates-state/windows-sign.hold" 2>&1)" = failed ] && grep -qx "gates-cancel" "$L/ran.log"' \
+    "…the Windows signing is refused and the gate jobs cancelled" "$(cat "$L/ran.log")"
+rc="$(rehearse macstop T_MAC_CHECK_FAIL=1 T_MAC_CHECK_SLEEP=1 T_BUILD_SLEEP=20)"
+L="$work/log-macstop"
+check '[ "$rc" != 0 ] && grep -qx "build-stopped" "$L/ran.log" && grep -qF "The macOS check failed while Step 2 built" "$work/macstop.out" && grep -qF "FATAL: the macOS cargo check failed (above)." "$work/macstop.out"' \
+    "a failed macOS check stops the build" "rc=$rc; $(tail_of macstop)"
+check '! grep -qF "Step 3: Signing" "$work/macstop.out" && ! grep -q "notarytool submit" "$L/xcrun.log" 2>/dev/null' \
+    "…before Step 3 signs anything, nothing sent to Apple" "$(tail_of macstop)"
+
 echo "A gate fails:"
 rc="$(rehearse gatefail T_GATES_RESULT=fail)"
 L="$work/log-gatefail"
@@ -128,12 +164,13 @@ check '[ "$rc" != 0 ] && grep -qF "stub build failing on purpose" "$work/abort.o
 check 'dead "$L/gates-sleep.pid"' "the gate watcher's wait is killed" "$(cat "$L/gates-sleep.pid" 2>&1)"
 check 'dead "$L/win-sleep.pid"' "the Windows build is killed" "$(cat "$L/win-sleep.pid" 2>&1)"
 check 'grep -qx "gates-cancel" "$L/ran.log"' "the gate jobs are cancelled" "$(cat "$L/ran.log")"
+check '[ ! -e "$K2_RELEASE_LOCK" ]' "the release lock is gone after the failed run"
 
 echo "TERM during the build kills what runs in the background:"
 mkdir -p "$work/log-term"
 : > "$work/log-term/forbidden.log"
 L="$work/log-term"
-(cd "$src" && exec env T_LOG="$L" T_GATES=compute T_GATES_RESULT=hang T_WIN_HANG=1 T_BUILD_SLEEP=3 bash scripts/release.sh --dry-run "$V") > "$work/term.out" 2>&1 &
+(cd "$src" && exec env T_LOG="$L" T_GATES=compute T_GATES_RESULT=hang T_WIN_HANG=1 T_BUILD_SLEEP=3 T_MAC_CHECK_SLEEP=60 bash scripts/release.sh --dry-run "$V") > "$work/term.out" 2>&1 &
 pid=$!
 i=0
 until grep -q '^build ' "$L/ran.log" 2>/dev/null && [ -s "$L/win-sleep.pid" ] && [ -s "$L/gates-sleep.pid" ]; do
@@ -148,11 +185,41 @@ check '[ "$rc" = 143 ]' "TERM ends the run with 143" "rc=$rc; $(tail -20 "$work/
 check 'dead "$L/gates-sleep.pid"' "the gate watcher's wait is killed" "$(cat "$L/gates-sleep.pid" 2>&1)"
 check 'dead "$L/win-sleep.pid"' "the Windows build is killed" "$(cat "$L/win-sleep.pid" 2>&1)"
 check 'grep -qx "gates-cancel" "$L/ran.log"' "the gate jobs are cancelled" "$(cat "$L/ran.log")"
+check 'dead "$L/mac-check-sleep.pid"' "the background macOS check is killed" "$(cat "$L/mac-check-sleep.pid" 2>&1)"
+check '[ ! -e "$K2_RELEASE_LOCK" ]' "the release lock is gone"
+
+echo "TERM while the VM smoke runs in the background: its cleanup finishes:"
+mkdir -p "$work/log-vmterm"
+: > "$work/log-vmterm/forbidden.log"
+L="$work/log-vmterm"
+(cd "$src" && exec env T_LOG="$L" T_GATES=compute T_VM_SLEEP=30 T_VM_CLEANUP_SLEEP=1 bash scripts/release.sh --dry-run "$V") > "$work/vmterm.out" 2>&1 &
+pid=$!
+i=0
+until grep -q '^vm-smoke ' "$L/ran.log" 2>/dev/null; do
+    i=$((i + 1))
+    if [ "$i" -gt 900 ]; then kill "$pid" 2>/dev/null || true; break; fi
+    sleep 0.1
+done
+kill -TERM "$pid"
+rc=0
+wait "$pid" || rc=$?
+check '[ "$rc" = 143 ] && grep -q "^vm-cleanup rc=143$" "$L/ran.log"' "TERM ends the run (143) and the smoke's cleanup ran to its end (its VM deleted)" "rc=$rc; $(grep vm "$L/ran.log"; tail -15 "$work/vmterm.out")"
+check '[ ! -e "$K2_RELEASE_LOCK" ] && grep -qx "gates-cancel" "$L/ran.log"' "the lock is gone and the gate jobs are cancelled" "$(cat "$L/ran.log")"
 
 echo "release.sh wiring:"
 REL="$ROOT/scripts/release.sh"
 check 'sed -n "/^k2_arch_gate_on_exit() {/,/^}/p" "$REL" | grep -B1 "k2rg_cancel_open" | grep -q "k2_gates_bg_kill"' \
     "the EXIT trap kills the gate watcher right before cancelling the jobs"
+for k in k2_mac_build_kill k2_vm_smoke_bg_kill k2_upload_kill k2cr_rolling_kill k2rg_mac_check_bg_kill; do
+    check 'sed -n "/^k2_arch_gate_on_exit() {/,/^}/p" "$REL" | grep -q "^    $k || true$"' "the EXIT trap runs $k"
+done
+python3 -I - "$REL" <<'PY' && pass "release.sh order: VM smoke started at 7.5, 7.9c, joined before 8.6's upload, Step 8 signing and 8.9's tag" || fail "VM smoke order" ""
+import sys
+s = open(sys.argv[1]).read()
+i = s.index
+assert i('    k2_vm_smoke_bg_start "${K2_VM_SMOKE_CMD[@]}"') < i("\nk2_shadow_collect\n") < i("\nk2_vm_smoke_bg_join\n") \
+    < i('echo "Step 8.6: Publishing web SPA') < i('k2dry_step 8 "Final U1/U2') < i('k2dry_step 8.9 ')
+PY
 check 'python3 -I -c "import sys; s=open(sys.argv[1]).read(); i=s.index; assert i(\"k2_gates_bg_start || exit 1\") < i(\"echo \\\"Step 1: Bumping version\") < i(\"k2_windows_bg_start\nk2_intel_compute_start\") < i(\"k2_build_mac_binaries \\\"target\") < i(\"k2_gates_bg_poll 2\") < i(\"k2_gates_bg_poll 3\") < i(\"    k2_gates_bg_collect\nelse\") < i(\"echo \\\"Step 4: Notarizing app\") < i(\"    k2_windows_bg_wait\n\")" "$REL"' \
     "release.sh order: gates watcher, bump, Windows, build, polls, Step 3.9 collect, Step 4, Step 9.5 wait"
 check 'grep -q "^unset K2_WIN_SIGN_HOLD$" "$REL"' "a caller's K2_WIN_SIGN_HOLD is never used"

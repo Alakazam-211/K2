@@ -183,6 +183,10 @@ k2dry_prepare() {
     fi
 
     case "$notes" in ""|/*) ;; *) notes="$PWD/$notes" ;; esac
+    # The macOS check's own checkout and target dir (release-gates.sh): the
+    # source checkout's, never a second copy in the scratch tree, so a
+    # rehearsal warms the real run's (the release lock keeps them apart).
+    export K2_RELEASE_MAC_CHECK_DIR="${K2_RELEASE_MAC_CHECK_DIR:-$src/target/release-mac-check}"
     export K2_RELEASE_DRY=1 K2_RELEASE_DRY_INNER=1 K2_RELEASE_DRY_SRC="$src" K2_RELEASE_DRY_TREE="$tree" \
         K2_RELEASE_DRY_RUN_DIR="$run" K2_RELEASE_DRY_BASE="$base"
     # The compute audit of a rehearsal never mixes with a real release's.

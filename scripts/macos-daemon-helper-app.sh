@@ -694,6 +694,31 @@ k2_kill_tree() {
     kill "$pid" 2>/dev/null || true
 }
 
+# k2_kill_tree_hard <pid> [grace seconds, default 3]: TERM to the whole tree,
+# a bounded grace, then KILL to whatever is left of it (the tree read again:
+# a parent may have started a child meanwhile). Never waits longer than the
+# grace, so an EXIT trap that calls it always goes on (0.47.6).
+_k2_tree_pids() {
+    local kid
+    printf '%s\n' "$1"
+    for kid in $(pgrep -P "$1" 2>/dev/null); do _k2_tree_pids "$kid"; done
+}
+k2_kill_tree_hard() {
+    local pid="$1" grace="${2:-3}" pids p i=0 alive
+    pids="$(_k2_tree_pids "$pid")"
+    for p in $pids; do kill "$p" 2>/dev/null || true; done
+    while [ "$i" -lt $((grace * 10)) ]; do
+        alive=""
+        for p in $pids; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done
+        [ -n "$alive" ] || return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    pids="$pids $(_k2_tree_pids "$pid")"
+    for p in $pids; do kill -9 "$p" 2>/dev/null || true; done
+    return 0
+}
+
 K2_STANDALONE_PID=""
 K2_STANDALONE_RC=""
 k2_standalone_macos_daemon_start() {

@@ -90,10 +90,12 @@ case "$1 $2" in
         done
         # A swap right after the manifest that lists the file's arch goes up
         # (the post-publish check; sign-daemon.sh publishes one arch at a time).
-        if [ -n "${STUB_SWAP_AFTER_MANIFEST:-}" ] && [ -f "$STUB_REL/$tag/daemon-latest.json" ] \
-            && grep -q "\"linux-${STUB_SWAP_AFTER_MANIFEST##*-linux-}\"" "$STUB_REL/$tag/daemon-latest.json"; then
-            printf 'swapped' >> "$STUB_REL/$tag/$STUB_SWAP_AFTER_MANIFEST"
-        fi
+        # (A comma list swaps each one whose arch the manifest lists.)
+        for sw in $(printf '%s' "${STUB_SWAP_AFTER_MANIFEST:-}" | tr ',' ' '); do
+            if [ -f "$STUB_REL/$tag/daemon-latest.json" ] && grep -q "\"linux-${sw##*-linux-}\"" "$STUB_REL/$tag/daemon-latest.json"; then
+                printf 'swapped' >> "$STUB_REL/$tag/$sw"
+            fi
+        done
         exit 0 ;;
     "attestation verify")
         if [ "${3:-}" = "--help" ]; then
@@ -715,6 +717,57 @@ for a in x86_64 aarch64; do
     lib k2u_verify_u2 "$rel/k5-cli-linux-$a" "$rel/k5-cli-linux-$a.sig2" "k5-cli-linux-$a" "$V" 2>/dev/null \
         && pass "the released k5-cli-linux-$a.sig2 verifies for the released bytes" || fail "released k5 sig2 $a" ""
 done
+
+echo "== sign-daemon.sh: both arches there at once are signed at the same time (0.47.6) =="
+mcount() { grep -c '^UPLOAD daemon-latest.json$' "$STUB_GH_LOG" || true; }
+lists() { python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))["artifacts"]; print(" ".join(k for k in ("linux-x86_64", "linux-aarch64") if k in a))' "$rel/daemon-latest.json"; }
+grep -q "signing x86_64 aarch64 at the same time" "$tmp/gh.out" && [ "$(mcount)" = 1 ] \
+    && pass "both arches at once: signed together, then ONE daemon-latest.json upload after every signature" || fail "batch" "$(grep -E 'same time' "$tmp/gh.out"; grep UPLOAD "$STUB_GH_LOG")"
+fresh_rel
+if K2_SIGN_PARALLEL=0 K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh-serial.out" 2>&1 && [ "$(mcount)" = 2 ] \
+    && ! grep -q "at the same time" "$tmp/gh-serial.out" && [ "$(lists)" = "linux-x86_64 linux-aarch64" ]; then
+    pass "K2_SIGN_PARALLEL=0: one arch after the other, as before (a manifest per arch), same final manifest"
+else
+    fail "serial" "$(tail -6 "$tmp/gh-serial.out"; grep UPLOAD "$STUB_GH_LOG")"
+fi
+# One arch refused before signing (its provenance): the other is signed and
+# listed alone; nothing of the refused arch goes up; the step fails.
+fresh_rel
+awk '{print $1}' "$good/k2-daemon-linux-x86_64.sha256" "$good/k5-cli-linux-x86_64.sha256" > "$tmp/attested-x86-only"
+rc=0
+STUB_ATTESTED="$tmp/attested-x86-only" K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh-onebad.out" 2>&1 || rc=$?
+if [ "$rc" != 0 ] && grep -q "at the same time" "$tmp/gh-onebad.out" && grep -q "linux-aarch64 NOT SIGNED: its checks or signing failed" "$tmp/gh-onebad.out" \
+    && ! grep -q '^UPLOAD k2-daemon-linux-aarch64' "$STUB_GH_LOG" && ! grep -q '^UPLOAD k5-cli-linux-aarch64' "$STUB_GH_LOG" \
+    && grep -q '^UPLOAD k2-daemon-linux-x86_64.sig2$' "$STUB_GH_LOG" && [ "$(mcount)" = 1 ] && [ "$(lists)" = "linux-x86_64" ]; then
+    pass "one arch refused while both sign at once: the step fails, that arch uploads nothing, the other is signed and listed alone"
+else
+    fail "one bad arch" "rc=$rc $(tail -6 "$tmp/gh-onebad.out"; grep UPLOAD "$STUB_GH_LOG")"
+fi
+# One arch's published check fails (swapped after the manifest): it comes
+# back out of the manifest, the other stays listed and is checked again.
+fresh_rel
+rc=0
+STUB_SWAP_AFTER_MANIFEST=k2-daemon-linux-x86_64 K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh-swap.out" 2>&1 || rc=$?
+if [ "$rc" != 0 ] && grep -q "linux-x86_64 NOT SIGNED: the published files did not check out" "$tmp/gh-swap.out" \
+    && [ "$(mcount)" = 2 ] && [ "$(lists)" = "linux-aarch64" ] && grep -q "signed and published: aarch64" "$tmp/gh-swap.out"; then
+    pass "a published check that fails for one arch: the step fails, the manifest is re-published without it, the other stays"
+else
+    fail "batch swap" "rc=$rc $(tail -8 "$tmp/gh-swap.out"; grep UPLOAD "$STUB_GH_LOG"; lists)"
+fi
+
+# Both arches' published checks fail: the manifest goes back to what it was
+# before this run (no Linux entry left pointing at bytes that don't check out).
+fresh_rel
+rc=0
+STUB_SWAP_AFTER_MANIFEST=k2-daemon-linux-x86_64,k2-daemon-linux-aarch64 K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh-swap2.out" 2>&1 || rc=$?
+if [ "$rc" != 0 ] && grep -q "linux-x86_64 NOT SIGNED" "$tmp/gh-swap2.out" && grep -q "linux-aarch64 NOT SIGNED" "$tmp/gh-swap2.out" \
+    && [ "$(mcount)" = 2 ] && [ -z "$(lists)" ] && cmp -s "$rel/daemon-latest.json" "$tmp/daemon-latest.json"; then
+    pass "both arches fail their published check: daemon-latest.json is put back as it was"
+else
+    fail "both swap" "rc=$rc $(tail -6 "$tmp/gh-swap2.out"; grep UPLOAD "$STUB_GH_LOG"; lists)"
+fi
+grep -q '"$WORK/release-$a.json"' "$ROOT/scripts/sign-daemon.sh" && ! grep -q '"$WORK/release.json"' "$ROOT/scripts/sign-daemon.sh" \
+    && pass "each asset's provenance check reads its own copy of the release (two arches at once)" || fail "release json per asset" ""
 
 echo "== sign-daemon.sh: the compute path (stub gh): the verdict's tree must be the tag's =="
 # Compute builds release.sh's preview commit (Step 1.6c); Step 8.9 then
@@ -1350,7 +1403,7 @@ for want in \
     '[ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty' \
     'k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$d/app.sig" "$K2RN_APP_TARBALL" \' \
     'k2u_verify_u1 "$DIST_DIR/$MAC_ASSET" "$d/mac.sig" "$MAC_ASSET" \' \
-    'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ; do'; do
+    'for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ K2_GH_BIN; do'; do
     grep -qF -- "$want" "$R" && pass "release.sh (dual-sign): $want" || fail "release.sh dual-sign" "missing: $want"
 done
 grep -qF 'k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw' "$ROOT/scripts/sign-daemon.sh" \
@@ -1376,7 +1429,7 @@ if env -u K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR=/tmp/y bash -c "$seam_snip" >"$
 else
     pass "release.sh refuses K2_SIGN_SOURCE_DIR (a test seam)"
 fi
-for _seam in K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ; do
+for _seam in K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ K2_GH_BIN; do
     if env -u K2_UPDATER_SRC_ROOT -u K2_SIGN_SOURCE_DIR "$_seam=/tmp/z" bash -c "$seam_snip" >"$tmp/seam.out" 2>&1; then
         fail "seam guard $_seam" "passed with $_seam set"
     else

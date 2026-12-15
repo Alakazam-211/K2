@@ -260,6 +260,29 @@ rc=0; bash "$READER" "../etc" > /dev/null 2>&1 || rc=$?
 check '[ "$rc" = 2 ]' "not a version: exit 2"
 rc=0; bash "$READER" --file "$TF" --run nope > /dev/null 2>&1 || rc=$?
 check '[ "$rc" = 1 ]' "--run with no such run: exit 1"
+echo "Work that ran in the background (_rt_span, 0.47.6):"
+SF="$work/audit/9.9.7/timings.jsonl"
+body='_rt_init 9.9.7 "'"$work/repo"'"
+trap '"'"'_rt_finish "$?"'"'"' EXIT
+_rt_step 3.9 "Gates collected"
+_rt_start 3.9:mac-check "Wait for it"
+_rt_end 3.9:mac-check
+t1=$(date +%s); t0=$((t1 - 240))
+_rt_span 3.9:mac-check-bg "macOS check (in the background)" "$t0" "$t1"
+_rt_span 7.5:vm-smoke "VM smoke (in the background)" "$t0" "$((t0 + 90))" 1
+_rt_span bad "no times" "" ""
+echo body-done'
+rc="$(run_script span "$body" K2_RELEASE_AUDIT_DIR="$work/audit")"
+check '[ "$rc" = 0 ] && grep -qx body-done "$work/span.out" && jsonl_ok "$SF"' "spans never stop the run" "rc=$rc $(cat "$work/span.out")"
+check 'q "$SF" "step(\"3.9:mac-check-bg\")[\"seconds\"] == 240 and step(\"3.9:mac-check-bg\")[\"parent\"] == \"3.9\" and step(\"3.9:mac-check-bg\")[\"depth\"] == 1 and step(\"3.9:mac-check-bg\")[\"background\"] is True and step(\"3.9:mac-check-bg\")[\"status\"] == \"ok\""' \
+    "a span is a finished sub-step of what is open, with its own start and end, marked background" "$(cat "$SF")"
+check 'q "$SF" "step(\"7.5:vm-smoke\")[\"status\"] == \"fail\" and step(\"7.5:vm-smoke\")[\"seconds\"] == 90"' "a span's status (rc 1: fail)" "$(cat "$SF")"
+check 'grep -qE "^ +3\.9:mac-check-bg +machine +ok +4m00s +macOS check \(in the background\)" "$work/span.out" && grep -q "no start or end time; not recorded" "$work/span.out"' \
+    "the table shows it; one with no times only warns" "$(cat "$work/span.out")"
+check 'grep -qE "steps 0m0[0-9]s" "$work/span.out"' "spans never add to the totals (only numbered steps do)" "$(cat "$work/span.out")"
+rout="$(bash "$READER" --file "$SF" 2>&1)" || true
+check 'grep -qE "^ +3\.9:mac-check-bg +machine +ok" <<<"$rout"' "the reader shows it too" "$rout"
+
 check 'bash -n "$LIB" && bash -n "$READER"' "bash -n"
 
 echo ""

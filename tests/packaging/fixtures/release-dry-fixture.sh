@@ -106,7 +106,8 @@ mkdir -p scripts/lib scripts/ci cli/src src-tauri crates/k2-core crates/k2-daemo
 cp "$ROOT/scripts/release.sh" "$ROOT/scripts/release-lock.sh" "$ROOT/scripts/daemon-manifest.sh" "$ROOT/scripts/release-timings.sh" scripts/
 cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scripts/lib/release-timer.sh" "$ROOT/scripts/lib/release-repo.sh" \
     "$ROOT/scripts/lib/release-source-archives.sh" "$ROOT/scripts/lib/release-resume.sh" "$ROOT/scripts/lib/release-pin-hashes.sh" "$ROOT/scripts/lib/release-preflight.sh" "$ROOT/scripts/lib/release-intel-compute.sh" \
-    "$ROOT/scripts/lib/release-line.sh" "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" "$ROOT/scripts/lib/rc-version.sh" scripts/lib/
+    "$ROOT/scripts/lib/release-line.sh" "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" "$ROOT/scripts/lib/rc-version.sh" \
+    "$ROOT/scripts/lib/release-upload.sh" scripts/lib/
 # The release's names come from the brand: the real reader, brand files and
 # the key list it checks them against.
 cp "$ROOT/scripts/lib/release-names.sh" scripts/lib/
@@ -205,6 +206,54 @@ k2rg_wait_all() {
 k2rg_cancel_open() { [ -z "$K2RG_STATE" ] || echo "gates-cancel" >> "$T_LOG/ran.log"; }
 k2rg_summary() { echo "  Gates: stub summary"; }
 k2rg_gates_only() { echo gates-only; }
+# The macOS check here, in the background (0.47.6). T_MAC_CHECK_FAIL=1: it
+# fails; T_MAC_CHECK_SLEEP: it takes that long (pid in mac-check-sleep.pid).
+K2RG_MAC_BG_PID=""
+K2RG_MAC_BG_DIR=""
+K2RG_MAC_BG_RC=""
+K2RG_MAC_BG_T0=""
+K2RG_MAC_BG_T1=""
+k2rg_mac_check_bg_on() { [ "${K2_RELEASE_MAC_CHECK_BG:-1}" != 0 ]; }
+# Warm unless T_MAC_CHECK_COLD=1; joined at T_MAC_CHECK_JOIN (default 3.9).
+k2rg_mac_check_cold() { [ "${T_MAC_CHECK_COLD:-0}" = 1 ]; }
+k2rg_mac_check_dir() { printf '%s/target/release-mac-check' "$1"; }
+K2RG_MAC_BG_JOIN=""
+k2rg_mac_check_bg_start() {
+    K2RG_MAC_BG_DIR="$K2RG_STATE/mac-check"
+    mkdir -p "$K2RG_MAC_BG_DIR"
+    echo "mac-check-bg-start" >> "$T_LOG/ran.log"
+    (
+        date +%s > "$K2RG_MAC_BG_DIR/t0"
+        if [ -n "${T_MAC_CHECK_SLEEP:-}" ]; then
+            sleep "$T_MAC_CHECK_SLEEP" &
+            echo $! > "$T_LOG/mac-check-sleep.pid"
+            wait
+        fi
+        echo "gate-here cargo-macos" >> "$T_LOG/ran.log"
+        rc=0
+        [ "${T_MAC_CHECK_FAIL:-0}" != 1 ] || rc=1
+        date +%s > "$K2RG_MAC_BG_DIR/t1"
+        echo "$rc" > "$K2RG_MAC_BG_DIR/rc"
+    ) </dev/null &
+    K2RG_MAC_BG_PID=$!
+    K2RG_MAC_BG_JOIN="${T_MAC_CHECK_JOIN:-3.9}"
+    echo "  → cargo-macos     here, in the background (stub; joined at Step $K2RG_MAC_BG_JOIN)"
+}
+k2rg_mac_check_bg_failed() { [ -n "$K2RG_MAC_BG_DIR" ] && [ -f "$K2RG_MAC_BG_DIR/rc" ] && [ "$(cat "$K2RG_MAC_BG_DIR/rc")" != 0 ]; }
+k2rg_mac_check_bg_join() {
+    [ -n "$K2RG_MAC_BG_DIR" ] || return 0
+    [ -z "$K2RG_MAC_BG_RC" ] || return "$K2RG_MAC_BG_RC"
+    [ -z "$K2RG_MAC_BG_PID" ] || wait "$K2RG_MAC_BG_PID" 2>/dev/null || true
+    K2RG_MAC_BG_PID=""
+    K2RG_MAC_BG_T0="$(cat "$K2RG_MAC_BG_DIR/t0")" K2RG_MAC_BG_T1="$(cat "$K2RG_MAC_BG_DIR/t1")"
+    K2RG_MAC_BG_RC="$(cat "$K2RG_MAC_BG_DIR/rc" 2>/dev/null || echo 1)"
+    if [ "$K2RG_MAC_BG_RC" = 0 ]; then echo "  ✓ cargo-macos     here, in the background (stub)"; else echo "  ✗ cargo-macos     here, in the background · exit $K2RG_MAC_BG_RC"; fi
+    return "$K2RG_MAC_BG_RC"
+}
+k2rg_mac_check_bg_kill() {
+    [ -n "$K2RG_MAC_BG_PID" ] || return 0
+    k2_kill_tree "$K2RG_MAC_BG_PID"; wait "$K2RG_MAC_BG_PID" 2>/dev/null || true; K2RG_MAC_BG_PID=""
+}
 EOF
 cat > scripts/lib/wait-progress.sh <<'EOF'
 k2_wait_tick() { :; }
@@ -297,11 +346,26 @@ k2_kill_tree() {
     for kid in $(pgrep -P "$pid" 2>/dev/null); do k2_kill_tree "$kid"; done
     kill "$pid" 2>/dev/null || true
 }
-# T_BUILD_SLEEP: take that long. T_BUILD_FAIL=1: fail.
+K2_MAC_BUILD_PIDS=""
+k2_mac_build_kill() { :; }
+# T_BUILD_SLEEP: take that long (while it does, K2_MAC_BUILD_STOP_CHECK is
+# run as the real build runs it). T_BUILD_FAIL=1: fail.
 k2_build_mac_binaries() {
-    local app="$1" b
+    local app="$1" b i=0 n
     echo "build $app" >> "$T_LOG/ran.log"
-    [ -z "${T_BUILD_SLEEP:-}" ] || sleep "$T_BUILD_SLEEP"
+    if [ -n "${T_BUILD_SLEEP:-}" ]; then
+        n="$(awk -v s="$T_BUILD_SLEEP" 'BEGIN { print int(s * 5) }')"
+        while [ "$i" -lt "$n" ]; do
+            if [ -n "${K2_MAC_BUILD_STOP_CHECK:-}" ] && "$K2_MAC_BUILD_STOP_CHECK"; then
+                echo "build-stopped" >> "$T_LOG/ran.log"
+                "$K2_MAC_BUILD_STOP_CHECK" report || true
+                echo "FATAL: the Mac build was stopped (above): a check that runs beside it failed" >&2
+                return 1
+            fi
+            sleep 0.2
+            i=$((i + 1))
+        done
+    fi
     [ "${T_BUILD_FAIL:-0}" != 1 ] || { echo "stub build failing on purpose" >&2; return 1; }
     bun run tauri build && cargo build --release -p k2-daemon || return 1
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers/K2 Daemon.app"
@@ -366,6 +430,8 @@ k2cr_stage() {
     printf 'K2_%s_amd64.deb\nSHA256SUMS-linux-x86_64.txt\n' "$VERSION" >> "$K2CR_STATE/staged.txt"
 }
 k2cr_cancel_open() { :; }
+k2cr_rolling_start() { echo "compute-rolling-start" >> "$T_LOG/ran.log"; }
+k2cr_rolling_kill() { :; }
 k2cr_cancel_arm() { :; }
 k2cr_job_times() { :; }
 k2cr_compare_github() { echo "k2cr_compare_github $*" >> "$T_LOG/forbidden.log"; }
@@ -402,11 +468,22 @@ cat > scripts/build-cli.sh <<'EOF'
 #!/bin/bash
 cd "$(dirname "$0")/.." && cp cli/src/prelude.sh cli/k2
 EOF
+# T_VM_FAIL=1: the smoke fails. T_VM_SLEEP: it takes that long. Its traps
+# are the real script's: a cleanup (stop and delete the VM) that ignores
+# TERM, and TERM / INT exiting through it.
 cat > scripts/vm-newuser-pair-smoke.sh <<'EOF'
 #!/bin/bash
 [ -f "$1" ] || { echo "no dmg $1" >&2; exit 1; }
+cleanup() { local rc=$?; trap '' TERM INT; sleep "${T_VM_CLEANUP_SLEEP:-0}"; echo "vm-cleanup rc=$rc" >> "$T_LOG/ran.log"; }
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 echo "vm-smoke $2" >> "$T_LOG/ran.log"
 cat "$K2_RELEASE_LOCK" > "$T_LOG/lock-during-run" 2>/dev/null || true
+[ -z "${T_VM_SLEEP:-}" ] || sleep "$T_VM_SLEEP"
+echo "vm-smoke-end" >> "$T_LOG/ran.log"
+[ "${T_VM_FAIL:-0}" != 1 ] || { echo "boot-status: HTTP 000 (stub VM failing on purpose)"; exit 1; }
+echo "  ✓ /boot-status 200 (stub VM)"
 EOF
 cat > scripts/publish-web-bundles.sh <<'EOF'
 #!/bin/bash

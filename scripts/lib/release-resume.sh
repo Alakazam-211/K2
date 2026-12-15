@@ -57,6 +57,7 @@ EXCLUDED_EXACT = {
     "scripts/lib/release-repo.sh",
     "scripts/lib/release-source-archives.sh",
     "scripts/lib/compute-release.sh",
+    "scripts/lib/release-upload.sh",
     "scripts/lib/ci-client-release.sh",
     "scripts/lib/notary.sh",
     "scripts/lib/wait-progress.sh",
@@ -210,6 +211,7 @@ NON_BUILT_EXACT = {
     "scripts/lib/release-mac.sh", "scripts/lib/release-repo.sh", "scripts/lib/release-line.sh",
     "scripts/lib/release-source-archives.sh", "scripts/lib/compute-release.sh",
     "scripts/lib/ci-client-release.sh", "scripts/lib/notary.sh", "scripts/lib/wait-progress.sh",
+    "scripts/lib/release-upload.sh",
 }
 bad_dirty = [
     p for p in dirty

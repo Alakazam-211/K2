@@ -3,6 +3,7 @@
 # Sourced by release.sh; bash 3.2-safe; sets no shell options.
 #
 #   k2_release_check_free_space <root_dir> [min_gb]
+#   k2_release_check_extra_space <root_dir> <dir> <extra_gb> <what>
 #
 # Checks available disk space on the filesystem holding <root_dir> (and on
 # CARGO_TARGET_DIR when set to a different mount) using `df -Pk`.
@@ -14,6 +15,7 @@
 # Test seams (for offline packaging tests):
 #   K2_RELEASE_FREE_KB_OVERRIDE         override available KiB for <root_dir>
 #   K2_RELEASE_TARGET_FREE_KB_OVERRIDE  override available KiB for CARGO_TARGET_DIR
+#   K2_RELEASE_EXTRA_FREE_KB_OVERRIDE   override available KiB for <dir> (extra)
 
 _k2rp_fmt_kb() {
     awk -v kb="$1" 'BEGIN {
@@ -206,4 +208,34 @@ k2_release_check_free_space() {
         echo "  Disk free space OK: $(_k2rp_fmt_kb "$root_avail") available on $root_mount (minimum ${min_gb} GB)."
     fi
     return 0
+}
+
+# k2_release_check_extra_space <root_dir> <dir> <extra_gb> <what>: room for
+# <what> (<extra_gb> more) in <dir>, beside the release's own minimum
+# (K2_RELEASE_MIN_FREE_GB): on <root_dir>'s mount it needs min + extra; on
+# another mount, extra there. Never deletes anything (0.47.6: the macOS
+# check's own target dir, cold, before its first run).
+k2_release_check_extra_space() {
+    local root_dir="$1" dir="$2" extra_gb="$3" what="$4"
+    local min_gb="${K2_RELEASE_MIN_FREE_GB:-45}" info r_avail r_mount d_avail d_mount need_kb
+    case "$extra_gb$min_gb" in ''|*[!0-9]*) echo "FATAL: k2_release_check_extra_space: GB must be whole numbers" >&2; return 1 ;; esac
+    info="$(_k2rp_df_info "$root_dir")" || { echo "FATAL: could not read free disk space for $root_dir (df -Pk failed)." >&2; return 1; }
+    IFS="$(printf '\t')" read -r r_avail r_mount <<< "$info"
+    [ -z "${K2_RELEASE_FREE_KB_OVERRIDE:-}" ] || r_avail="$K2_RELEASE_FREE_KB_OVERRIDE"
+    info="$(_k2rp_df_info "$dir")" || { echo "FATAL: could not read free disk space for $dir (df -Pk failed)." >&2; return 1; }
+    IFS="$(printf '\t')" read -r d_avail d_mount <<< "$info"
+    if [ "$d_mount" = "$r_mount" ]; then
+        d_avail="$r_avail"
+        need_kb=$(( (min_gb + extra_gb) * 1024 * 1024 ))
+    else
+        need_kb=$(( extra_gb * 1024 * 1024 ))
+    fi
+    [ -z "${K2_RELEASE_EXTRA_FREE_KB_OVERRIDE:-}" ] || d_avail="$K2_RELEASE_EXTRA_FREE_KB_OVERRIDE"
+    case "$d_avail" in ''|*[!0-9]*) echo "FATAL: could not parse available disk space for $dir (got '$d_avail')." >&2; return 1 ;; esac
+    if [ "$d_avail" -lt "$need_kb" ]; then
+        echo "FATAL: not enough free disk space on $d_mount for $what ($dir): $(_k2rp_fmt_kb "$d_avail") available, need $(_k2rp_fmt_kb "$need_kb")." >&2
+        echo "  Free disk space by hand, or set K2_RELEASE_MAC_CHECK_BG=0 (the check then runs in this checkout's target/). Nothing was deleted." >&2
+        return 1
+    fi
+    echo "  Disk free space OK for $what: $(_k2rp_fmt_kb "$d_avail") on $d_mount (need $(_k2rp_fmt_kb "$need_kb"))."
 }

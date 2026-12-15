@@ -22,9 +22,22 @@
 #                   (8.2 GB, 12-07), so it asks --mem 12G. A release keeps
 #                   it here: it never goes to that lane unless asked, and a
 #                   node problem there (mem_cap) reruns it here.
-#   vitest          the full suite on a Linux x86 node K2 places (--cpus 4
-#                   --mem 8G, 3 workers), or on K2_RELEASE_VITEST_NODE when
-#                   it pins one (--cpus 7 --mem 8G, 6 workers). It used to
+#   vitest          the full suite on Linux x86 nodes K2 places, in
+#                   K2_RELEASE_VITEST_SHARDS jobs (default 4: gates
+#                   vitest-1of4 … vitest-4of4, `--shard=i/4`, each --cpus 4
+#                   --mem 8G, 3 workers; every shard must pass). The shards
+#                   --avoid the nodes K2_COMPUTE_AVOID names (as every gate
+#                   does: k2_compute_avoid_args) and the ones
+#                   K2_RELEASE_VITEST_AVOID names (the launcher sets it to
+#                   the release's build nodes and the nodes that also host
+#                   customer services), only the ones this workspace is
+#                   granted, and none of K2_RELEASE_VITEST_AVOID's when that
+#                   would leave no Linux x86 node online. Unset: no avoids
+#                   beyond K2_COMPUTE_AVOID's. So they neither queue behind
+#                   nor slow the Step 1.6c builds.
+#                   K2_RELEASE_VITEST_NODE pins it to one node (--cpus 7
+#                   --mem 8G, 6 workers), unsharded unless
+#                   K2_RELEASE_VITEST_SHARDS says otherwise. It used to
 #                   default to the Mac lane, which the release server's CI
 #                   jobs couldn't always use, and which an Intel compute
 #                   build (K2_INTEL_MAC_BUILD=compute, --exclusive) needs to
@@ -55,7 +68,12 @@
 #                                release, compute for --gates-only)
 #   K2_RELEASE_MAC_CHECK_NODE    default K2RG_MAC_CHECK_NODE_DEFAULT
 #   K2_RELEASE_VITEST_NODE       pins the vitest gate to that node; unset
-#                                (the default): a Linux x86 node K2 places
+#                                (the default): Linux x86 nodes K2 places
+#   K2_RELEASE_VITEST_SHARDS     vitest jobs (1-16; default 4, or 1 when
+#                                K2_RELEASE_VITEST_NODE pins one node)
+#   K2_RELEASE_VITEST_AVOID      more nodes the vitest shards avoid, beside
+#                                K2_COMPUTE_AVOID's (comma list; default
+#                                none: the launcher sets it)
 #   K2_RELEASE_GATES_TIER        default ci (the release grant has --ci)
 #   K2_RELEASE_GATES_WORKSPACE   sends --workspace
 #   K2_RELEASE_GATES_CACHE       1 (default): the cargo gates keep their
@@ -83,6 +101,13 @@
 #                                 (Step 3.9's reruns); k2rg_local_clean_done
 #   k2rg_local_all                the old Step 0.5, serial, here
 #   k2rg_gates_only <rev>         release.sh --gates-only
+#   k2rg_mac_check_bg_on          0 unless K2_RELEASE_MAC_CHECK_BG=0
+#   k2rg_mac_check_bg_start <top> the release's macOS check here, in the
+#                                 background (see "The macOS check beside
+#                                 the release" below)
+#   k2rg_mac_check_bg_failed      0 = it ended, and failed (never waits)
+#   k2rg_mac_check_bg_join        wait for it, print its line; its exit code
+#   k2rg_mac_check_bg_kill        stop it (the EXIT trap)
 
 # Sent in this order: vitest first, so on a one-slot Mac node it queues
 # ahead of the macOS check when --gates-only sends both there.
@@ -124,10 +149,42 @@ _k2rg_mac_where() {
     esac
 }
 
+# How many jobs the vitest gate is split into (1 = one job, gate "vitest").
+_k2rg_vitest_shards() {
+    local d=4
+    [ -n "${K2_RELEASE_VITEST_NODE:-}" ] && d=1
+    case "${K2_RELEASE_VITEST_SHARDS:-$d}" in
+        [1-9]|1[0-6]) printf '%s\n' "${K2_RELEASE_VITEST_SHARDS:-$d}" ;;
+        *) echo "FATAL: K2_RELEASE_VITEST_SHARDS must be 1 to 16 (got $K2_RELEASE_VITEST_SHARDS)" >&2; return 2 ;;
+    esac
+}
+
+# The vitest gate's names: "vitest" unsharded, else vitest-1ofN … vitest-NofN.
+_k2rg_vitest_gates() {
+    local n i out=""
+    n="$(_k2rg_vitest_shards)" || return 2
+    if [ "$n" = 1 ]; then printf 'vitest\n'; return 0; fi
+    i=1
+    while [ "$i" -le "$n" ]; do out="$out vitest-${i}of$n"; i=$((i + 1)); done
+    printf '%s\n' "${out# }"
+}
+
 # The gates sent to compute, in order.
 _k2rg_compute_gates() {
-    local g out=""
+    local g s vg out=""
+    vg="$(_k2rg_vitest_gates)" || return 2
     for g in $K2RG_GATES_ALL; do
+        if [ "$g" = vitest ]; then
+            for s in $vg; do
+                # --gates-only may rerun some gates: K2_RELEASE_GATES_LIST=vitest
+                # (every shard) or vitest-2of4 (one shard).
+                if [ "$K2RG_KIND" = gates-only ] && [ -n "${K2_RELEASE_GATES_LIST:-}" ]; then
+                    case ",$K2_RELEASE_GATES_LIST," in *",vitest,"*|*",$s,"*) ;; *) continue ;; esac
+                fi
+                out="$out $s"
+            done
+            continue
+        fi
         # --gates-only may rerun some gates: K2_RELEASE_GATES_LIST=vitest,cargo-linux
         if [ "$K2RG_KIND" = gates-only ] && [ -n "${K2_RELEASE_GATES_LIST:-}" ]; then
             case ",$K2_RELEASE_GATES_LIST," in *",$g,"*) ;; *) continue ;; esac
@@ -138,6 +195,44 @@ _k2rg_compute_gates() {
         out="$out $g"
     done
     printf '%s\n' "${out# }"
+}
+
+# The placement flags for the vitest shards: K2_COMPUTE_AVOID's, as every
+# gate gets them (k2_compute_avoid_args: only granted nodes), plus
+# `--avoid <node>` for each node K2_RELEASE_VITEST_AVOID names that this
+# workspace is granted (an --avoid on a node it can't see is refused), as
+# long as a Linux x86 node outside them all is online; otherwise
+# K2_COMPUTE_AVOID's alone (the shards then go where K2 places them, as one
+# job did before), with a note. No node is named here.
+_k2rg_vitest_placement() {
+    local help json t base=""
+    while IFS= read -r t; do
+        case "$t" in --avoid|"") ;; *) base="$base,$t" ;; esac
+    done < <(K2_BIN="${K2_BIN:-k2}" k2_compute_avoid_args)
+    help="$(_k2rg_k2 compute --help 2>/dev/null </dev/null || true)"
+    printf '%s' "$help" | grep -q -- '--avoid' || return 0
+    json="$(_k2rg_k2 compute nodes --json 2>/dev/null </dev/null || true)"
+    printf '%s' "$json" | python3 -c '
+import json, sys
+base = [w.strip() for w in sys.argv[1].split(",") if w.strip()]
+want = base + [w.strip() for w in sys.argv[2].split(",") if w.strip()]
+try:
+    nodes = json.load(sys.stdin)["nodes"]
+except Exception:
+    nodes = None
+names = {n.get("name") for n in nodes or []}
+free = [n for n in nodes or [] if n.get("online") and n.get("state", "active") == "active"
+        and n.get("os") == "linux" and n.get("arch") == "x86_64" and n.get("name") not in want]
+pick = want if free else base
+if nodes is not None and not free and want != base:
+    print("  note: no Linux x86 node is online outside K2_RELEASE_VITEST_AVOID; the vitest shards go where K2 places them.", file=sys.stderr)
+seen = set()
+for w in pick:
+    if (w in names or w in base) and w not in seen:
+        seen.add(w)
+        print("--avoid"); print(w)
+' "$base" "${K2_RELEASE_VITEST_AVOID:-}"
+    return 0
 }
 
 # 0 = the node list reads, a Linux x86 node other than the avoided ones is
@@ -186,6 +281,8 @@ for p in pinned:
 k2rg_begin() {
     K2RG_SHA="${1:?k2rg_begin <sha> <kind>}"
     K2RG_KIND="${2:?k2rg_begin <sha> <kind>}"
+    # A bad shard count stops here, before anything is sent.
+    _k2rg_vitest_shards >/dev/null || return 2
     K2RG_STATE="$(mktemp -d -t k2-release-gates.XXXXXX)"
     : > "$K2RG_STATE/jobs.tsv"
     K2RG_INFRA=""
@@ -282,15 +379,17 @@ _k2rg_cache_args() { # <name>
 }
 
 k2rg_submit_all() {
-    local rust repo g rc=0 t
-    local -a placement=() cache=()
+    local rust repo g rc=0 t vplace_read=0
+    local -a placement=() cache=() vplace=()
     repo="$(git rev-parse --show-toplevel)"
     rust="$(K2_RUST_PIN_REPO="$repo" k2_rust_need "$K2RG_SHA")" \
         || { echo "  ✗ can't read the Rust pin at ${K2RG_SHA:0:12}" >&2; return 1; }
     while IFS= read -r t; do [ -n "$t" ] && placement+=("$t"); done < <(K2_BIN="${K2_BIN:-k2}" k2_compute_avoid_args)
     local target='if [ -n "${K2_JOB_CACHE:-}" ]; then export CARGO_TARGET_DIR="$K2_JOB_CACHE/target"; fi'
+    local gates
+    gates="$(_k2rg_compute_gates)" || return 1
     echo "  Gates at ${K2RG_SHA:0:12} ($rust), one K2 Compute job each:"
-    for g in $(_k2rg_compute_gates); do
+    for g in $gates; do
         case "$g" in
             cargo-linux)
                 cache=()
@@ -310,15 +409,24 @@ k2rg_submit_all() {
                     --needs "$rust,cmake@3" --cpus 2 --mem 12G --env CARGO_BUILD_JOBS="${K2_RELEASE_MAC_CHECK_JOBS:-1}" --timeout 90m \
                     -- "set -euo pipefail; $target; FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh; source scripts/lib/build-binaries.sh; k2_mac_build_env; if [ -n \"\${K2_JOB_CACHE:-}\" ]; then (cd \"\$K2_JOB_CACHE\" && k2_clear_failed_cmake_dirs); else k2_clear_failed_cmake_dirs; fi; CARGO_INCREMENTAL=0 RUSTFLAGS='-D warnings' cargo check --workspace --all-targets" || rc=1
                 ;;
-            vitest)
+            vitest|vitest-*)
+                local shard="" what="full vitest"
+                if [ "$g" != vitest ]; then
+                    shard="${g#vitest-}"; shard="--shard=${shard%of*}/${shard#*of}"
+                    what="vitest ${shard#--shard=}"
+                fi
                 if [ -n "${K2_RELEASE_VITEST_NODE:-}" ]; then
-                    _k2rg_submit vitest "full vitest" \
+                    _k2rg_submit "$g" "$what" \
                         "$K2_RELEASE_VITEST_NODE" --cpus 7 --mem 8G --needs node@22,bun --timeout 45m \
-                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=6" || rc=1
+                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=6${shard:+ $shard}" || rc=1
                 else
-                    _k2rg_submit vitest "full vitest (Linux x86)" \
-                        --any --os linux --arch x86_64 ${placement[@]+"${placement[@]}"} --cpus 4 --mem 8G --needs node@22,bun --timeout 45m \
-                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=3" || rc=1
+                    if [ "$vplace_read" = 0 ]; then
+                        while IFS= read -r t; do [ -n "$t" ] && vplace+=("$t"); done < <(_k2rg_vitest_placement)
+                        vplace_read=1
+                    fi
+                    _k2rg_submit "$g" "$what (Linux x86)" \
+                        --any --os linux --arch x86_64 ${vplace[@]+"${vplace[@]}"} --cpus 4 --mem 8G --needs node@22,bun --timeout 45m \
+                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=3${shard:+ $shard}" || rc=1
                 fi
                 ;;
             typecheck-web)
@@ -344,7 +452,7 @@ k2rg_submit_all() {
 # The line a gate's log must end with to count as passed (an ERE).
 _k2rg_result_re() {
     case "$1" in
-        vitest) printf '%s\n' '^ *Tests +[0-9]' ;;
+        vitest|vitest-*) printf '%s\n' '^ *Tests +[0-9]' ;;
         cargo-*) printf '%s\n' '^ *Finished .* in [0-9]' ;;
         typecheck-web) printf '%s\n' '^typecheck:web: no errors$' ;;
         vite-build-web) printf '%s\n' 'built in [0-9]' ;;
@@ -488,10 +596,21 @@ k2rg_local() {
         cargo-macos)
             k2_mac_build_env
             k2_clear_failed_cmake_dirs
+            # A target dir of its own (<dir>/target): its half-configured
+            # cmake dirs too.
+            case "${CARGO_TARGET_DIR:-}" in
+                /*/target) (cd "${CARGO_TARGET_DIR%/target}" && k2_clear_failed_cmake_dirs) ;;
+            esac
             CARGO_INCREMENTAL=0 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
             ;;
         typecheck-web) bun run typecheck:web ;;
         vitest) bash "$K2RG_LIB_DIR/../ci/vitest.sh" ;;
+        # One shard of a sharded vitest gate (Step 3.9's rerun of a shard
+        # a node couldn't run): vitest-2of4 runs --shard=2/4.
+        vitest-[0-9]*of[0-9]*)
+            local s="${1#vitest-}"
+            bash "$K2RG_LIB_DIR/../ci/vitest.sh" "--shard=${s%of*}/${s#*of}"
+            ;;
         vite-build-web) bun run vite:build:web ;;
         cargo-linux) "$(git rev-parse --show-toplevel)/scripts/linux-build-gate.sh" ;;
         ratchet) eval "$K2RG_NO_BUILD_CHECKS" ;;
@@ -538,7 +657,7 @@ k2rg_local_clean() {
         if [ -n "$brand" ]; then export K2_BRAND_DIR="$wt/$brand"; else unset K2_BRAND_DIR; fi
         export CARGO_TARGET_DIR="$wt/target"
         case "$g" in
-            vitest|typecheck-web|vite-build-web) bun install --frozen-lockfile >/dev/null || exit 1 ;;
+            vitest|vitest-*|typecheck-web|vite-build-web) bun install --frozen-lockfile >/dev/null || exit 1 ;;
             cargo-macos) FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh >/dev/null || exit 1 ;;
         esac
         k2rg_local "$g"
@@ -550,6 +669,262 @@ k2rg_local_clean_done() {
     git -C "$K2RG_CLEAN_WT_TOP" worktree remove --force "$K2RG_CLEAN_WT" >/dev/null 2>&1 \
         || { rm -rf "$K2RG_CLEAN_WT"; git -C "$K2RG_CLEAN_WT_TOP" worktree prune >/dev/null 2>&1 || true; }
     K2RG_CLEAN_WT="" K2RG_CLEAN_WT_TOP=""
+}
+
+# ── The macOS check beside the release (0.47.6) ──
+# In a release the macOS check (cargo-macos) runs on this Mac. It used to
+# run in the foreground at Step 0.5, after the approval and before the
+# version bump (~4 min that nothing else overlapped). Now Step 0.5's submit
+# block starts it in the background right after the gate jobs are sent, so
+# it runs while a person approves the signing and while Steps 1-3 build:
+#  - in a checkout of its own: the gates' commit (K2RG_SHA) plus this
+#    checkout's uncommitted and untracked files, exactly the tree the
+#    foreground check saw, so Step 1's bump and Step 2's brand files never
+#    change what it checks, and no cargo lock is shared with Step 2;
+#  - kept between releases under K2_RELEASE_MAC_CHECK_DIR (default
+#    <checkout>/target/release-mac-check: checkout/ and rust-<channel>/
+#    target/, one per Rust pin; a pin's dir that isn't the current one is
+#    removed), so its dependencies stay built and unchanged files keep their
+#    times. A dry run (release-dry.sh) points it at the source checkout's,
+#    so a rehearsal warms the real run's.
+# Memory (16 GB build Macs; reviews of 0.47.5-rc.5): Step 2 runs three
+# release builds at once, and this check alone peaked near 8 GB even one
+# crate at a time. So where it is joined (k2rg_mac_check_join_at,
+# K2_RELEASE_MAC_CHECK_JOIN=0.5|3.9, default auto):
+#  - 0.5 (a Mac under 24 GiB, or a cold target dir: a new pin or the first
+#    run): it overlaps only the approval, and Step 0.5 waits for it before
+#    the bump, the compute submits and the build; cargo's own job count;
+#  - 3.9 (24 GiB and more, warm): it runs beside Step 2 one crate at a time
+#    (CARGO_BUILD_JOBS=1), and Step 3.9 joins it before anything goes to
+#    Apple; a failure seen earlier (Step 2's stop check, the polls after
+#    Steps 0.5, 2 and 3) stops the run there.
+# K2_RELEASE_MAC_CHECK_BG_JOBS sets its CARGO_BUILD_JOBS either way.
+# K2_RELEASE_MAC_CHECK_BG=0: the foreground check at Step 0.5, as before.
+K2RG_MAC_BG_PID=""
+K2RG_MAC_BG_DIR=""
+K2RG_MAC_BG_RC=""
+K2RG_MAC_BG_T0=""
+K2RG_MAC_BG_T1=""
+K2RG_MAC_BG_JOIN=""
+
+k2rg_mac_check_bg_on() { [ "${K2_RELEASE_MAC_CHECK_BG:-1}" != 0 ]; }
+
+# TERM to the whole tree, up to <grace> seconds (3), then KILL to what is
+# left of it (read again): never an unbounded wait in an EXIT trap.
+_k2rg_tree_pids() {
+    local kid
+    printf '%s\n' "$1"
+    for kid in $(pgrep -P "$1" 2>/dev/null); do _k2rg_tree_pids "$kid"; done
+}
+_k2rg_kill_tree() {
+    local pid="$1" grace="${2:-3}" pids p i=0 alive
+    pids="$(_k2rg_tree_pids "$pid")"
+    for p in $pids; do kill "$p" 2>/dev/null || true; done
+    while [ "$i" -lt $((grace * 10)) ]; do
+        alive=""
+        for p in $pids; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done
+        [ -n "$alive" ] || return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    pids="$pids $(_k2rg_tree_pids "$pid")"
+    for p in $pids; do kill -9 "$p" 2>/dev/null || true; done
+    return 0
+}
+
+# This Mac's memory in bytes (a function: tests stand in for it).
+_k2rg_mem_bytes() { sysctl -n hw.memsize 2>/dev/null || echo 0; }
+
+# The Rust pin's key for its target dir: rust-<channel> from <dir>'s
+# rust-toolchain.toml (the tree the check checks).
+_k2rg_mac_check_key() {
+    local c
+    c="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1/rust-toolchain.toml" 2>/dev/null | head -n 1)"
+    printf 'rust-%s' "$(printf '%s' "${c:-unknown}" | tr -c 'A-Za-z0-9._-' '_')"
+}
+
+# k2rg_mac_check_dir <top>: the check's folder (K2_RELEASE_MAC_CHECK_DIR).
+k2rg_mac_check_dir() { _k2rg_phys "${K2_RELEASE_MAC_CHECK_DIR:-$1/target/release-mac-check}"; }
+
+# 0 when the current pin's target dir has never finished a check (cold).
+k2rg_mac_check_cold() {
+    local b
+    b="$(k2rg_mac_check_dir "$1")" || return 0
+    [ ! -f "$b/$(_k2rg_mac_check_key "$1")/.warm" ]
+}
+
+# k2rg_mac_check_join_at <top>: 0.5 or 3.9 (see the header).
+k2rg_mac_check_join_at() {
+    local mem
+    case "${K2_RELEASE_MAC_CHECK_JOIN:-auto}" in
+        0.5|3.9) printf '%s\n' "$K2_RELEASE_MAC_CHECK_JOIN"; return 0 ;;
+        auto) ;;
+        *) echo "FATAL: K2_RELEASE_MAC_CHECK_JOIN must be 0.5, 3.9 or auto (got $K2_RELEASE_MAC_CHECK_JOIN)" >&2; return 2 ;;
+    esac
+    if k2rg_mac_check_cold "$1"; then echo 0.5; return 0; fi
+    mem="$(_k2rg_mem_bytes)"
+    case "$mem" in ''|*[!0-9]*) mem=0 ;; esac
+    if [ "$mem" -lt $((24 * 1024 * 1024 * 1024)) ]; then echo 0.5; else echo 3.9; fi
+}
+
+_k2rg_common_dir() { (cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P); }
+
+# The physical path of <path>, which need not exist yet (its deepest
+# existing folder resolved: /var and /private/var on macOS are one folder).
+_k2rg_phys() {
+    local p="$1" rest=""
+    case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
+    while [ ! -d "$p" ]; do rest="/$(basename "$p")$rest"; p="$(dirname "$p")"; done
+    printf '%s%s' "$(cd "$p" && pwd -P)" "$rest"
+}
+
+# _k2rg_mac_check_tree <top> <checkout> <state-dir>: <checkout> holds
+# K2RG_SHA plus <top>'s uncommitted and untracked files. Reuses the
+# checkout an earlier release left (only files that differ are written);
+# one whose worktree entry is gone is made again; anything else there is
+# refused (it is not ours to remove).
+_k2rg_mac_check_tree() {
+    local top="$1" wt="$2" d="$3" common gitfile
+    common="$(_k2rg_common_dir "$top")" || return 1
+    case "$wt/" in
+        "$top/"*)
+            git -C "$top" check-ignore -q "$wt" \
+                || { echo "  ✗ $wt is inside $top where git doesn't ignore it: set K2_RELEASE_MAC_CHECK_DIR elsewhere" >&2; return 1; } ;;
+    esac
+    if [ -e "$wt" ]; then
+        if [ -f "$wt/.git" ] && [ "$(_k2rg_common_dir "$wt")" = "$common" ] \
+            && [ "$(cd "$wt" && git rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$wt" && pwd -P)" ]; then
+            git -C "$wt" checkout -q --force --detach "$K2RG_SHA" || return 1
+            git -C "$wt" clean -q -fdx || return 1
+        else
+            gitfile="$(sed -n 's/^gitdir: //p' "$wt/.git" 2>/dev/null | head -1)"
+            case "$gitfile" in
+                "$common"/worktrees/*) ;;
+                *) echo "  ✗ $wt exists and is not this repository's macOS check checkout: move it away" >&2; return 1 ;;
+            esac
+            rm -rf "$wt" || return 1
+        fi
+    fi
+    if [ ! -e "$wt" ]; then
+        git -C "$top" worktree prune || return 1
+        mkdir -p "$(dirname "$wt")" || return 1
+        git -C "$top" worktree add --detach -q "$wt" "$K2RG_SHA" >/dev/null || return 1
+    fi
+    git -C "$top" diff --binary "$K2RG_SHA" > "$d/uncommitted.patch" || return 1
+    if [ -s "$d/uncommitted.patch" ]; then
+        git -C "$wt" apply --binary --whitespace=nowarn "$d/uncommitted.patch" \
+            || { echo "  ✗ the uncommitted changes did not apply in $wt ($d/uncommitted.patch)" >&2; return 1; }
+    fi
+    (cd "$top" && git ls-files -z --others --exclude-standard) > "$d/untracked.z" || return 1
+    if [ -s "$d/untracked.z" ]; then
+        (cd "$top" && COPYFILE_DISABLE=1 tar --null -T "$d/untracked.z" -cf -) | (cd "$wt" && tar -xpf -) \
+            || { echo "  ✗ copying the untracked files into $wt failed" >&2; return 1; }
+    fi
+}
+
+# k2rg_mac_check_bg_start <top>: after k2rg_begin. Returns non-zero (after a
+# line saying why) when its checkout can't be set up; nothing runs then.
+k2rg_mac_check_bg_start() {
+    local top="$1" base wt tgt brand d
+    [ -n "${K2RG_STATE:-}" ] && [ -n "${K2RG_SHA:-}" ] || { echo "  ✗ the macOS check: no gate commit (k2rg_begin didn't run)" >&2; return 1; }
+    local key join jobs old
+    top="$(cd "$top" && pwd -P)" || return 1
+    base="$(k2rg_mac_check_dir "$top")" || return 1
+    key="$(_k2rg_mac_check_key "$top")"
+    wt="$base/checkout" tgt="$base/$key/target"
+    join="$(k2rg_mac_check_join_at "$top")" || return 1
+    jobs="${K2_RELEASE_MAC_CHECK_BG_JOBS:-}"
+    [ -n "$jobs" ] || [ "$join" != 3.9 ] || jobs=1
+    case "$jobs" in ""|[1-9]|[1-9][0-9]) ;; *) echo "  ✗ K2_RELEASE_MAC_CHECK_BG_JOBS must be a number (got $jobs)" >&2; return 1 ;; esac
+    brand="$(_k2rg_brand_dir)" || return 1
+    d="$K2RG_STATE/mac-check"
+    rm -rf "$d"
+    mkdir -p "$d" || return 1
+    _k2rg_mac_check_tree "$top" "$wt" "$d" || return 1
+    # Another Rust pin's target dir is never used again: removed (disk).
+    for old in "$base"/rust-*; do
+        if [ -d "$old" ] && [ "$old" != "$base/$key" ]; then rm -rf "$old"; fi
+    done
+    mkdir -p "$base/$key" || return 1
+    date +%s > "$d/t0"
+    (
+        set +e
+        (
+            # Every step checked by hand: this may run where set -e is off
+            # (release.sh calls k2rg_mac_check_bg_start with a fallback).
+            cd "$wt" || exit 1
+            if [ -n "$brand" ]; then export K2_BRAND_DIR="$wt/$brand"; else unset K2_BRAND_DIR; fi
+            export CARGO_TARGET_DIR="$tgt"
+            # Step 2 builds beside it: the cmake clean-up below must never
+            # reach Step 2's tauri target dir.
+            unset K2_MAC_TAURI_TARGET_DIR
+            if [ -n "$jobs" ]; then export CARGO_BUILD_JOBS="$jobs"; fi
+            # The k2 crate's build script wants the frpc sidecar staged; a
+            # check needs only a file there (as the compute gate does).
+            FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh >/dev/null || exit 1
+            k2rg_local cargo-macos || exit $?
+            # Warm from now on: a later release may run it beside Step 2.
+            if grep -qE "$(_k2rg_result_re cargo-macos)" "$d/log"; then : > "$base/$key/.warm"; fi
+        )
+        rc=$?
+        date +%s > "$d/t1"
+        echo "$rc" > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"
+    ) > "$d/log" 2>&1 </dev/null &
+    K2RG_MAC_BG_PID=$!
+    K2RG_MAC_BG_DIR="$d"
+    K2RG_MAC_BG_RC=""
+    K2RG_MAC_BG_JOIN="$join"
+    echo "  → cargo-macos     here, in the background (pid $K2RG_MAC_BG_PID): ${K2RG_SHA:0:12} plus this checkout's uncommitted files, in $wt"
+    echo "                    target $base/$key${jobs:+, CARGO_BUILD_JOBS=$jobs}; joined at Step $join"
+}
+
+k2rg_mac_check_bg_failed() {
+    [ -n "$K2RG_MAC_BG_DIR" ] && [ -f "$K2RG_MAC_BG_DIR/rc" ] && [ "$(cat "$K2RG_MAC_BG_DIR/rc")" != 0 ]
+}
+
+# Waits for it (once; later calls return the same answer) and prints one
+# line, or on a failure the end of its log. Sets K2RG_MAC_BG_T0/_T1 (epoch
+# seconds) for the timings.
+k2rg_mac_check_bg_join() {
+    [ -n "$K2RG_MAC_BG_DIR" ] || return 0
+    [ -z "$K2RG_MAC_BG_RC" ] || return "$K2RG_MAC_BG_RC"
+    local d="$K2RG_MAC_BG_DIR" rc result
+    if [ -n "$K2RG_MAC_BG_PID" ]; then
+        wait "$K2RG_MAC_BG_PID" 2>/dev/null || true
+        K2RG_MAC_BG_PID=""
+    fi
+    K2RG_MAC_BG_T0="$(cat "$d/t0" 2>/dev/null || date +%s)"
+    K2RG_MAC_BG_T1="$(cat "$d/t1" 2>/dev/null || date +%s)"
+    if [ -f "$d/rc" ]; then
+        rc="$(cat "$d/rc")"
+    else
+        rc=1
+        echo "  ✗ cargo-macos: the background check ended without an answer (killed?)" >&2
+    fi
+    case "$rc" in ""|*[!0-9]*) rc=1 ;; esac
+    result="$(grep -E "$(_k2rg_result_re cargo-macos)" "$d/log" 2>/dev/null | tail -n 1 | sed -E 's/^ +//' || true)"
+    if [ "$rc" = 0 ] && [ -n "$result" ]; then
+        printf '  ✓ %-15s here, in the background (%dm%02ds) · %s\n' cargo-macos \
+            $(( (K2RG_MAC_BG_T1 - K2RG_MAC_BG_T0) / 60 )) $(( (K2RG_MAC_BG_T1 - K2RG_MAC_BG_T0) % 60 )) "$result"
+    else
+        if [ "$rc" = 0 ]; then
+            rc=1
+            printf '  ✗ %-15s here, in the background · exit 0 but no "Finished" line in its log: not trusted\n' cargo-macos
+        else
+            printf '  ✗ %-15s here, in the background · exit %s\n' cargo-macos "$rc"
+        fi
+        echo "    --- its log's end (all of it: $d/log) ---"
+        tail -n "${K2_RELEASE_GATES_FAIL_LINES:-60}" "$d/log" | sed 's/^/    /'
+    fi
+    K2RG_MAC_BG_RC="$rc"
+    return "$rc"
+}
+
+k2rg_mac_check_bg_kill() {
+    [ -n "${K2RG_MAC_BG_PID:-}" ] || return 0
+    _k2rg_kill_tree "$K2RG_MAC_BG_PID"
+    wait "$K2RG_MAC_BG_PID" 2>/dev/null || true
+    K2RG_MAC_BG_PID=""
 }
 
 # The old Step 0.5, serial, on this Mac (Step 0.6 then runs the Linux gate).

@@ -591,7 +591,7 @@ EOF
 cat > "$e2e/scripts/require-served-zones-build-env.sh" <<'EOF'
 require_served_zones_build_env() { :; }
 EOF
-for f in build-binaries.sh release-mac.sh compute-release.sh ci-client-release.sh rust-pin.sh compute-tier.sh linux-gate-spec.sh release-gates.sh wait-progress.sh linux-sums-step.sh sign-updater.sh release-resume.sh release-pin-hashes.sh release-intel-compute.sh; do
+for f in build-binaries.sh release-mac.sh compute-release.sh release-upload.sh ci-client-release.sh rust-pin.sh compute-tier.sh linux-gate-spec.sh release-gates.sh wait-progress.sh linux-sums-step.sh sign-updater.sh release-resume.sh release-pin-hashes.sh release-intel-compute.sh; do
     : > "$e2e/scripts/lib/$f"
 done
 printf 'k2_dmg_background() { echo /tmp/bg.png; }\n' > "$e2e/scripts/lib/release-mac.sh"

@@ -310,6 +310,9 @@ get_guest() {
 
 cleanup() {
   local rc=$?
+  # A TERM or Ctrl-C now must not cut the VM's stop and delete short
+  # (release.sh stops a background smoke with TERM).
+  trap '' TERM INT
   if [ -n "${IP:-}" ]; then
     ssh_to 'pkill -x k2-daemon 2>/dev/null; pkill -x k2so-daemon 2>/dev/null; true' 2>/dev/null || true
   fi
@@ -322,6 +325,9 @@ cleanup() {
   tart delete "$VM_NAME" 2>/dev/null || true
 }
 trap cleanup EXIT
+# TERM / Ctrl-C end the script through cleanup (EXIT), never around it.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 echo ""
 echo "═══════════════════════════════════════════════════"

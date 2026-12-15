@@ -132,10 +132,14 @@ check 'q "not [s for s in S if s[\"run\"] == run(1) and s[\"id\"] in \"$CONDITIO
     "the conditional steps ($CONDITIONAL_STEPS) have no row in a run without their switches" "$(grep -E "\"id\":\"(1\.52|7\.2|8\.65|10\.8|10\.9)\"" "$TF" | head -3)"
 check 'q "R[0][\"type\"] == \"run\" and R[0][\"mode\"] == \"dry-run\" and R[0][\"version\"] == \"$V\" and R[0][\"git_sha\"] == \"$("$REAL_GIT" -C "$src" rev-parse HEAD)\" and R[0][\"host\"]"' \
     "the run record: dry-run, the version, the commit, the host" "$(head -1 "$TF")"
-for s in start:node-idle 1.55:approval 4:node-submit 4:app-notarize 4:app-staple 7:dmg-notarize 7:dmg-staple 7.5:vm-smoke \
-    7.9c:compute-wait 7.9c:fetch-verify 8.5:standalone-daemon 8.55:node-notarize 8.9:push-tag 9.5:build; do
+for s in start:node-idle 1.55:approval 4:node-submit 4:app-notarize 4:app-staple 7:dmg-notarize 7:dmg-staple \
+    7.9c:compute-wait 7.9c:fetch-verify 8.5:standalone-daemon 8.55:node-notarize 8.55:vm-smoke-wait 8.9:push-tag 9.5:build; do
     check 'q "step(\"$s\", 1)[\"parent\"] == \"${s%%:*}\" and step(\"$s\", 1)[\"depth\"] == 1 and step(\"$s\", 1)[\"status\"] == \"ok\""' "sub-step $s, under ${s%%:*}"
 done
+# The VM smoke runs in the background from Step 7.5 (0.47.6): its own row,
+# with its own start and end, recorded where it is joined (Step 8.55).
+check 'q "step(\"7.5:vm-smoke\", 1)[\"background\"] is True and step(\"7.5:vm-smoke\", 1)[\"status\"] == \"ok\" and step(\"7.5:vm-smoke\", 1)[\"parent\"] == \"8.55\""' \
+    "the VM smoke's background row (7.5:vm-smoke), recorded when Step 8.55 joins it"
 check 'q "step(\"1.55:approval\", 1)[\"kind\"] == \"waiting\" and all(s[\"kind\"] == \"machine\" for s in S if s[\"id\"] != \"1.55:approval\")"' "the approval is waiting; the rest is machine time"
 check 'q "R[-1][\"type\"] == \"end\" and R[-1][\"rc\"] == 0 and R[-1][\"status\"] == \"ok\" and R[-1][\"timer_errors\"] == 0"' "the end record: rc 0, no timer errors" "$(tail -1 "$TF")"
 check '! grep -q unended "$TF"' "every sub-step was ended where it should be" "$(grep unended "$TF")"

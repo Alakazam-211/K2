@@ -43,12 +43,13 @@ assert approve < bump < shadow < win_start < mac_build < gh_rel < win_wait < sig
     approve, bump, shadow, win_start, mac_build, gh_rel, win_wait, sign_only, win_up, from_signed
 )
 
-# Inside k2_arch_gate_on_exit right after k2_standalone_macos_daemon_kill.
-assert re.search(
-    r'^k2_arch_gate_on_exit\(\) \{\n    local rc=\$\?\n    k2_standalone_macos_daemon_kill \|\| true\n    k2_windows_bg_kill \|\| true\n',
-    rel,
-    re.M,
-), "k2_windows_bg_kill missing right after k2_standalone_macos_daemon_kill in EXIT trap"
+# Inside k2_arch_gate_on_exit (0.47.6: INT/TERM masked first, then this
+# Mac's processes, then what needs the network such as the Windows stop).
+m = re.search(r'^k2_arch_gate_on_exit\(\) \{\n    local rc=\$\?\n(.*?)^\}\n', rel, re.M | re.S)
+assert m, "no k2_arch_gate_on_exit"
+body = m.group(1)
+assert "    trap '' INT TERM\n" in body and body.index("trap '' INT TERM") < body.index("k2_standalone_macos_daemon_kill || true"), "INT/TERM not masked first"
+assert "    k2_windows_bg_kill || true\n" in body, "k2_windows_bg_kill missing in EXIT trap"
 
 # Pin parity: fetch-frpc.sh FRP_VERSION + FRP_WINDOWS_AMD64_FRPC_SHA256 == policy ac.pinned.frpc.
 m_ver = re.search(r'^FRP_VERSION="([^"]+)"$', frpc, re.M)

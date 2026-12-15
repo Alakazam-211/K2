@@ -206,8 +206,11 @@ run_release() {
     : > "$STUB_CALLS"
     mkdir -p "$GHS" "$tmp/dist-$name"
     rm -rf "$P/out"
+    # Step 9's one-shot `gh release create` (K2_RELEASE_UPLOAD_PARALLEL=0):
+    # this test reads its flags; tests/packaging/release-upload.sh covers the
+    # default uploader, which passes the same flags to its draft and publish.
     (cd "$P" && env PATH="$tmp/bin:$PATH" VERSION="$version" TAG="v$version" PROJECT_DIR="$P" RELEASE_REPO="$REPO" \
-        RELEASE_BRAND_ID="$brand" K2_RELEASE_AUDIT_DIR="$tmp/audit-$name" DIST_DIR="$tmp/dist-$name" "$@" \
+        RELEASE_BRAND_ID="$brand" K2_RELEASE_AUDIT_DIR="$tmp/audit-$name" DIST_DIR="$tmp/dist-$name" K2_RELEASE_UPLOAD_PARALLEL=0 "$@" \
         bash -c 'set -euo pipefail
             k2dry_on() { return 1; }; k2dry_would() { echo "[dry] would: $*"; }; k2dry_step() { :; }
             k2dry_skip() { :; }; k2dry_fail() { echo "dry fail: $*"; }

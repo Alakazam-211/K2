@@ -348,7 +348,7 @@ source "$(cd "$(dirname "$0")" && pwd)/lib/release-dry.sh"
 if ! source "$(cd "$(dirname "$0")" && pwd)/lib/release-timer.sh"; then
     echo "WARNING: scripts/lib/release-timer.sh did not load: this run records no step timings." >&2
     _rt_init() { :; }; _rt_step() { :; }; _rt_start() { :; }; _rt_end() { :; }
-    _rt_mark() { :; }; _rt_skip() { :; }; _rt_finish() { :; }
+    _rt_mark() { :; }; _rt_skip() { :; }; _rt_finish() { :; }; _rt_span() { :; }
 fi
 
 # Staple with retry: after `notarytool --wait` reports Accepted, the ticket
@@ -606,6 +606,8 @@ k2_dmg_background >/dev/null || exit 1
 # Compute" below).
 # shellcheck source=scripts/lib/compute-release.sh
 source "$PROJECT_DIR/scripts/lib/compute-release.sh"
+# shellcheck source=scripts/lib/release-upload.sh
+source "$PROJECT_DIR/scripts/lib/release-upload.sh"
 # The client path (K2_CI_PATH=client): k2 ci release + k2-signer.
 # shellcheck source=scripts/lib/ci-client-release.sh
 source "$PROJECT_DIR/scripts/lib/ci-client-release.sh"
@@ -646,7 +648,7 @@ k2u_env_guard
 # checkout's public keys and takes the Linux release commit from THIS
 # checkout's tag; a leftover override (a test shell, .env) would move either
 # somewhere else without a word.
-for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ; do
+for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD K2_SIGNER_CMD K2_SIGNER_TEST_ROOT K2_WIN_SIGN_CMD K2_AC_GATE_ROOTS K2_WIN_SMOKE_ARGS K2_AC_POLICY_FILE K2_AC_7ZZ K2_GH_BIN; do
     if [ -n "${!_k2_seam:-}" ]; then
         echo "ERROR: $_k2_seam is set (${!_k2_seam}). It is a test seam: a release checks signatures and the release tag against this checkout only. Unset it and run again." >&2
         exit 1
@@ -656,6 +658,8 @@ unset _k2_seam
 # The Windows signing hold (scripts/lib/windows-sign-broker.sh) is this run's
 # own, set at Step 0.5 while the gate jobs run; never one from the caller.
 unset K2_WIN_SIGN_HOLD
+# So is Step 2's stop check (a command name): never one from the caller.
+unset K2_MAC_BUILD_STOP_CHECK
 K2_SIGNER="${K2_SIGNER:-k2sign}"
 case "$K2_SIGNER" in
     k2sign|keychain) export K2_SIGNER ;;
@@ -682,6 +686,13 @@ source "$PROJECT_DIR/scripts/lib/release-preflight.sh"
 # Free-space preflight (default 45 GB) before any build or Step 1.55 approval
 # card. Never deletes anything; lists the biggest target/ folders when low.
 k2_release_check_free_space "$PROJECT_DIR" || exit 1
+# The macOS check's own target dir (scripts/lib/release-gates.sh), cold:
+# its first full check needs room of its own (K2_RELEASE_MAC_CHECK_FREE_GB,
+# default 20), on its own mount when K2_RELEASE_MAC_CHECK_DIR is elsewhere.
+if [ -z "${K2_RELEASE_RESUME:-}" ] && [ "$(k2rg_mode)" = compute ] && [ "${K2_RELEASE_MAC_CHECK:-local}" = local ] \
+    && k2rg_mac_check_bg_on && k2rg_mac_check_cold "$PROJECT_DIR"; then
+    k2_release_check_extra_space "$PROJECT_DIR" "$(k2rg_mac_check_dir "$PROJECT_DIR")" "${K2_RELEASE_MAC_CHECK_FREE_GB:-20}" "the macOS check's first build" || exit 1
+fi
 
 # shellcheck source=scripts/lib/release-resume.sh
 source "$PROJECT_DIR/scripts/lib/release-resume.sh"
@@ -1451,6 +1462,21 @@ k2_shadow_start() {
     if [ "$K2_LINUX_BUILDS" = compute ] && [ "$K2_COMPUTE_ARM" = compute ] && [ "${K2CR_ARM_SUBMIT_OK:-}" != 1 ]; then
         k2_compute_fallback arm "the aarch64 jobs (L2, V2) were not submitted"
     fi
+    # Each job is fetched and checked as soon as it ends, while the Mac
+    # build runs (0.47.6); Step 7.9c uses what is ready and decides as
+    # before. K2_COMPUTE_ROLLING_FETCH=0: all of it at Step 7.9c.
+    k2cr_rolling_start
+}
+
+# After k2cr_collect: each job a rolling worker fetched and checked, in the
+# timings (when it ran, in the background).
+k2_rolling_spans() {
+    [ -n "${K2_SHADOW_STATE:-}" ] && [ -s "$K2_SHADOW_STATE/rolling.used" ] || return 0
+    local label t0 t1
+    while IFS=$'\t' read -r label t0 t1; do
+        [ -n "$label" ] || continue
+        _rt_span "7.9c:bg-$label" "$label fetched + checked as soon as it ended (in the background)" "$t0" "$t1"
+    done < "$K2_SHADOW_STATE/rolling.used"
 }
 
 # Step 7.9c on the client path: wait for the k2 ci release runs, take
@@ -1539,6 +1565,7 @@ k2_shadow_collect() {
         _rt_start 7.9c:fetch-verify "Fetch the K2 Compute builds and verify them"
         k2cr_collect || k2_shadow_warn "not every compute build verified (see ${K2_SHADOW_STATE}/summary.txt)"
         _rt_end 7.9c:fetch-verify
+        k2_rolling_spans
     else
         # Compute: these files are the release, so a problem sends them to
         # GitHub here, before the tag.
@@ -1552,6 +1579,7 @@ k2_shadow_collect() {
         _rt_start 7.9c:fetch-verify "Fetch the K2 Compute builds and verify them"
         k2cr_collect || true
         _rt_end 7.9c:fetch-verify
+        k2_rolling_spans
         if [ "${K2CR_X86_OK:-}" != 1 ]; then
             k2_compute_problem "the x86_64 builds did not all verify (see ${K2_SHADOW_STATE}/summary.txt)"
             return 0
@@ -1866,6 +1894,8 @@ k2_gates_bg_collect() { # [the step it runs in, for the timings; default 3.9]
     local rc=0 g at="${1:-3.9}"
     if [ "$K2_GATES_BG_DONE" = 1 ]; then return 0; fi
     [ -n "${K2_GATES_BG_PID:-}" ] || { echo "FATAL: the gate jobs were never waited on (no watcher from Step 0.5)." >&2; exit 1; }
+    # The macOS check here (in the background since Step 0.5), first.
+    k2_mac_check_collect "$at"
     echo "  waiting for the gate jobs (submitted before the approval)..."
     _rt_start "$at:gate-jobs" "Wait for the gate jobs on K2 Compute"
     wait "$K2_GATES_BG_PID" 2>/dev/null || true
@@ -1911,6 +1941,11 @@ k2_gates_bg_collect() { # [the step it runs in, for the timings; default 3.9]
 # Non-blocking: if the watcher has its answer and a gate failed, collect now
 # (FATAL). Otherwise 0, and the run goes on.
 k2_gates_bg_poll() {
+    if k2rg_mac_check_bg_failed; then
+        echo ""
+        echo "  The macOS check failed while Step ${1:-?} ran:"
+        k2_gates_bg_collect "${1:-3.9}"
+    fi
     [ -n "${K2_GATES_BG_PID:-}" ] || return 0
     [ -f "$K2RG_STATE/wait.rc" ] || return 0
     [ "$(cat "$K2RG_STATE/wait.rc")" = 0 ] && return 0
@@ -1919,11 +1954,67 @@ k2_gates_bg_poll() {
     k2_gates_bg_collect "${1:-3.9}"
 }
 
+# The macOS check here (scripts/lib/release-gates.sh "The macOS check
+# beside the release"): wait for it, its line, FATAL when it failed. At
+# Step 0.5 (k2rg_mac_check_join_at said 0.5, or it already failed) or 3.9.
+# Nothing to do when it isn't running in the background (or was collected).
+k2_mac_check_collect() { # <the step it runs in, for the timings>
+    [ -n "${K2RG_MAC_BG_DIR:-}" ] || return 0
+    local at="$1" mrc=0
+    echo "  waiting for the macOS check here (in the background since Step 0.5)..."
+    _rt_start "$at:mac-check" "Wait for the macOS check, cargo-macos (here, in the background since Step 0.5)"
+    k2rg_mac_check_bg_join || mrc=$?
+    _rt_end "$at:mac-check" "$mrc"
+    _rt_span "$at:mac-check-bg" "macOS check, cargo-macos, here (ran in the background)" "$K2RG_MAC_BG_T0" "$K2RG_MAC_BG_T1" "$mrc"
+    if [ "$mrc" != 0 ]; then
+        [ -z "${K2RG_STATE:-}" ] || [ ! -e "$K2RG_STATE/windows-sign.hold" ] || echo failed > "$K2RG_STATE/windows-sign.hold"
+        echo "FATAL: the macOS cargo check failed (above). Nothing was notarized, tagged or published." >&2
+        exit 1
+    fi
+    K2RG_MAC_BG_DIR=""
+}
+
 k2_gates_bg_kill() {
     [ -n "${K2_GATES_BG_PID:-}" ] || return 0
     k2_kill_tree "$K2_GATES_BG_PID"
     wait "$K2_GATES_BG_PID" 2>/dev/null || true
     K2_GATES_BG_PID=""
+}
+
+# Step 2's stop check (K2_MAC_BUILD_STOP_CHECK, scripts/lib/build-binaries.sh;
+# 0.47.6): the build used to run to its end (~30 min) before a gate that
+# failed early was seen at the poll after it. 0 = stop the build now: the
+# macOS check or a gate job already failed. Step 2 signs nothing (Step 3
+# does), so a stop leaves only build files in target/; the EXIT trap then
+# cancels the jobs and restores the bump as for any failed run.
+# `k2_release_build_stop_check report` (after the build is stopped) prints
+# the failure the way Step 3.9 would.
+k2_release_build_stop_check() {
+    if [ "${1:-}" = report ]; then
+        if k2rg_mac_check_bg_failed; then
+            k2rg_mac_check_bg_join || true
+            echo failed > "$K2RG_STATE/windows-sign.hold" 2>/dev/null || true
+            echo "FATAL: the macOS cargo check failed (above). Nothing was notarized, tagged or published." >&2
+        else
+            wait "$K2_GATES_BG_PID" 2>/dev/null || true
+            K2_GATES_BG_PID=""
+            if [ -s "$K2RG_STATE/wait.log" ]; then cat "$K2RG_STATE/wait.log"; fi
+            k2rg_summary || true
+            echo "FATAL: a pre-flight gate failed (above). Nothing was notarized, tagged or published." >&2
+        fi
+        return 0
+    fi
+    if k2rg_mac_check_bg_failed; then
+        echo ""
+        echo "  The macOS check failed while Step 2 built: stopping the build now (nothing is signed yet)."
+        return 0
+    fi
+    if [ -n "${K2_GATES_BG_PID:-}" ] && [ -f "$K2RG_STATE/wait.rc" ] && [ "$(cat "$K2RG_STATE/wait.rc")" != 0 ]; then
+        echo ""
+        echo "  A pre-flight gate failed while Step 2 built: stopping the build now (nothing is signed yet)."
+        return 0
+    fi
+    return 1
 }
 
 # ── Web SPA pre-build during Step 4/7 Apple notary waits (Rank #7) ──
@@ -1964,22 +2055,112 @@ k2_web_prebuild_kill() {
     K2_WEB_PREBUILD_PID=""
 }
 
+# ── Step 7.5's VM smoke in the background (0.47.6) ──
+# The clean-VM pairing smoke needs only the stapled Apple silicon DMG, and
+# what follows it until Step 8.6 (7.9c's Linux collect, the Intel DMG's
+# notarization, 8.5's staging, 8.55's k2-node notarization) is mostly
+# waiting. So Step 7.5 starts it in the background (after the standalone
+# daemon build is done, as before: they don't share the Mac's memory), and
+# it is joined at the end of Step 8.55, before Step 8.6's R2 upload, the
+# update signatures (Step 8) and the tag: a failed smoke stops the release
+# where it did before, before anything is uploaded, signed or tagged.
+# Its output is kept in a log and shown when it is joined.
+# K2_RELEASE_VM_SMOKE_BG=0: in the foreground at Step 7.5, as before.
+K2_VM_SMOKE_PID=""
+K2_VM_SMOKE_DIR=""
+k2_vm_smoke_bg_start() { # <the smoke's command…>
+    K2_VM_SMOKE_DIR="$PROJECT_DIR/target/release/vm-smoke-bg"
+    rm -rf "$K2_VM_SMOKE_DIR"
+    mkdir -p "$K2_VM_SMOKE_DIR"
+    date +%s > "$K2_VM_SMOKE_DIR/t0"
+    (
+        set +e
+        "$@"
+        rc=$?
+        date +%s > "$K2_VM_SMOKE_DIR/t1"
+        echo "$rc" > "$K2_VM_SMOKE_DIR/rc.tmp" && mv "$K2_VM_SMOKE_DIR/rc.tmp" "$K2_VM_SMOKE_DIR/rc"
+    ) > "$K2_VM_SMOKE_DIR/log" 2>&1 </dev/null &
+    K2_VM_SMOKE_PID=$!
+    echo "  The VM pairing smoke runs in the background (pid ${K2_VM_SMOKE_PID}; log $K2_VM_SMOKE_DIR/log);"
+    echo "  it is collected before Step 8.6, before anything is uploaded, signed or tagged."
+}
+# Wait for it, show its log, FATAL when it failed. Nothing to do when it
+# didn't run in the background.
+k2_vm_smoke_bg_join() {
+    [ -n "${K2_VM_SMOKE_DIR:-}" ] || return 0
+    local rc t0 t1
+    echo ""
+    echo "  Waiting for the VM pairing smoke (Step 7.5, in the background)..."
+    _rt_start 8.55:vm-smoke-wait "Wait for the VM pairing smoke (Step 7.5, in the background)"
+    if [ -n "$K2_VM_SMOKE_PID" ]; then
+        wait "$K2_VM_SMOKE_PID" 2>/dev/null || true
+        K2_VM_SMOKE_PID=""
+    fi
+    rc="$(cat "$K2_VM_SMOKE_DIR/rc" 2>/dev/null || echo 1)"
+    case "$rc" in ""|*[!0-9]*) rc=1 ;; esac
+    _rt_end 8.55:vm-smoke-wait "$rc"
+    t0="$(cat "$K2_VM_SMOKE_DIR/t0" 2>/dev/null || true)"
+    t1="$(cat "$K2_VM_SMOKE_DIR/t1" 2>/dev/null || date +%s)"
+    _rt_span 7.5:vm-smoke "VM pairing smoke (ran in the background from Step 7.5)" "$t0" "$t1" "$rc"
+    echo "  --- VM pairing smoke (Step 7.5) ---"
+    sed 's/^/  | /' "$K2_VM_SMOKE_DIR/log" 2>/dev/null || true
+    K2_VM_SMOKE_DIR=""
+    if [ "$rc" != 0 ]; then
+        echo "  FATAL: the clean-VM pairing smoke failed (rc=$rc, above). No update signature, R2 upload, tag or GitHub release was made." >&2
+        exit 1
+    fi
+    echo "  ✓ VM pairing smoke passed."
+}
+# The EXIT trap: stop it so the smoke script's own cleanup stops and deletes
+# its VM. TERM goes to the smoke script itself (its TERM trap exits through
+# cleanup, which ignores TERM), then to the command it was running at that
+# moment (read before, so cleanup's own tart commands are never hit); then
+# up to K2_VM_SMOKE_KILL_GRACE seconds (60) for cleanup, and only then KILL.
+k2_vm_smoke_bg_kill() {
+    [ -n "${K2_VM_SMOKE_PID:-}" ] || return 0
+    local smoke kids k i=0 grace="${K2_VM_SMOKE_KILL_GRACE:-60}"
+    smoke="$(pgrep -P "$K2_VM_SMOKE_PID" 2>/dev/null | head -n 1)"
+    if [ -n "$smoke" ]; then
+        kids="$(pgrep -P "$smoke" 2>/dev/null || true)"
+        kill -TERM "$smoke" 2>/dev/null || true
+        for k in $kids; do k2_kill_tree "$k"; done
+        while kill -0 "$smoke" 2>/dev/null && [ "$i" -lt $((grace * 10)) ]; do sleep 0.1; i=$((i + 1)); done
+        if kill -0 "$smoke" 2>/dev/null; then
+            echo "  the VM smoke did not stop within ${grace}s: killed (its VM may be left: tart list)" >&2
+            k2_kill_tree_hard "$smoke" 1
+        fi
+    fi
+    k2_kill_tree_hard "$K2_VM_SMOKE_PID" 3
+    wait "$K2_VM_SMOKE_PID" 2>/dev/null || true
+    K2_VM_SMOKE_PID=""
+}
+
 # EXIT trap: stop shadow jobs nobody will read, a background standalone
 # daemon build nobody will collect (Step 3.6), and drop the release lock.
 # (The name is left over from the pre-tag Arch gate.)
 k2_arch_gate_on_exit() {
     local rc=$?
+    # A second Ctrl-C / TERM while this runs must not cut it short: the
+    # cleanup below would be skipped and the release lock left (0.47.6).
+    trap '' INT TERM
+    # This Mac's own processes first (fast, bounded), then what needs the
+    # network (SSH to the Windows box, compute and GitHub calls).
     k2_standalone_macos_daemon_kill || true
-    k2_windows_bg_kill || true
     k2_step105_kill || true
     k2_web_prebuild_kill || true
+    k2_mac_build_kill || true
+    k2_vm_smoke_bg_kill || true
+    k2cr_rolling_kill || true
+    k2rg_mac_check_bg_kill || true
+    k2_gates_bg_kill || true
+    k2rg_cancel_open || true
+    k2_windows_bg_kill || true
     k2_intel_compute_cancel || true
     if k2_compute_on; then
         k2cr_cancel_open || true
         k2ccr_cancel_open || true
     fi
-    k2_gates_bg_kill || true
-    k2rg_cancel_open || true
+    k2_upload_kill || true
     k2rg_local_clean_done || true
     k2_release_restore_leftovers || true
     # The step timings: close what is open, write the end, print the table.
@@ -2146,6 +2327,16 @@ if [ "$K2_GATES_WHERE" = compute ]; then
         K2_GATES_WHERE=local
     fi
 fi
+# The macOS check (cargo-macos, here) starts now too, in the background, in
+# a checkout of its own at this commit plus the uncommitted files (0.47.6;
+# scripts/lib/release-gates.sh "The macOS check beside the release"): it
+# runs while the approval waits and Steps 1-3 build, and Step 3.9 collects
+# it before anything goes to Apple. K2_RELEASE_MAC_CHECK_BG=0, or a
+# checkout that can't be set up: the foreground check at Step 0.5.
+if [ "$K2_GATES_WHERE" = compute ] && [ "$(_k2rg_mac_where)" = local ] && k2rg_mac_check_bg_on; then
+    k2rg_mac_check_bg_start "$PROJECT_DIR" \
+        || echo "  (the macOS check runs here at Step 0.5 instead, in the foreground)"
+fi
 fi
 else
     # A resumed run: the first run ran the preflights and never submits new gate jobs.
@@ -2294,14 +2485,23 @@ echo "Step 0.5: Pre-flight gates (cargo -D warnings, typecheck:web (tsc-rs), vit
 if [ "$K2_GATES_WHERE" = local ]; then
     k2rg_local_all
 else
-    if [ "$(_k2rg_mac_where)" = local ]; then
+    if [ "$(_k2rg_mac_where)" = local ] && [ -n "${K2RG_MAC_BG_DIR:-}" ]; then
+        if [ "${K2RG_MAC_BG_JOIN:-3.9}" = 0.5 ] || k2rg_mac_check_bg_failed; then
+            # Under 24 GiB (or a cold target dir): it overlapped the approval
+            # only; collected now, before the bump, the submits and the build.
+            k2_mac_check_collect 0.5
+        else
+            echo "  cargo-macos: running here in the background since before the approval (its own checkout"
+            echo "  and target dir); Step 3.9 collects it, and a failure stops the run as soon as it is seen."
+        fi
+    elif [ "$(_k2rg_mac_where)" = local ]; then
+        # In the foreground (K2_RELEASE_MAC_CHECK_BG=0): it shares this
+        # Mac's target/ with Step 2 and must check the tree before the
+        # version bump changes every crate.
         echo "  cargo-macos: here, beside the jobs (cargo check -D warnings)..."
         k2rg_local cargo-macos
         echo "  ✓ cargo-macos      here"
     fi
-    # The mac check stays in the foreground: it shares this Mac's target/
-    # with Step 2 (cargo's build lock would serialize them anyway) and must
-    # check the tree before the version bump changes every crate.
     k2_gates_bg_start || exit 1
 fi
 
@@ -2424,9 +2624,18 @@ echo ""
 echo "Step 2: Building release (K2.app + sidecars)..."
 export APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY"
 export APPLE_TEAM_ID="36B8R93HXV"
+# A gate job or the macOS check that fails while the build runs stops it
+# then (k2_release_build_stop_check), not after it; only when they run in
+# the background (compute gates).
+# Step 2's alone (cleared right after; the Intel and standalone builds
+# later have none).
+if [ -n "${K2_GATES_BG_PID:-}" ] || [ -n "${K2RG_MAC_BG_PID:-}" ]; then
+    K2_MAC_BUILD_STOP_CHECK=k2_release_build_stop_check
+fi
 k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"
+unset K2_MAC_BUILD_STOP_CHECK
 echo "  Build complete."
-# A gate that failed during the build stops the run here (k2_gates_bg_poll).
+# A gate that failed at the build's very end stops the run here (k2_gates_bg_poll).
 k2_gates_bg_poll 2
 
 # ── Step 3: Sign with hardened runtime ──
@@ -2894,11 +3103,23 @@ if [ "${K2_STANDALONE_OVERLAP_VM:-0}" != "1" ] && [ -n "$K2_STANDALONE_PID" ]; t
     k2_standalone_macos_daemon_wait "$STANDALONE_STAGE" || exit 1
     _rt_end 7.5:standalone-wait
 fi
-_rt_start 7.5:vm-smoke "VM pairing smoke"
-"$PROJECT_DIR/scripts/vm-newuser-pair-smoke.sh" \
+K2_VM_SMOKE_CMD=("$PROJECT_DIR/scripts/vm-newuser-pair-smoke.sh" \
   "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}" \
-  "$VERSION"
+  "$VERSION")
+# In the background unless Step 8.5 may still build the standalone daemon
+# with cargo here (a resumed run under K2_STANDALONE_EMBED_MODE=cargo): that
+# build and the VM would share this Mac's memory; or Step 8.55 would submit
+# a k2-node notarization of its own before the smoke is joined (a resumed
+# run: Steps 4 and 7.2 didn't submit them).
+if [ "${K2_RELEASE_VM_SMOKE_BG:-1}" != 0 ] \
+    && { [ -n "$K2_STANDALONE_PID" ] || [ -n "$K2_STANDALONE_RC" ] || [ "${K2_STANDALONE_EMBED_MODE:-macho}" != cargo ]; } \
+    && { [ "${K2_SKIP_NODE_NOTARIZE:-0}" = 1 ] || { [ -n "${NODE_NOTARY_ID:-}" ] && { [ "${K2RN_MAC_X64:-0}" != 1 ] || [ -n "${NODE_X64_NOTARY_ID:-}" ]; }; }; }; then
+    k2_vm_smoke_bg_start "${K2_VM_SMOKE_CMD[@]}"
+else
+_rt_start 7.5:vm-smoke "VM pairing smoke"
+"${K2_VM_SMOKE_CMD[@]}"
 _rt_end 7.5:vm-smoke
+fi
 else
     _rt_mark skipped
 fi # SKIP_SMOKE
@@ -3031,6 +3252,9 @@ if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     ( cd "$DIST_DIR" && shasum -a 256 "$NODE_MAC_X64_ASSET" > "$NODE_MAC_X64_ASSET.sha256" )
     echo "  $NODE_MAC_X64_ASSET staged (+ .sha256), notarized; minisign .sig comes at Step 10.5."
 fi
+# Step 7.5's VM smoke (run in the background since then): before Step 8.6
+# uploads anything.
+k2_vm_smoke_bg_join
 
 # ── Step 8.6: Publish hosted-web SPA to Cloudflare R2 ──
 k2dry_step 8.6 "Web SPA bundle to R2 (--dry-run)"
@@ -3508,6 +3732,13 @@ k2dry_step 9 "GitHub release"
 _rt_step 9 "GitHub release (gh release create)"
 if k2dry_on; then
     k2dry_would "gh release create $TAG <the ${#ASSETS[@]} assets listed above> --repo $RELEASE_REPO --title $TAG --notes-file <release-notes.md in the run dir>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}} (a LIVE release, brand $RELEASE_BRAND_ID$(k2rh_on && echo '; HELD: never Latest, nothing points at it'))"
+elif [ "${K2_RELEASE_UPLOAD_PARALLEL:-1}" != 0 ]; then
+    # A draft, its files sent by a few workers (largest first, each retried
+    # a bounded number of times), checked, then published with the same
+    # flags (scripts/lib/release-upload.sh; 0.47.6).
+    _rt_start 9:upload "Upload the release files to a draft, then publish it"
+    k2_gh_release_upload "$TAG" "$RELEASE_REPO" "$NOTES_SRC" ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"} -- "${ASSETS[@]}" || exit 1
+    _rt_end 9:upload
 else
 gh release create "$TAG" "${ASSETS[@]}" \
     --repo "$RELEASE_REPO" \

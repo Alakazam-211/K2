@@ -652,7 +652,7 @@ describe('the CSS', () => {
 
   it('guard: with the bar’s merged glass off, its groups have no glass and only the picker is a pill', () => {
     const sel =
-      'html[data-style="glass"] [data-chrome="bar"]:has(.top-bar-merge:not([data-glass-merge])) :is([data-nav-group], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]:not([data-zen-root] *) {'
+      'html[data-style="glass"] [data-chrome="bar"]:has(.top-bar-merge:not([data-glass-merge])) :is([data-nav-group], [data-page-tabs], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]:not([data-zen-root] *) {'
     const body = rule(sel)
     for (const d of ['--material-tint: transparent;', '-webkit-backdrop-filter: none;', 'backdrop-filter: none;', 'border-color: transparent;', 'box-shadow: none;']) {
       expect([d, body.includes(d)]).toEqual([d, true])
@@ -660,6 +660,8 @@ describe('the CSS', () => {
     expect(rule(sel.replace(' {', '::before {'))).toContain('content: none;')
     // The picker keeps its frost pill: it is never named.
     expect(sel).not.toContain('data-nav-picker')
+    // The tabs' copy that fades out in a swap (nav-swap-motion's copyOf) loses data-nav-group and keeps data-page-tabs.
+    expect(sel).toContain('[data-page-tabs]')
     // The layer says which: as the app ships it, no data-glass-merge.
     render(<TopBarMerge />)
     expect(screen.getByTestId('top-bar-merge').hasAttribute('data-glass-merge')).toBe(false)

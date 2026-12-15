@@ -160,17 +160,41 @@ pub struct Root {
     pub path: PathBuf,
 }
 
-/// The conversation that started the subagent whose header is `payload`.
+/// How many subagent levels a lookup follows back: a subagent a subagent
+/// spawned names its own parent, not the conversation at the top.
+pub const MAX_DEPTH: usize = 8;
+
+/// The conversation at the top of the subagent whose header is `payload`:
+/// each parent named by a Codex thread id, found in the tab's own folder,
+/// until one that is not a subagent. `None` for a missing or malformed
+/// parent, a loop, or more than [`MAX_DEPTH`] levels.
 fn root_of_payload(payload: &Value, cwd: &str) -> Option<Root> {
-    let parent = crate::chat_history::codex_subagent_parent(payload)?;
-    let (path, _) = rollout_by_id(&parent, cwd)?;
-    Some(Root { id: parent, path })
+    let mut seen: Vec<String> = payload.get("id").and_then(|v| v.as_str()).map(str::to_string).into_iter().collect();
+    let mut parent = crate::chat_history::codex_subagent_parent(payload)?;
+    for _ in 0..MAX_DEPTH {
+        if seen.contains(&parent) {
+            return None;
+        }
+        thread_id_ms(&parent)?;
+        let (path, header) = rollout_by_id(&parent, cwd)?;
+        if !crate::chat_history::codex_payload_is_subagent(&header) {
+            return Some(Root { id: parent, path });
+        }
+        parent = crate::chat_history::codex_subagent_parent(&header)?;
+        seen.push(header.get("id").and_then(|v| v.as_str())?.to_string());
+    }
+    None
 }
 
-/// When the rollout at `path` is a subagent's, the conversation it leads
-/// back to.
+/// When the rollout at `path` is a subagent's in the tab's folder `cwd`,
+/// the conversation at its top.
 pub fn root_of_rollout(path: &Path, cwd: &str) -> Option<Root> {
-    root_of_payload(&header_payload(path)?, cwd)
+    let payload = header_payload(path)?;
+    let header_cwd = payload.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
+    if !cwd_matches(header_cwd, cwd) {
+        return None;
+    }
+    root_of_payload(&payload, cwd)
 }
 
 fn memo() -> &'static Mutex<HashMap<(String, String), Option<Root>>> {

@@ -275,3 +275,31 @@ fn a_heal_needs_the_tabs_own_folder() {
     assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0), Some(child));
     k2_daemon::activity_store::unregister(&sid);
 }
+
+/// P1-1: a tab stuck on a subagent a subagent spawned heals on the call of
+/// the conversation at the top (the root the call names), never on the
+/// middle subagent's id.
+#[test]
+fn a_tab_stuck_two_subagents_deep_heals_on_the_top_conversations_call() {
+    let env = Env::new("heal-chain");
+    let ws = tmp_dir("ws-heal-chain");
+    let pid = format!("act3-heal-chain-{}", uuid::Uuid::new_v4());
+    seed_project(&pid, &ws);
+    let sessions = env.home.join(".codex").join("sessions");
+    let cwd = ws.to_string_lossy().into_owned();
+    let root = thread_id(now_ms(), 121);
+    write_rollout(&sessions, &root, &cwd, serde_json::json!("cli"));
+    let sub1 = thread_id(now_ms() + 1, 122);
+    write_rollout(&sessions, &sub1, &cwd, spawned_by(&root));
+    let sub2 = thread_id(now_ms() + 2, 123);
+    write_rollout(&sessions, &sub2, &cwd, spawned_by(&sub1));
+    let sid = uuid::Uuid::new_v4().to_string();
+    register(&sid, "tab-codex-chain", "codex", &ws);
+    activity_transcript::note_conversation(&sid, &sub2);
+    activity_transcript::poll_all_once(now_ms());
+    assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0), Some(sub2.clone()), "set up");
+    assert!(!activity_transcript::recheck_for(&sid, &sub1), "moved onto the middle subagent");
+    assert!(activity_transcript::recheck_for(&sid, &root), "the top conversation's call heals the tab");
+    assert_eq!(activity_transcript::conversation_of(&sid), Some((root, ConversationSource::Adopted)));
+    k2_daemon::activity_store::unregister(&sid);
+}

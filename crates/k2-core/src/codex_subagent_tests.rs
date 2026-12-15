@@ -152,3 +152,52 @@ fn the_parent_must_be_in_the_tabs_own_folder() {
     assert_eq!(root_of_id(&child, &bed.cwd), None, "another folder of the project");
     drop(bed.home);
 }
+
+/// P1-1: a subagent a subagent spawned names its own parent. The lookup
+/// follows the chain to the conversation at the top, and never lands on a
+/// subagent: a chain that breaks (a missing, malformed or other-folder
+/// parent), loops, or runs deeper than MAX_DEPTH leads nowhere.
+#[test]
+fn a_chain_of_subagents_leads_to_the_conversation_at_the_top() {
+    let bed = Bed::new();
+    let t = now_ms();
+    let root = thread_id(t, 91);
+    let sub1 = thread_id(t + 1, 92);
+    let sub2 = thread_id(t + 2, 93);
+    let root_path = write_rollout(&bed.sessions, &root, &bed.cwd, serde_json::json!("cli"));
+    write_rollout(&bed.sessions, &sub1, &bed.cwd, spawned_by(&root));
+    let sub2_path = write_rollout(&bed.sessions, &sub2, &bed.cwd, spawned_by(&sub1));
+    assert_eq!(root_of_id(&sub2, &bed.cwd), Some(Root { id: root.clone(), path: root_path.clone() }));
+    assert_eq!(root_of_rollout(&sub2_path, &bed.cwd), Some(Root { id: root, path: root_path }));
+
+    // The parent is a subagent whose own parent isn't there.
+    let orphan = thread_id(t + 3, 94);
+    let lost = thread_id(t + 4, 95);
+    write_rollout(&bed.sessions, &orphan, &bed.cwd, spawned_by(&thread_id(t + 5, 96)));
+    write_rollout(&bed.sessions, &lost, &bed.cwd, spawned_by(&orphan));
+    assert_eq!(root_of_id(&lost, &bed.cwd), None, "landed on a subagent");
+
+    // A parent id that is not a Codex thread id.
+    let bad = thread_id(t + 6, 97);
+    write_rollout(&bed.sessions, &bad, &bed.cwd, spawned_by("../../sessions/2026/12/01/x"));
+    assert_eq!(root_of_id(&bad, &bed.cwd), None);
+
+    // A loop.
+    let (a, b) = (thread_id(t + 7, 98), thread_id(t + 8, 99));
+    write_rollout(&bed.sessions, &a, &bed.cwd, spawned_by(&b));
+    write_rollout(&bed.sessions, &b, &bed.cwd, spawned_by(&a));
+    assert_eq!(root_of_id(&a, &bed.cwd), None);
+
+    // Deeper than MAX_DEPTH: nowhere. At MAX_DEPTH levels: the top.
+    let top = thread_id(t + 9, 100);
+    write_rollout(&bed.sessions, &top, &bed.cwd, serde_json::json!("cli"));
+    let mut chain = vec![top.clone()];
+    for n in 0..=MAX_DEPTH as u64 {
+        let id = thread_id(t + 10 + n as i64, 101 + n);
+        write_rollout(&bed.sessions, &id, &bed.cwd, spawned_by(chain.last().expect("chain")));
+        chain.push(id);
+    }
+    assert_eq!(root_of_id(&chain[MAX_DEPTH], &bed.cwd).map(|r| r.id), Some(top), "MAX_DEPTH levels");
+    assert_eq!(root_of_id(&chain[MAX_DEPTH + 1], &bed.cwd), None, "one level more");
+    drop(bed.home);
+}

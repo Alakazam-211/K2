@@ -651,7 +651,7 @@ pub(crate) fn autoinject_premint_session_id(
 /// `--resume` / provider grammar). Never the Kessel PTY id.
 /// A `tab-*` Codex launch whose argv resumes one of Codex's own
 /// subagents' ids (a tab a follower before 0.47.6 moved onto one) resumes
-/// the conversation that started it instead. Call it only for a real
+/// the conversation at the top of it instead (`codex_subagent::root_of_id`). Call it only for a real
 /// launch, after the live-session reuse and before the duplicate check.
 /// Returns that conversation when the argv changed.
 pub(crate) fn resume_codex_root(agent_name: &str, cwd: &str, command: Option<&str>, args: &mut [String]) -> Option<String> {

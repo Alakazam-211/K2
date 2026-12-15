@@ -1,0 +1,39 @@
+name: kessel-pty
+description: A bug or question about the kessel-pty crate (the PTY host kessel-ptyd and its client).
+title: "kessel-pty: "
+labels: ["kessel-pty"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A way for another user, or a replaced controller, to read or type into a session, or to make the host crash or grow without bound, is a security issue: please report it privately with "Report a vulnerability" on the Security tab instead of here.
+  - type: input
+    id: version
+    attributes:
+      label: Crate version
+      description: From your Cargo.lock, and the host's `kessel-ptyd --version`.
+      placeholder: "0.1.0, kessel-ptyd 0.3.0 proto 1"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS and version, and how the host runs (launched by your program, a systemd unit, launchd).
+      placeholder: "Ubuntu 24.04, launched by the controller"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead (the error or refusal code). Please leave out terminal output that may hold secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal repro
+      description: The smallest program or command line that shows it, if you have one.
+    validations:
+      required: false

@@ -11,16 +11,23 @@ description = "A small per-user PTY host: owns terminal sessions in its own proc
 readme = "README.md"
 keywords = ["pty", "terminal", "session", "daemon", "unix"]
 categories = ["command-line-interface", "os::unix-apis"]
-# repository = TODO: set when this crate is published.
-# documentation = TODO: set with `repository` (docs.rs by default).
+authors = ["Alakazam Labs"]
+documentation = "https://docs.rs/kessel-pty"
+# The canonical public source is the Steward's call at handoff; until then
+# the crate lives here.
+repository = "https://github.com/Alakazam-211/K2"
+homepage = "https://github.com/Alakazam-211/K2/tree/main/crates/kessel-pty"
+# Publishing is the Kessel Steward's step, after its gate.
 publish = false
 # What goes into the published .crate: the library, the host binary, the
-# example and the licence files. `tests/` stays out.
+# examples, the README, the changelog and the licence files. `tests/` stays
+# out (scripts/kessel/pty-install-rehearsal.sh checks the list).
 include = [
     "/src/**/*.rs",
     "/examples/**/*.rs",
     "/Cargo.toml",
     "/README.md",
+    "/CHANGELOG.md",
     "/LICENSE-APACHE",
     "/LICENSE-MIT",
 ]

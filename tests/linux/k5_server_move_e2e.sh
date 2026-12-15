@@ -614,7 +614,8 @@ check_commands() { # check_commands <name>: k5 and k2 run K5's CLI, in the unit'
             # ~/.local/bin/k5: the same bytes, K5's CLI.
             cmp -s "$(readlink -f "$v")" "$ROOT/usr/local/bin/k5" || fail "$name: $c on PATH=$path is $v, not K5's CLI"
         done
-        v="$(env -i PATH="$path" HOME="$WORK/callerhome" k2 --version 2>&1)" || fail "$name: k2 --version failed on PATH=$path: $v"
+        # As the daemon user (its HOME, K5's connection files in ~/.k2).
+        v="$(env -i PATH="$path" HOME="$H" k2 --version 2>&1)" || fail "$name: k2 --version failed on PATH=$path: $v"
         printf '%s' "$v" | grep -qF "$VER" || fail "$name: k2 --version on PATH=$path says '$v', not K5 $VER"
     done
 }
@@ -667,7 +668,7 @@ $err"; }
 [ "$(rootside)" = "$ORIG" ] || fail "a root-side file isn't as the backup has it"
 [ "$(stat -c '%d:%i' "$H/.k2")" = "$k2_ino" ] && [ -f "$H/.local/state/dev.k5.app/keep-k2-home.json" ] || fail "home after going back"
 ok "back on K2 $K2V: daemon, k5-cli, root helper, unit, k2 and k5 commands restored; the move's drop-in off; ~/.k2 the same folder; keep-k2-home.json stays"
-v="$(env -i PATH="$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" k2 --version 2>&1)"
+v="$(env -i PATH="$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" HOME="$H" k2 --version 2>&1)"
 [ "$v" = "K2 CLI $BELOW" ] || fail "k2 after going back runs '$v', not the stale copy it was"
 k5 daemon install --back-to-k2 "$B"
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "already runs K2 $K2V" || fail "back again: $rc $out $err"

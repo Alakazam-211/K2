@@ -58,7 +58,9 @@ The plain output prints the id (pf_…) that show, retry and cancel take.
 This server keeps what you send in its outbox and sends it to {company}
 when it can. Offline, or while K2's feedback service isn't reachable yet,
 it waits as queued with the reason, and nothing is lost: don't send it
-again, check it with show. After 7 days of trying it is failed. One that
+again, check it with show. On a server not paired with {login} it is
+saved too and waits as queued (needs_connect) until the server is
+paired; then it goes. After 7 days of trying it is failed. One that
 failed because the service couldn't be reached goes again by itself: this
 server checks about once an hour whether the service is taking feedback
 again (it sends nothing to check), and once it is, all of them saved in
@@ -139,10 +141,10 @@ for the flag; 2 a usage or input mistake (bad_category, text_required,
 text_too_long, command_required, bad_command, bad_scope, bad_attach_part,
 platform_needs_agents, bad_follows); 3 refused, nothing saved or changed: disabled,
 agents_off, scope_off, answer_agents_first, agent_limit (with retryAfterSecs),
-diagnostics_need_owner, needs_connect (this server isn't paired with
-{login}), airgap, settings_people_only, admin_only, not_found, wrong_state
-(retry on a row that isn't failed, cancel on one that isn't queued),
-not_your_report, not_sent_yet and ticket_closed (reply). A
+diagnostics_need_owner, airgap, settings_people_only, admin_only,
+not_found, wrong_state (retry on a row that isn't failed, cancel on one
+that isn't queued), not_your_report, not_sent_yet, ticket_closed and
+needs_connect (reply, while this server isn't paired with {login}). A
 refusal prints one JSON line on stderr: {"error": <code>, "hint": <why>}.
 A later refusal by the service shows as refused in list. More:
 k2 study send-feedback.

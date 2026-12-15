@@ -50,7 +50,7 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 
-use k2_core::{log_debug, product_name};
+use k2_core::{cli_name, log_debug, product_name};
 use k2_core::product_feedback::screenshot::Meta as ShotMeta;
 use k2_core::product_feedback::store::{self, Row, State};
 use k2_core::product_feedback::wire::{self, BoxToken, Health, Outcome, Screenshot};
@@ -191,10 +191,32 @@ impl Hold {
             Hold::Disabled => {
                 concat!("Sending feedback to ", product_name!(), " is turned off on this server (Settings → General → Send feedback).").into()
             }
+            // 0.47.6: a report is saved and waits for the pairing; nobody
+            // is sent off to email it instead.
             Hold::NeedsConnect => format!(
-                "This server isn't paired with {LOGIN_NAME}, so it can't prove which server it is and can't send feedback. Copy your text and email {}.",
-                pf::CONTACT_ADDRESS
+                "This server isn't paired with {LOGIN_NAME} yet, so it can't prove which server it is. Your feedback is saved here and is sent once this server is paired ({} connect status).",
+                cli_name!()
             ),
+        }
+    }
+
+    /// Whether a new report is still saved under this hold (it waits as
+    /// `queued` and goes once the hold ends): only `needs_connect`. Air-gap,
+    /// sending turned off and a build with no service refuse it.
+    pub fn saves_new_reports(&self) -> bool {
+        matches!(self, Hold::NeedsConnect)
+    }
+
+    /// The text of a refusal under this hold, when nothing is saved (an
+    /// answer to a report while unpaired; every other hold's message
+    /// already says it as a refusal).
+    pub fn refusal_message(&self) -> String {
+        match self {
+            Hold::NeedsConnect => format!(
+                "This server isn't paired with {LOGIN_NAME}, so it can't prove which server it is, and nothing was saved. Send it again once this server is paired ({} connect status).",
+                cli_name!()
+            ),
+            other => other.message(),
         }
     }
 }

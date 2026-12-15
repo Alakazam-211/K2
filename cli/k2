@@ -64359,7 +64359,7 @@ cmd_schema() {
     {
       "name": "send-feedback",
       "usage": "k2 send-feedback \"<text>\" [--category bug|idea|praise|other] [--scope cli|platform] [--command \"<cmd>\"] [--follows <ticket>] [--diagnostics | --diagnostics-preview] [--yes] [--json]",
-      "description": "Tell Alakazam Labs, K2's makers, about K2 itself (a bug, an idea, praise); not for asking your human (k2 tickets ask). Sent: the category, the text with vault values taken out, person or agent, the client and the K2/OS versions; never your name, workspace, files, chats or tokens. The server keeps it in an outbox and sends it when it can (queued with the reason while K2's feedback service isn't reachable yet). Agents: only after a person on the server said yes (settings --agents off|cli|all, --attach), with --scope cli --command \"<the command you ran>\" or --scope platform; 1 in any 60 s and 3 in any 24 h per workspace, 10 in any 24 h for the server; no contact email. Text from stdin with -. Subcommands: list [--state S] and show <id> (each with Alakazam Labs's status and replies), retry <id>, cancel <id>, replies [--unread] [--mark-read], reply <id> \"<text>\", settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off]. --follows <ticket> says it still happens after Alakazam Labs closed that report of yours. POST /cli/product-feedback/send. Exit 2 for a usage mistake (command_required, bad_command, bad_scope, bad_follows). Exit 3 when refused, nothing saved (disabled, agents_off, scope_off, agent_limit, diagnostics_need_owner, needs_connect, airgap). Not k2 feedback (that asks your human). k2 study send-feedback.",
+      "description": "Tell Alakazam Labs, K2's makers, about K2 itself (a bug, an idea, praise); not for asking your human (k2 tickets ask). Sent: the category, the text with vault values taken out, person or agent, the client and the K2/OS versions; never your name, workspace, files, chats or tokens. The server keeps it in an outbox and sends it when it can (queued with the reason while K2's feedback service isn't reachable yet). Agents: only after a person on the server said yes (settings --agents off|cli|all, --attach), with --scope cli --command \"<the command you ran>\" or --scope platform; 1 in any 60 s and 3 in any 24 h per workspace, 10 in any 24 h for the server; no contact email. Text from stdin with -. Subcommands: list [--state S] and show <id> (each with Alakazam Labs's status and replies), retry <id>, cancel <id>, replies [--unread] [--mark-read], reply <id> \"<text>\", settings [--enabled on|off] [--agents off|cli|all] [--attach <parts>|none|all] [--agent-diagnostics on|off]. --follows <ticket> says it still happens after Alakazam Labs closed that report of yours. POST /cli/product-feedback/send. Exit 2 for a usage mistake (command_required, bad_command, bad_scope, bad_follows). Exit 3 when refused, nothing saved (disabled, agents_off, scope_off, agent_limit, diagnostics_need_owner, airgap). On a server not paired with K2 Connect it is saved and waits as queued (needs_connect) until the server is paired. Not k2 feedback (that asks your human). k2 study send-feedback.",
       "args": [{"name": "text", "required": true, "description": "What to tell Alakazam Labs (1 to 20,000 bytes); - reads stdin."}],
       "flags": [
         {"name": "--category", "arg": "bug|idea|praise|other", "description": "Default other."},
@@ -71856,7 +71856,9 @@ The plain output prints the id (pf_…) that show, retry and cancel take.
 This server keeps what you send in its outbox and sends it to Alakazam Labs
 when it can. Offline, or while K2's feedback service isn't reachable yet,
 it waits as queued with the reason, and nothing is lost: don't send it
-again, check it with show. After 7 days of trying it is failed. One that
+again, check it with show. On a server not paired with K2 Connect it is
+saved too and waits as queued (needs_connect) until the server is
+paired; then it goes. After 7 days of trying it is failed. One that
 failed because the service couldn't be reached goes again by itself: this
 server checks about once an hour whether the service is taking feedback
 again (it sends nothing to check), and once it is, all of them saved in
@@ -71937,10 +71939,10 @@ for the flag; 2 a usage or input mistake (bad_category, text_required,
 text_too_long, command_required, bad_command, bad_scope, bad_attach_part,
 platform_needs_agents, bad_follows); 3 refused, nothing saved or changed: disabled,
 agents_off, scope_off, answer_agents_first, agent_limit (with retryAfterSecs),
-diagnostics_need_owner, needs_connect (this server isn't paired with
-K2 Connect), airgap, settings_people_only, admin_only, not_found, wrong_state
-(retry on a row that isn't failed, cancel on one that isn't queued),
-not_your_report, not_sent_yet and ticket_closed (reply). A
+diagnostics_need_owner, airgap, settings_people_only, admin_only,
+not_found, wrong_state (retry on a row that isn't failed, cancel on one
+that isn't queued), not_your_report, not_sent_yet, ticket_closed and
+needs_connect (reply, while this server isn't paired with K2 Connect). A
 refusal prints one JSON line on stderr: {"error": <code>, "hint": <why>}.
 A later refusal by the service shows as refused in list. More:
 k2 study send-feedback.
@@ -117308,7 +117310,9 @@ This server keeps every submission in its outbox and sends it to Alakazam Labs w
 - **refused**: the service understood and said no (it names the code). Not retried, and retry doesn't apply: fix what it says and send a new one.
 - `k2 send-feedback cancel <id>` stops a queued one.
 
-Nothing leaves while air-gap is on (`airgap`), while the owner turned sending off (`disabled`), or on a server not paired with K2 Connect (`needs_connect`): the refusal says so and nothing is saved. Tell your human; people can email hello@alakazamlabs.com instead.
+On a server not paired with K2 Connect, what you send is saved and waits as **queued** (`needs_connect`): it goes once the server is paired (`k2 connect status`), and it isn't failed for waiting. Don't send it again.
+
+Nothing leaves while air-gap is on (`airgap`) or while the owner turned sending off (`disabled`): the refusal says so and nothing is saved. Tell your human; people can email hello@alakazamlabs.com instead.
 
 ## Kept
 

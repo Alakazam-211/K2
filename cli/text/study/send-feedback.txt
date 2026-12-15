@@ -55,7 +55,9 @@ This server keeps every submission in its outbox and sends it to {company} when 
 - **refused**: the service understood and said no (it names the code). Not retried, and retry doesn't apply: fix what it says and send a new one.
 - `k2 send-feedback cancel <id>` stops a queued one.
 
-Nothing leaves while air-gap is on (`airgap`), while the owner turned sending off (`disabled`), or on a server not paired with {login} (`needs_connect`): the refusal says so and nothing is saved. Tell your human; people can email {contact_email} instead.
+On a server not paired with {login}, what you send is saved and waits as **queued** (`needs_connect`): it goes once the server is paired (`k2 connect status`), and it isn't failed for waiting. Don't send it again.
+
+Nothing leaves while air-gap is on (`airgap`) or while the owner turned sending off (`disabled`): the refusal says so and nothing is saved. Tell your human; people can email {contact_email} instead.
 
 ## Kept
 

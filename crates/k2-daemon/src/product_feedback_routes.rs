@@ -638,10 +638,17 @@ fn scope_off() -> CliResponse {
 
 /// Why `c` may not send now (PF7, PF8, PF14, PF19, and the agent opt-in:
 /// no agent switch on), as the refusal. The scope is checked after.
-fn send_gate(c: &Caller, policy: &settings::AgentPolicy) -> Option<CliResponse> {
+///
+/// `saves_while_held`: a new report (0.47.6) is saved under a hold that
+/// [`drain::Hold::saves_new_reports`] (no Connect pairing): it waits as
+/// `queued` and goes once the server is paired. An answer to a report
+/// passes `false` and is refused as before.
+fn send_gate(c: &Caller, policy: &settings::AgentPolicy, saves_while_held: bool) -> Option<CliResponse> {
     if let Some(h) = drain::hold() {
-        let status = if h == drain::Hold::NeedsConnect { "409 Conflict" } else { "403 Forbidden" };
-        return Some(refuse(status, h.code(), h.message()));
+        if !(saves_while_held && h.saves_new_reports()) {
+            let status = if h == drain::Hold::NeedsConnect { "409 Conflict" } else { "403 Forbidden" };
+            return Some(refuse(status, h.code(), h.refusal_message()));
+        }
     }
     if c.is_agent() && !policy.cli {
         return Some(agents_off());
@@ -727,7 +734,7 @@ fn send(c: &Caller, body: &[u8]) -> CliResponse {
         return people_only();
     }
     let policy = settings::load().agent_policy();
-    if let Some(r) = send_gate(c, &policy) {
+    if let Some(r) = send_gate(c, &policy, true) {
         return r;
     }
     // An agent's scope (a person's report has none; one sent is ignored).
@@ -895,11 +902,18 @@ fn send(c: &Caller, body: &[u8]) -> CliResponse {
     }
     emit_row(&row.id, State::Queued, None);
     drain::kick();
+    // Saved under a hold (no Connect pairing): say why it waits.
+    let held = drain::hold().filter(drain::Hold::saves_new_reports);
+    let message = match &held {
+        Some(h) => h.message(),
+        None => format!("Saved on this server; it sends to {} as soon as it can.", k2_core::brand::COMPANY_NAME),
+    };
     ok(json!({
         "id": row.id,
         "state": row.state.as_str(),
+        "held": held.as_ref().map(drain::Hold::code),
         "service": service_json(),
-        "message": format!("Saved on this server; it sends to {} as soon as it can.", k2_core::brand::COMPANY_NAME),
+        "message": message,
     }))
 }
 
@@ -989,7 +1003,7 @@ fn reply(c: &Caller, body: &[u8]) -> CliResponse {
         Err(r) => return r,
     };
     let policy = settings::load().agent_policy();
-    if let Some(r) = send_gate(c, &policy) {
+    if let Some(r) = send_gate(c, &policy, false) {
         return r;
     }
     let id = b.id.as_deref().unwrap_or("").trim().to_string();
@@ -1461,6 +1475,9 @@ fn settings_get(c: &Caller) -> CliResponse {
     let hold = drain::hold();
     let agent_off = c.is_agent() && !policy.cli;
     let (can_send, why, message) = match (&hold, agent_off) {
+        // No Connect pairing (0.47.6): a send is saved and waits, so it
+        // can be sent; `why` and `message` say why it waits.
+        (Some(h), false) if h.saves_new_reports() => (true, Some(h.code()), Some(h.message())),
         (Some(h), _) => (false, Some(h.code()), Some(h.message())),
         (None, true) => (
             false,

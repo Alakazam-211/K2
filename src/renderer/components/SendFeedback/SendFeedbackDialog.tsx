@@ -242,10 +242,14 @@ export default function SendFeedbackDialog(): React.JSX.Element {
     : settings && !settings.canSend
       ? settings.message ?? `This server can't send feedback now. Copy your text and email ${CONTACT_ADDRESS}.`
       : null
+  // A send that is saved and waits (0.47.6: no Connect pairing yet) says
+  // why; the service's own state otherwise.
   const serviceLine =
-    settings?.canSend && (settings.service.state === 'unreachable' || settings.service.state === 'paused' || settings.service.state === 'limited')
-      ? settings.service.message
-      : null
+    settings?.canSend && settings.why && settings.message
+      ? settings.message
+      : settings?.canSend && (settings.service.state === 'unreachable' || settings.service.state === 'paused' || settings.service.state === 'limited')
+        ? settings.service.message
+        : null
 
   const toggleRemember = async (on: boolean): Promise<void> => {
     try {

@@ -26,8 +26,9 @@
 //!   change them; each key that changes is one auth audit row (who, the
 //!   key, old to new), none for a refusal, a no-op or a Member's own
 //!   remembered choice;
-//! - `needs_connect`, `disabled` and air-gap refuse a send, and air-gap
-//!   holds what is queued;
+//! - `disabled` and air-gap refuse a send, and air-gap holds what is
+//!   queued; on a server not paired with Connect a send is saved and held
+//!   (`needs_connect`) and goes once the server is paired (0.47.6);
 //! - diagnostics: nothing without the tick, the preview is scrubbed, the
 //!   sent sections are the previewed bytes minus what was left out, a draft
 //!   is the caller's own and goes once sent, agents need the owner's
@@ -923,21 +924,44 @@ async fn needs_connect_disabled_and_airgap() {
     let e = setup(false);
     let port = e.port;
 
+    // 0.47.6: a server not paired with Connect saves the report and
+    // holds it; it goes once the server is paired. Nobody is told to
+    // email it instead.
+    empty_outbox();
     let (_, v) = call(port, "GET", &q("/cli/product-feedback/settings", OWNER), None);
-    assert_eq!((v["canSend"].clone(), v["why"].clone()), (json!(false), json!("needs_connect")), "{v}");
-    assert!(v["message"].as_str().unwrap().contains("hello@alakazamlabs.com"), "{v}");
-    // The tests in this binary share one database: count, don't expect empty.
+    assert_eq!((v["canSend"].clone(), v["why"].clone()), (json!(true), json!("needs_connect")), "{v}");
+    let message = v["message"].as_str().expect("a message says why it waits").to_string();
+    assert!(message.contains("saved") && !message.contains('@'), "{message}");
     let outbox_rows = || -> i64 {
         let db = k2_core::db::shared();
         let conn = db.lock();
         conn.query_row("SELECT COUNT(*) FROM product_feedback_outbox", [], |r| r.get(0)).unwrap()
     };
-    let before = outbox_rows();
     let (s, v) = send(port, OWNER, json!({"text": "unpaired"}));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((v["state"].clone(), v["held"].clone()), (json!("queued"), json!("needs_connect")), "{v}");
+    assert!(!v["message"].as_str().expect("a held send says why it waits").contains('@'), "{v}");
+    assert_eq!(outbox_rows(), 1, "the report is stored");
+    let held = v["id"].as_str().expect("an id").to_string();
+    // The send's own kick holds it; a pass made due again holds it too.
+    wait_row(port, OWNER, &held, "held", |it| it["error"] == json!("needs_connect"));
+    due_now(&held);
+    assert_eq!(drain_now(), Pass::Held("needs_connect"));
+    let it = show(port, OWNER, &held);
+    assert_eq!((it["state"].clone(), it["error"].clone(), it["attempts"].clone()), (json!("queued"), json!("needs_connect"), json!(0)), "{it}");
+    assert!(e.intake.requests().is_empty(), "nothing leaves an unpaired server");
+    // An answer to a report is still refused while unpaired (nothing is
+    // saved for it), and it doesn't say to email either.
+    let (s, v) = call(port, "POST", &q("/cli/product-feedback/reply", OWNER), Some(json!({"id": held, "text": "more"})));
     assert_eq!((s, v["error"].clone()), (409, json!("needs_connect")), "{v}");
-    assert_eq!(outbox_rows(), before, "nothing stored");
+    assert!(!v["message"].as_str().expect("a refusal says why").contains('@'), "{v}");
 
+    // Paired: the same row goes, once.
     seed_tunnel();
+    due_now(&held);
+    drain_now();
+    wait_row(port, OWNER, &held, "sent once paired", |it| it["state"] == json!("sent"));
+    assert_eq!(e.intake.requests().len(), 1, "sent once");
     let (s, _) = call(port, "POST", &q("/cli/product-feedback/settings", OWNER), Some(json!({"enabled": false})));
     assert_eq!(s, 200);
     let (s, v) = send(port, OWNER, json!({"text": "off"}));

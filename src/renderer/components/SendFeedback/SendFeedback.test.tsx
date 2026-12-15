@@ -243,6 +243,7 @@ describe('the dialog', () => {
   })
 
   it('a server that can\'t send says why and offers Copy as text', async () => {
+    // A daemon before 0.47.6 answered canSend: false for no Connect pairing.
     h.settings = { ...CAN_SEND, canSend: false, why: 'needs_connect', message: "This server isn't paired with K2 Connect." }
     render(<SendFeedbackDialog />)
     await waitFor(() => expect(screen.getByTestId('send-feedback-unavailable').textContent).toContain("isn't paired with K2 Connect"))
@@ -250,6 +251,20 @@ describe('the dialog', () => {
     fireEvent.change(screen.getByTestId('send-feedback-text'), { target: { value: 'kept' } })
     expect((screen.getByTestId('send-feedback-send') as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByTestId('send-feedback-copy') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('a server not paired with Connect still sends: it is saved and waits, and says so', async () => {
+    h.settings = {
+      ...CAN_SEND,
+      canSend: true,
+      why: 'needs_connect',
+      message: "This server isn't paired with K2 Connect yet, so it can't prove which server it is. Your feedback is saved here and is sent once this server is paired (k2 connect status).",
+    }
+    render(<SendFeedbackDialog />)
+    await waitFor(() => expect(screen.getByTestId('send-feedback-service').textContent).toContain('saved here and is sent once'))
+    expect(screen.queryByTestId('send-feedback-unavailable')).toBeNull()
+    fireEvent.change(screen.getByTestId('send-feedback-text'), { target: { value: 'from an unpaired server' } })
+    expect((screen.getByTestId('send-feedback-send') as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('the service not reachable yet is said plainly', async () => {

@@ -469,16 +469,15 @@ fn every_reattach_fences_its_backlog_and_bumps_the_generation() {
     let after = t.status().summary();
     assert!(after.gen > before.gen);
     assert_eq!(after.hint, before.hint);
-    // A blocked report in that backlog is dropped, and since its effect is
-    // unknown, no older record is trusted either.
+    // A blocked report in that backlog is discarded with no effect: the
+    // live record stays, nothing is published.
     t.feed(300, &frame("state=blocked:kind=permission"), false);
-    let s = t.status().summary();
-    assert_eq!(s.hint, None);
-    assert!(s.gen > after.gen);
-    assert_eq!(t.status().records(), 0);
+    assert_eq!(t.status().summary(), after);
+    assert_eq!(t.status().records(), 1);
     // Live bytes after the backlog count again.
-    t.feed(500, &frame("state=done"), false);
-    assert_eq!(t.status().summary().hint, hint(OscHintState::Done, None, None));
+    t.feed(500, &frame("state=done:id=d"), false);
+    assert_eq!(t.status().summary().hint, hint(OscHintState::Working, None, None));
+    assert_eq!(t.status().records(), 2);
 }
 
 #[test]
@@ -670,7 +669,7 @@ fn an_aborted_osc_leaves_no_bytes_behind() {
 }
 
 /// One read that straddles a reattach fence: a report below the fence is
-/// dropped (and clears what was there), a report after it in the same read
+/// discarded (what was there stays), a report after it in the same read
 /// still counts.
 #[test]
 fn a_read_straddling_the_fence_keeps_the_live_report_after_it() {
@@ -688,6 +687,41 @@ fn a_read_straddling_the_fence_keeps_the_live_report_after_it() {
     // at 1000, the live frame starts there.
     t.feed(900, &chunk, false);
     assert_eq!(t.status().summary().hint, hint(OscHintState::Working, None, Some(3)));
-    assert_eq!(t.status().records(), 1, "the old record and the backlog's are gone, the live one stays");
+    assert_eq!(t.status().records(), 2, "the old record stays, the backlog's never came, the live one counts");
 }
 
+/// A contiguous reattach (nothing lost): nothing in the backlog changes a
+/// record or publishes, whatever it holds: a valid report, a malformed
+/// clear, a root clear, a prompt, a reset, a frame split across reads and
+/// a frame that starts in the backlog and ends after the fence.
+#[test]
+fn a_contiguous_backlog_never_changes_live_records() {
+    let mut t = tap(true, 0);
+    t.feed(0, &frame("state=done:id=keep"), false);
+    t.feed(100, &frame("state=error:id=also"), false);
+    t.reattach(false, 10_000);
+    let before = t.status().summary();
+    let mut backlog = Vec::new();
+    backlog.extend_from_slice(&frame("state=blocked:kind=auth"));
+    backlog.extend_from_slice(&frame("state=clear:id="));
+    backlog.extend_from_slice(&frame("state=clear:id=keep"));
+    backlog.extend_from_slice(&frame("state=clear"));
+    backlog.extend_from_slice(b"\x1b]133;A\x07");
+    backlog.extend_from_slice(b"\x1bc");
+    let split = frame("state=clear:id=also");
+    let mut pos = 1_000u64;
+    t.feed(pos, &backlog, false);
+    pos += backlog.len() as u64;
+    t.feed(pos, &split[..6], false);
+    pos += 6;
+    t.feed(pos, &split[6..], false);
+    pos += (split.len() - 6) as u64;
+    // A frame whose ESC is the last fenced byte.
+    let straddle = frame("state=clear");
+    let start = 10_000 - 1;
+    t.feed(start, &straddle, false);
+    assert!(pos < start);
+    assert_eq!(t.status().summary(), before, "no publish from the backlog");
+    assert_eq!(t.status().records(), 2, "both live records stay");
+    assert_eq!(t.status().summary().hint, hint(OscHintState::Error, None, None));
+}

@@ -42,7 +42,7 @@ use tokio::sync::broadcast;
 use k2_core::activity::{fold, Change, Display, Evidence, KeyInput, Row, RowFacts, TitleSignal, TurnEnded};
 use k2_core::log_debug;
 use k2_core::session::SessionId;
-use k2_core::terminal::osc_status::OscHint;
+use k2_core::terminal::osc_status::{OscHint, OscStatus, OscSummary};
 
 use crate::hook_ingest::IngestEvent;
 
@@ -699,20 +699,29 @@ fn refresh_osc_hint(e: &mut Entry) -> bool {
     true
 }
 
-/// The session's IO loop published a new OSC 7501 summary (`gen`, the
-/// folded `hint`). `ready`: the session counts reports (an adopted one
-/// only after its row was restored). Never touches the row: a changed
-/// hint goes out as a hint-only `activity_changed` (no turn end; a turn
-/// end already waiting in the coalescer is kept).
-pub fn apply_osc_hint(session_id: &str, gen: u64, hint: Option<OscHint>, ready: bool) {
+/// The session's observer delivers an OSC 7501 summary it read from the
+/// session's source (`osc`). It is committed only while it is still the
+/// source's current value: checked here, under the store lock, against the
+/// source's current summary (generation, hint) and its closed state. A
+/// value the source has since replaced (a reset, a gap, a close, a newer
+/// report) is refused; the newer value is already on its way to the
+/// observer. Lock order: store, then the source's channel (the source never
+/// takes the store lock). Readiness (an adopted session only after its row
+/// was restored) is read here too. Never touches the row: a changed hint
+/// goes out as a hint-only `activity_changed` (no turn end; a turn end
+/// already waiting in the coalescer is kept).
+pub fn apply_osc_hint(session_id: &str, osc: &OscStatus, delivered: &OscSummary) {
     let changed = {
         let mut st = store().lock();
         let Some(entry) = st.rows.get_mut(session_id) else { return };
-        if gen < entry.osc.gen || entry.osc.exited {
+        if entry.osc.exited || delivered.gen < entry.osc.gen {
             return;
         }
-        entry.osc.gen = gen;
-        entry.osc.reported = if ready { hint } else { None };
+        if *delivered != osc.summary() || (osc.is_closed() && delivered.hint.is_some()) {
+            return;
+        }
+        entry.osc.gen = delivered.gen;
+        entry.osc.reported = if osc.is_ready() { delivered.hint } else { None };
         refresh_osc_hint(entry)
     };
     if changed {
@@ -1315,6 +1324,42 @@ mod tests {
         Some(OscHint { state: OscHintState::Waiting, kind: Some(OscBlockedKind::Permission), progress: None })
     }
 
+    /// A session's OSC 7501 source, fed through a real tap (live from its
+    /// first byte), and the observer's delivery of its current summary.
+    struct Src {
+        tap: k2_core::terminal::osc_status::OscTap,
+        pos: u64,
+    }
+
+    impl Src {
+        fn new() -> Self {
+            Self { tap: k2_core::terminal::osc_status::OscTap::new(OscStatus::new(true), 0), pos: 0 }
+        }
+
+        fn report(&mut self, payload: &str) -> &mut Self {
+            let f = format!("\x1b]7501;{payload}\x07");
+            self.tap.feed(self.pos, f.as_bytes(), false);
+            self.pos += f.len() as u64;
+            self
+        }
+
+        fn status(&self) -> &OscStatus {
+            self.tap.status()
+        }
+
+        fn deliver(&self, sid: &str) {
+            apply_osc_hint(sid, self.status(), &self.status().summary());
+        }
+
+        /// A waiting (permission) report, delivered.
+        fn waiting(sid: &str) -> Self {
+            let mut src = Self::new();
+            src.report("state=blocked:kind=permission");
+            src.deliver(sid);
+            src
+        }
+    }
+
     fn reg(sid: &str, program: &str) {
         register(SessionFacts { session_id: sid.into(), agent_name: format!("tab-{sid}"), cwd: None, program: Some(program.into()) });
     }
@@ -1348,18 +1393,18 @@ mod tests {
             let harness = with_row(&sid, |r| r.facts.harness.clone()).expect("row");
             assert_eq!(&harness, provider, "{program}");
             assert!(harness_has_verified_status(&harness));
-            apply_osc_hint(&sid, 1, waiting(), true);
+            let src = Src::waiting(&sid);
             assert_eq!(osc_hint(&sid), None, "{provider}: before any evidence");
             apply(&sid, Evidence::LegacyHook("start"));
-            apply_osc_hint(&sid, 2, waiting(), true);
+            src.deliver(&sid);
             assert_eq!(osc_hint(&sid), None, "{provider}: mid-turn");
             apply(&sid, Evidence::LegacyHook("stop"));
-            apply_osc_hint(&sid, 3, waiting(), true);
+            src.deliver(&sid);
             assert_eq!(osc_hint(&sid), None, "{provider}: after a verified end");
             let row = with_row(&sid, |r| r.clone()).expect("row");
             let stale = carried_body(row, now_ms() - CARRIED_ROW_MAX_AGE_MS - 1).expect("serialize");
             assert!(!restore_from(&sid, &stale, now_ms()), "a stale carried row is not restored");
-            apply_osc_hint(&sid, 4, waiting(), true);
+            src.deliver(&sid);
             assert_eq!(osc_hint(&sid), None, "{provider}: after a stale carried row");
             assert_eq!(row_json(&sid).expect("row")["oscHint"], serde_json::Value::Null);
             unregister(&sid);
@@ -1384,7 +1429,7 @@ mod tests {
             with_row(sid, |r| r.evidence_source).expect("row"),
             keep_awake_view().into_iter().find(|(s, _, _)| s == sid).map(|(_, a, _)| a),
         );
-        apply_osc_hint(sid, 1, waiting(), true);
+        let _src = Src::waiting(sid);
         assert_eq!(osc_hint(sid), waiting());
         let after = row_json(sid).expect("row");
         assert_eq!(after["oscHint"], serde_json::json!({ "state": "waiting", "kind": "permission" }));
@@ -1414,11 +1459,11 @@ mod tests {
         for (i, ev) in [Evidence::LegacyHook("stop"), Evidence::TranscriptTurnEnd, Evidence::TranscriptInterrupt].into_iter().enumerate() {
             let sid = format!("7501cccc-0000-4000-8000-00000000000{i}");
             reg(&sid, "mytui");
-            apply_osc_hint(&sid, 1, waiting(), true);
+            let mut src = Src::waiting(&sid);
             assert_eq!(osc_hint(&sid), waiting());
             apply(&sid, ev);
             assert_eq!(osc_hint(&sid), None, "{ev:?} clears it");
-            apply_osc_hint(&sid, 2, waiting(), true);
+            src.report("state=blocked:kind=permission:id=again").deliver(&sid);
             assert_eq!(osc_hint(&sid), None, "{ev:?}: never again");
             unregister(&sid);
         }
@@ -1433,7 +1478,7 @@ mod tests {
         let _db = k2_core::db::init_for_tests();
         let sid = "7501dddd-0000-4000-8000-000000000001";
         reg(sid, "mytui");
-        apply_osc_hint(sid, 1, waiting(), true);
+        let _src = Src::waiting(sid);
         assert_eq!(osc_hint(sid), waiting());
         apply(sid, Evidence::Title(TitleSignal::Working));
         assert_eq!(row_json(sid).expect("row")["display"], "working");
@@ -1444,34 +1489,70 @@ mod tests {
         unregister(sid);
     }
 
-    /// Old generations, a session not ready yet, and anything after the
-    /// PTY's exit are refused.
+    /// Only the source's current value is committed: a summary the source
+    /// replaced (reset, gap, close) before it reached the store is refused,
+    /// and the current clear is taken. A flood ending in a clear leaves the
+    /// clear. Anything after the PTY's exit is refused.
     #[test]
-    fn stale_unready_and_post_exit_summaries_are_refused() {
+    fn only_the_sources_current_summary_is_committed() {
         let _g = LOCK.lock();
         k2_core::test_isolation::assert_no_prod_env();
         let _db = k2_core::db::init_for_tests();
         let sid = "7501eeee-0000-4000-8000-000000000001";
         reg(sid, "mytui");
-        apply_osc_hint(sid, 5, waiting(), false);
-        assert_eq!(osc_hint(sid), None, "not ready (adoption not restored)");
-        apply_osc_hint(sid, 5, waiting(), true);
+
+        // The observer read a waiting summary, then the stream had a gap
+        // before that clone reached the store.
+        let mut src = Src::new();
+        src.report("state=blocked:kind=permission");
+        let old = src.status().summary();
+        assert!(old.hint.is_some());
+        src.tap.reattach(true, src.pos + 100);
+        apply_osc_hint(sid, src.status(), &old);
+        assert_eq!(osc_hint(sid), None, "an obsolete clone is refused");
+        src.deliver(sid);
+        assert_eq!(osc_hint(sid), None, "the current clear is taken");
+
+        // Shown, then a newer report replaces it: the old clone can't win.
+        src.pos += 100;
+        src.report("state=blocked:kind=permission");
+        src.deliver(sid);
         assert_eq!(osc_hint(sid), waiting());
-        let busy = Some(OscHint { state: OscHintState::Working, kind: None, progress: Some(10) });
-        apply_osc_hint(sid, 4, busy, true);
-        assert_eq!(osc_hint(sid), waiting(), "an older generation is ignored");
-        // A flood ending in a clear: the clear stands.
-        for g in 6..200 {
-            apply_osc_hint(sid, g, busy, true);
-        }
-        apply_osc_hint(sid, 200, None, true);
+        let shown = src.status().summary();
+        src.report("state=working:progress=10");
+        apply_osc_hint(sid, src.status(), &shown);
+        assert_eq!(osc_hint(sid), waiting(), "a stale clone changes nothing");
+        src.deliver(sid);
+        assert_eq!(osc_hint(sid).map(|h| h.state), Some(OscHintState::Working));
+
+        // A clone held across a close is refused; the close's clear is taken.
+        let before_close = src.status().summary();
+        src.tap.close();
+        apply_osc_hint(sid, src.status(), &before_close);
+        assert_eq!(osc_hint(sid).map(|h| h.state), Some(OscHintState::Working), "refused, not applied");
+        src.deliver(sid);
         assert_eq!(osc_hint(sid), None);
-        apply_osc_hint(sid, 201, waiting(), true);
+
+        unregister(sid);
+
+        // Another session (its own source). A flood ending in a clear: the
+        // clear stands.
+        let sid = "7501eeee-0000-4000-8000-000000000002";
+        reg(sid, "mytui");
+        let mut src = Src::new();
+        for i in 0..200 {
+            src.report(&format!("state=working:progress={}", i % 101));
+        }
+        src.report("state=clear").deliver(sid);
+        assert_eq!(osc_hint(sid), None);
+
+        // After the PTY's exit nothing shows, even a current report.
+        src.report("state=blocked:kind=permission").deliver(sid);
+        assert_eq!(osc_hint(sid), waiting());
         apply(sid, Evidence::PtyExited);
         assert_eq!(osc_hint(sid), None, "the exit wins");
-        apply_osc_hint(sid, 999, waiting(), true);
+        src.report("state=blocked:kind=question").deliver(sid);
         assert_eq!(osc_hint(sid), None, "late reports after the exit never show");
         unregister(sid);
     }
 }
-

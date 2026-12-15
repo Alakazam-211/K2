@@ -987,7 +987,7 @@ mod tests {
     #[test]
     fn a_hint_only_change_keeps_a_pending_turn_end() {
         use k2_core::activity::{Outcome, Reason};
-        use k2_core::terminal::osc_status::{OscHint, OscHintState};
+        use k2_core::terminal::osc_status::{OscStatus, OscTap};
         k2_core::test_isolation::assert_no_prod_env();
         let _db = k2_core::db::init_for_tests();
         let sid = "7501ffff-0000-4000-8000-000000000001";
@@ -1003,7 +1003,10 @@ mod tests {
         let end = TurnEnded { outcome: Outcome::Success, reason: Reason::TurnDone, at: t0 + 10 };
         assert!(p.on_change(sid, Some(end), t0 + 10), "inside the window: coalesced");
         // The hint changes (as `note_hint_changed` reports it).
-        activity_store::apply_osc_hint(sid, 1, Some(OscHint { state: OscHintState::Working, kind: None, progress: None }), true);
+        let osc = OscStatus::new(true);
+        let mut tap = OscTap::new(std::sync::Arc::clone(&osc), 0);
+        tap.feed(0, b"\x1b]7501;state=working\x07", false);
+        activity_store::apply_osc_hint(sid, &osc, &osc.summary());
         assert!(p.on_change(sid, None, t0 + 20));
         assert_eq!(p.pending.get(sid).and_then(|x| x.turn_ended), Some(end), "the real turn end is kept");
         // The trailing frame carries the turn end and the hint.
@@ -1013,4 +1016,3 @@ mod tests {
         activity_store::unregister(sid);
     }
 }
-

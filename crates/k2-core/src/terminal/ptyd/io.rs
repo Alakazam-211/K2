@@ -597,11 +597,13 @@ impl<L: EventListener> Loop<L> {
         if bytes.is_empty() {
             return;
         }
+        // OSC 7501 first: liveness and readiness are sampled as the bytes
+        // arrive, not after waiting on the Term lock.
+        self.osc.feed(self.shadow.pos(), bytes, !is_live);
         {
             let mut t = self.term.lock();
             self.parser.advance(&mut *t, bytes);
         }
-        self.osc.feed(self.shadow.pos(), bytes, !is_live);
         self.shadow.feed(bytes);
         self.pos.store(self.shadow.pos(), Ordering::Release);
     }

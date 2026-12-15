@@ -125,7 +125,7 @@ fn emit_status(session_id: &str, status: Activity) {
 /// OSC 7501: hand the session's latest program-status summary to the
 /// activity store, and return when its next shown record's time runs out.
 fn deliver_osc(session_id: &str, osc: &OscStatus, summary: &OscSummary) -> Option<tokio::time::Instant> {
-    crate::activity_store::apply_osc_hint(session_id, summary.gen, summary.hint, osc.is_ready());
+    crate::activity_store::apply_osc_hint(session_id, osc, summary);
     summary.next_expiry.map(tokio::time::Instant::from_std)
 }
 

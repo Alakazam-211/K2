@@ -832,18 +832,6 @@ impl OscStatus {
         self.publish(&mut inner, now);
     }
 
-    /// A status frame was dropped (not live): what it would have changed
-    /// is unknown, so no older record is trusted either.
-    fn invalidate(&self, now: Instant) {
-        let mut inner = self.inner.lock();
-        if inner.table.is_empty() {
-            return;
-        }
-        inner.gen += 1;
-        inner.table.clear_all();
-        self.publish(&mut inner, now);
-    }
-
     /// Stop or exit: nothing more is accepted and the hint clears.
     /// Idempotent.
     pub fn close(&self) {
@@ -898,14 +886,13 @@ impl OscTap {
         };
         let status = &self.status;
         let now = Instant::now();
-        // Frames come out in stream order, so a dropped one invalidates the
-        // table right where it sits: a live frame later in the same read
-        // (past the fence) still counts.
+        // A frame below the fence (or before ready, or after close) is
+        // discarded with no effect at all; a live frame later in the same
+        // read (past the fence) still counts. Only a real gap clears the
+        // table ([`Self::reattach`] with `lost`).
         self.scanner.feed(bytes, live_from, &mut |ev, live| {
             if live {
                 status.apply(ev, now);
-            } else if !matches!(ev, ScanEvent::Query) {
-                status.invalidate(now);
             }
         });
     }

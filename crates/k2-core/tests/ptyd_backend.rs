@@ -593,6 +593,27 @@ fn a_query_is_never_answered_and_da1_still_is() {
     }
 }
 
+/// Passive: a query alone, with nothing after it, gets no answer at all
+/// (the child reads with a 2 s timeout and records what came).
+#[test]
+fn a_query_alone_gets_silence_on_both_backends() {
+    let _g = setup();
+    for survive in [true, false] {
+        let out = home().join(format!("osc-silent-{survive}"));
+        let _ = std::fs::remove_file(&out);
+        let mut c = cfg(&format!(
+            "stty raw -echo min 0 time 20; printf '\\033]7501;?\\007'; dd bs=1 count=16 of='{}' 2>/dev/null; printf 'read-done'; sleep 30",
+            out.display()
+        ));
+        c.survive = survive;
+        let s = DaemonPtySession::spawn(c).expect("spawn");
+        wait_screen(&s, "read-done", Duration::from_secs(15));
+        let got = std::fs::read(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+        assert!(got.is_empty(), "{}: bytes reached the child after a bare query: {got:?}", s.backend_name());
+        s.kill();
+    }
+}
+
 /// Adoption: a report in the replayed ring never shows; a report the
 /// program prints live but before the row is restored never leaks through
 /// a later refold; a live report after that shows.

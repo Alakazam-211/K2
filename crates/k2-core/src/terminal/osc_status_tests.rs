@@ -46,9 +46,9 @@ fn id_segments_allow_plus_and_hold_to_32_bytes_8_deep_128_total() {
     let seg32 = "a".repeat(32);
     assert!(report(&format!("state=working:id={seg32}")).is_ok());
     assert_eq!(report(&format!("state=working:id={}", "a".repeat(33))), Err(Rejected::Limit), "a 33-byte segment is refused");
-    let eight = vec!["s"; 8].join("/");
+    let eight = ["s"; 8].join("/");
     assert!(report(&format!("state=working:id={eight}")).is_ok());
-    let nine = vec!["s"; 9].join("/");
+    let nine = ["s"; 9].join("/");
     assert_eq!(report(&format!("state=working:id={nine}")), Err(Rejected::Limit));
     // 4 × 31 + 3 separators = 127; 4 × 32 + 3 = 131.
     let at = vec!["b".repeat(31); 4].join("/");

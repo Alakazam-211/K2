@@ -264,6 +264,26 @@ fn host_routing_reads_the_real_host_only() {
     assert!(host_is_web_app(&req(&format!("Host: {app}\r\n"))));
 }
 
+/// The web path's markers in every zone a box's name may be under: a K5
+/// box that kept `<label>.k2.dev` is reached through `<label>.app.k2.dev`,
+/// so that Host (or a forwarded one) counts as the web client and never
+/// carries a phone's push key; the box's own name (no `.app.`) never does.
+#[test]
+fn brand_rule_the_web_path_is_marked_under_every_box_zone() {
+    for z in k2_core::hosts::BOX_NAME_ZONES {
+        let edge = format!("{SUB}.app.{z}");
+        assert!(host_is_web_app(&req(&format!("Host: {edge}\r\n"))), "{edge}");
+        assert!(host_is_web_app(&req(&format!("Host: {}:443\r\n", edge.to_ascii_uppercase()))), "{edge}: case and port");
+        assert!(super::http::push_key_via_web_path(&req(&format!("Host: {SUB}.{z}\r\nX-Forwarded-Host: {edge}\r\n"))), "{edge} forwarded");
+        assert!(super::http::is_web_client_request(&req(&format!("Host: {edge}\r\n"))), "{edge}");
+        let own = format!("{SUB}.{z}");
+        assert!(!host_is_web_app(&req(&format!("Host: {own}\r\n"))), "{own}: the box's own name");
+        assert!(!super::http::push_key_via_web_path(&req(&format!("Host: {own}\r\n"))), "{own}");
+    }
+    assert!(host_is_web_app(&req(&format!("Host: {}\r\n", k2_core::hosts::app_host(SUB)))), "the brand's own edge");
+    assert!(!host_is_web_app(&req("Host: rosita.example.com\r\n")));
+}
+
 // ── One reader: no forwarded header is named anywhere else ──────────
 //
 // A source scan over every crate in the workspace (`crates/*/src`): a

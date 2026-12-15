@@ -196,9 +196,9 @@ pub(crate) const WEB_CLIENT_VALUE: &str = "web";
 /// Wire / teaching code when the owner has shut the browser door.
 pub(crate) const CODE_WEB_CLIENT_DISABLED: &str = "WEB_CLIENT_DISABLED";
 
-/// Host suffix for the edge-terminated web path (`<sub>.app.k2.dev`).
-/// Desktop E2E stays on `<sub>.k2.dev` (no `.app.` segment).
-const WEB_APP_HOST_MARKER: &str = k2_core::hosts::WEB_APP_HOST_SUFFIX;
+// The edge-terminated web path is `<sub>.app.<zone>` in every zone a box's
+// name may be under (`k2_core::hosts::mentions_web_app_zone`). Desktop E2E
+// stays on `<sub>.<zone>` (no `.app.` segment).
 
 /// Teaching hint when the web-client wall is OFF.
 pub(crate) const HINT_WEB_CLIENT_DISABLED: &str =
@@ -285,9 +285,7 @@ pub(crate) fn host_is_web_app(headers_blob: &str) -> bool {
     let Some(host) = extract_host(headers_blob) else {
         return false;
     };
-    host_no_port(host)
-        .to_ascii_lowercase()
-        .contains(WEB_APP_HOST_MARKER)
+    k2_core::hosts::mentions_web_app_zone(&host_no_port(host).to_ascii_lowercase())
 }
 
 /// prd-e2e-push-v1 rev 2 §7.1 (V15): true when a request carries the
@@ -301,7 +299,7 @@ pub(crate) fn push_key_via_web_path(headers_blob: &str) -> bool {
     // this request refused (`super::forwarded`).
     has_web_client_header(headers_blob)
         || host_is_web_app(headers_blob)
-        || super::forwarded::marks_web_app_host(headers_blob, WEB_APP_HOST_MARKER)
+        || super::forwarded::marks_web_app_host(headers_blob)
 }
 
 /// Caddy front door: reserved `skin.*` **or** a nested Connect label

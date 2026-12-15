@@ -209,9 +209,9 @@ fn first_forwarded_host(headers_blob: &str) -> Option<String> {
 /// Whether an `X-Forwarded-Host` under the hosted web zone is present,
 /// vouched for or not. For refusals only (a phone credential must never
 /// come through the edge), never to admit anything.
-pub(crate) fn marks_web_app_host(headers_blob: &str, marker: &str) -> bool {
+pub(crate) fn marks_web_app_host(headers_blob: &str) -> bool {
     super::http::extract_header(headers_blob, "x-forwarded-host")
-        .is_some_and(|h| super::http::host_no_port(h).to_ascii_lowercase().contains(marker))
+        .is_some_and(|h| k2_core::hosts::mentions_web_app_zone(&super::http::host_no_port(h).to_ascii_lowercase()))
 }
 
 /// LM4: whether header `name` (lowercase) names a proxy hop, so a loopback

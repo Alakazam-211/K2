@@ -420,6 +420,16 @@ pub const ACCOUNT_DB_ANON_KEY: Option<&str> = k2_brand::control::ACCOUNT_DB_ANON
 /// What an App's edge-terminated web host ends with (`<sub>.<app zone>`).
 pub const WEB_APP_HOST_SUFFIX: &str = concat!(".", k2_brand::app_zone!());
 
+/// Whether `host` (lowercase, port stripped) names a sign-in edge: it holds
+/// this brand's [`WEB_APP_HOST_SUFFIX`] or `.app.<zone>` for any zone a
+/// box's name may be under ([`BOX_NAME_ZONES`]): a K5 box that kept its
+/// k2.dev name is reached through `<label>.app.k2.dev`. For the web
+/// client's markers and refusals: it only ever makes a request count as
+/// the web client, never lets one in.
+pub fn mentions_web_app_zone(host: &str) -> bool {
+    host.contains(WEB_APP_HOST_SUFFIX) || BOX_NAME_ZONES.iter().any(|z| host.contains(&format!(".app.{z}")))
+}
+
 // ── The k5 twins of the control endpoints ───────────────────────────
 // The same service under k5.dev: the same paths, auth and answers. They
 // are tried only after the k2 host above fails to connect, only when the

@@ -69,6 +69,9 @@ use crate::names::Names;
 use crate::paths::Paths;
 use crate::proto::{self, Reply, Request, SessionInfo, SessionState, Sig, SigTarget};
 
+/// Attaches tried while the ring keeps wrapping past each one's start.
+const ATTACH_TRIES: u32 = 20;
+
 /// Why an operation failed. Each case says what the caller may do next.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -604,15 +607,35 @@ impl Host {
         if from > status.end {
             return Err(Error::FutureOffset { wanted: from, end: status.end });
         }
-        let data = {
-            let g = self.lock();
-            if g.evicted {
-                return Err(Error::Evicted);
+        // The host answers an attach by queueing `attached`; if the ring
+        // wraps past the stream's start before that reply is written (a
+        // program writing fast), it closes the connection instead (and
+        // tells the owner `overrun`). That is no answer about the session:
+        // try again while it runs. The bytes before the new start are then
+        // reported as a gap, as always.
+        let mut tries = 0;
+        let data = loop {
+            let r = {
+                let g = self.lock();
+                if g.evicted {
+                    return Err(Error::Evicted);
+                }
+                g.client.attach(key.id.as_str(), from)
+            };
+            match r {
+                Ok(d) => break d,
+                Err(ConnectError::Refused { code, detail }) => return Err(from_reply_error(code, detail)),
+                Err(ConnectError::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof && tries < ATTACH_TRIES => {
+                    tries += 1;
+                    if !matches!(self.status(key)?.state, RunState::Running) {
+                        // An exited session's backlog is never overrun
+                        // again: a closed attach there is a real failure.
+                        return Err(Error::Unavailable(format!("attach: {e}")));
+                    }
+                    std::thread::sleep(Duration::from_millis(10 * tries as u64));
+                }
+                Err(other) => return Err(from_connect(other)),
             }
-            g.client.attach(key.id.as_str(), from).map_err(|e| match e {
-                ConnectError::Refused { code, detail } => from_reply_error(code, detail),
-                other => from_connect(other),
-            })?
         };
         if from > data.end {
             return Err(Error::FutureOffset { wanted: from, end: data.end });

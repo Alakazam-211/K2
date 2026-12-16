@@ -59,6 +59,13 @@ pub struct TemplateLock {
     /// before it never gets a surprise hello.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hello_pending: Option<String>,
+    /// Starter notes (their ids, `Backups.md`) a hire or an upgrade wrote
+    /// whose line the wiki's index still lacks, because the index couldn't
+    /// be safely appended to then (a symlink, not UTF-8, unreadable). A
+    /// later pass adds each line once the index can be read, and drops a
+    /// note the agent deleted meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub index_owed: Vec<String>,
     /// When the hello was taken to be sent (unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hello_sent_at: Option<i64>,

@@ -492,6 +492,7 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
 
     // Wiki starters: only the missing ones (AT3).
     let mut written_notes: Vec<String> = Vec::new();
+    let mut owed_index: Vec<String> = Vec::new();
     for (id, body) in t.wiki_notes() {
         let rel = format!(".k2/wiki/{id}");
         if inp.no_wiki {
@@ -512,9 +513,20 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
     }
     if !written_notes.is_empty() {
         let idx_rel = ".k2/wiki/_Index.md";
-        let current = std::fs::read_to_string(Path::new(inp.path).join(idx_rel)).ok();
-        let untouched = current.as_deref().is_none_or(|c| c == crate::wiki::SEED_INDEX_MD);
-        if untouched {
+        // Only a missing index or the untouched seed is written; one that
+        // can't be safely read (a symlink, not UTF-8, unreadable) is left as
+        // it is, and the lock owes its lines to a later pass.
+        let current = super::upgrade::read_index(inp.path);
+        let untouched = match &current {
+            super::upgrade::IndexRead::Missing => true,
+            super::upgrade::IndexRead::Text(c) => c == crate::wiki::SEED_INDEX_MD,
+            super::upgrade::IndexRead::Leave(_) => false,
+        };
+        if let super::upgrade::IndexRead::Leave(why) = &current {
+            owed_index.extend(written_notes.iter().map(|n| format!("{n}.md")));
+            let reason = format!("left as it is: {why}; the lines are added once it can be read");
+            rows.push(row("wiki-index", idx_rel, "skip", Some(reason.as_str())));
+        } else if untouched {
             if !dry {
                 let links = written_notes.iter().map(|n| format!("[[{n}]]")).collect::<Vec<_>>().join(" · ");
                 let text = format!("{}- From the {} template: {links}\n", crate::wiki::SEED_INDEX_MD, super::shown_name(t));
@@ -727,6 +739,15 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
         hello_sent_at: match prev.as_ref() {
             Some(l) if !inp.created => l.hello_sent_at,
             _ => None,
+        },
+        index_owed: {
+            let mut owed = prev.as_ref().map(|l| l.index_owed.clone()).unwrap_or_default();
+            for n in owed_index {
+                if !owed.contains(&n) {
+                    owed.push(n);
+                }
+            }
+            owed
         },
     };
     // A hello this first create puts in the lock: its sha256 goes in the

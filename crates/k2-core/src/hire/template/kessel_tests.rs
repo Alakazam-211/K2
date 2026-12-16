@@ -559,3 +559,133 @@ fn a_partner_s_server_agent_is_never_called_kessel_in_its_index_or_inbox() {
     }
     assert!(read > 0, "the upgrade wrote its inbox note");
 }
+
+// ── the wiki index: never replaced, only appended to ───────────────────
+
+/// A Kessel the previous version hired, missing one note (Backups), with
+/// `index` as its wiki's index (None: no index file). `(home, workspace)`.
+fn older_kessel(index: Option<&[u8]>) -> (crate::test_env::TempHome, String) {
+    use crate::hire::HireCaller;
+    use std::fs;
+    let home = crate::test_env::TempHome::new();
+    crate::db::init_for_tests();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..10];
+    let path = home.path().join("agents").join(format!("kessel-{tag}")).to_string_lossy().into_owned();
+    let r = ApplyRequest { path: Some(path.clone()), name: Some("Kessel".into()), ..ApplyRequest::new("kessel") };
+    apply(&r, &HireCaller::Owner).expect("hire");
+    let wiki = Path::new(&path).join(".k2/wiki");
+    let mut l = lock::read(&path).unwrap().expect("lock");
+    l.version = 2;
+    fs::remove_file(wiki.join("Backups.md")).unwrap();
+    l.files.remove(".k2/wiki/Backups.md");
+    lock::write(&path, &l).unwrap();
+    let idx = wiki.join("_Index.md");
+    match index {
+        Some(bytes) => fs::write(&idx, bytes).unwrap(),
+        None => fs::remove_file(&idx).unwrap(),
+    }
+    (home, path)
+}
+
+fn index_row(rep: &UpgradeReport) -> Option<&super::upgrade::UpRow> {
+    rep.rows.iter().find(|r| r.target == ".k2/wiki/_Index.md")
+}
+
+/// An index that isn't UTF-8 text is left byte for byte, and the report
+/// says why.
+#[test]
+fn an_upgrade_leaves_an_index_it_can_t_read_as_it_is() {
+    let bytes: &[u8] = b"# _Index\n\n- caf\xe9 [[Mine]]\n";
+    let (_home, path) = older_kessel(Some(bytes));
+    let rep = upgrade(&path, None, "test", false, false).expect("the upgrade still runs");
+    let idx = Path::new(&path).join(".k2/wiki/_Index.md");
+    assert_eq!(std::fs::read(&idx).unwrap(), bytes, "the index was changed");
+    let row = index_row(&rep).unwrap_or_else(|| panic!("no index row: {:?}", rep.rows));
+    assert!(row.reason.as_deref().is_some_and(|r| r.starts_with("left as it is: ")), "{row:?}");
+    assert!(Path::new(&path).join(".k2/wiki/Backups.md").is_file(), "the note itself is still added");
+}
+
+/// A symlinked index stays a symlink, and the file it points to is not
+/// changed.
+#[cfg(unix)]
+#[test]
+fn an_upgrade_leaves_a_symlinked_index_and_its_target_alone() {
+    let (home, path) = older_kessel(Some(b"x"));
+    let target = home.path().join("elsewhere-index.md");
+    std::fs::write(&target, "# Elsewhere\n").unwrap();
+    let idx = Path::new(&path).join(".k2/wiki/_Index.md");
+    std::fs::remove_file(&idx).unwrap();
+    std::os::unix::fs::symlink(&target, &idx).unwrap();
+    let rep = upgrade(&path, None, "test", false, false).expect("the upgrade still runs");
+    assert!(std::fs::symlink_metadata(&idx).unwrap().file_type().is_symlink(), "the index is no longer a symlink");
+    assert_eq!(std::fs::read_link(&idx).unwrap(), target);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "# Elsewhere\n", "the link's target was changed");
+    let row = index_row(&rep).unwrap_or_else(|| panic!("no index row: {:?}", rep.rows));
+    assert!(row.reason.as_deref().is_some_and(|r| r.starts_with("left as it is: ")), "{row:?}");
+}
+
+/// No index at all: the seed index and a line for the new note.
+#[test]
+fn an_upgrade_seeds_a_missing_index_with_the_new_lines() {
+    let (_home, path) = older_kessel(None);
+    upgrade(&path, None, "test", false, false).expect("upgrade");
+    let idx = std::fs::read_to_string(Path::new(&path).join(".k2/wiki/_Index.md")).unwrap();
+    let line = format!("- [[Backups]] (from the {} template)\n", crate::brand::SERVER_AGENT_NAME);
+    assert_eq!(idx, format!("{}{line}", crate::wiki::SEED_INDEX_MD));
+}
+
+/// The index couldn't be read when the notes were added; once it can, a
+/// later pass (the start pass, or a re-run) adds the lines it owes, once.
+#[test]
+fn a_later_pass_adds_the_lines_an_unreadable_index_missed_once() {
+    let (_home, path) = older_kessel(Some(b"\xff\xfe"));
+    upgrade(&path, None, "test", false, false).expect("upgrade");
+    let idx = Path::new(&path).join(".k2/wiki/_Index.md");
+    assert_eq!(std::fs::read(&idx).unwrap(), b"\xff\xfe");
+    std::fs::write(&idx, "# _Index\n\nmine\n").unwrap();
+    upgrade_at_start(&path).expect("start pass").expect("has a template");
+    let line = format!("- [[Backups]] (from the {} template)\n", crate::brand::SERVER_AGENT_NAME);
+    assert_eq!(std::fs::read_to_string(&idx).unwrap(), format!("# _Index\n\nmine\n{line}"), "the owed line, once");
+    let again = upgrade_at_start(&path).expect("again").expect("has a template");
+    assert!(!again.changed, "{:?}", again.rows);
+    assert_eq!(std::fs::read_to_string(&idx).unwrap(), format!("# _Index\n\nmine\n{line}"), "nothing more");
+}
+
+/// A note the person deleted after it was owed is never put back in the
+/// index.
+#[test]
+fn a_note_deleted_before_the_retry_gets_no_index_line() {
+    let (_home, path) = older_kessel(Some(b"\xff"));
+    upgrade(&path, None, "test", false, false).expect("upgrade");
+    std::fs::remove_file(Path::new(&path).join(".k2/wiki/Backups.md")).unwrap();
+    let idx = Path::new(&path).join(".k2/wiki/_Index.md");
+    std::fs::write(&idx, "# _Index\n").unwrap();
+    upgrade_at_start(&path).expect("start pass");
+    assert_eq!(std::fs::read_to_string(&idx).unwrap(), "# _Index\n");
+}
+
+/// A first hire into a folder whose index can't be read leaves it byte
+/// for byte (the notes are still written); once it can be read, the start
+/// pass adds their lines.
+#[test]
+fn a_hire_leaves_an_unreadable_index_and_a_later_pass_adds_its_lines() {
+    use crate::hire::HireCaller;
+    let home = crate::test_env::TempHome::new();
+    crate::db::init_for_tests();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..10];
+    let path = home.path().join("agents").join(format!("kessel-{tag}")).to_string_lossy().into_owned();
+    let wiki = Path::new(&path).join(".k2/wiki");
+    std::fs::create_dir_all(&wiki).unwrap();
+    let bytes: &[u8] = b"# mine \xe9\n";
+    std::fs::write(wiki.join("_Index.md"), bytes).unwrap();
+    let r = ApplyRequest { path: Some(path.clone()), name: Some("Kessel".into()), ..ApplyRequest::new("kessel") };
+    let out = apply(&r, &HireCaller::Owner).expect("hire");
+    assert_eq!(std::fs::read(wiki.join("_Index.md")).unwrap(), bytes, "the hire changed the index");
+    let row = out.rows.iter().find(|x| x.step == "wiki-index").unwrap_or_else(|| panic!("{:?}", out.rows));
+    assert!(row.reason.as_deref().is_some_and(|r| r.starts_with("left as it is: ")), "{row:?}");
+    assert!(wiki.join("Backups.md").is_file(), "the notes are still written");
+    std::fs::write(wiki.join("_Index.md"), "# mine\n").unwrap();
+    upgrade_at_start(&path).expect("start pass");
+    let idx = std::fs::read_to_string(wiki.join("_Index.md")).unwrap();
+    assert!(idx.starts_with("# mine\n") && idx.contains("[[Backups]]") && idx.contains("[[About my person]]"), "{idx}");
+}

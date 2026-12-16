@@ -11,7 +11,9 @@
 //!   deleted stays deleted. In ROLE.md only the K2:MANAGED block is K2's.
 //! - **New in a version:** catalog items, starter notes, layers and skills
 //!   are added; each new starter note gets a line at the end of the wiki's
-//!   `_Index.md`, and the rest of the index is left as it is. Heartbeats are only reported (they cost tokens), and so are
+//!   `_Index.md`, and the rest of the index is left as it is. An index
+//!   that can't be safely appended to is never replaced: its lines stay
+//!   owed (`index_owed` in the lock) and a later pass adds them. Heartbeats are only reported (they cost tokens), and so are
 //!   new permission suggestions. What a version dropped stays and is
 //!   reported.
 //! - **Never:** permissions, tool, model, name, connections.
@@ -405,6 +407,8 @@ fn run(ws: &str, lock: TemplateLock, t: Option<&Template>, actor: &str, dry: boo
         version_steps(&mut pass, t)?;
     }
     pass.packs()?;
+    // On every pass: the index lines a hire or an upgrade still owes.
+    index_lines(&mut pass, &name, to > from)?;
 
     let changed = pass.wrote;
     let mut next = pass.lock.clone();
@@ -540,14 +544,19 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
             _ => pass.file(step, &rel, &text, risky)?,
         }
     }
-    // Each starter note new in this version gets its line in the index.
+    // Each starter note new in this version is owed its line in the index
+    // ([`index_lines`], after this).
     let added: Vec<String> = pass
         .rows
         .iter()
         .filter(|r| r.step == "wiki" && r.status == "add")
-        .filter_map(|r| r.target.strip_prefix(".k2/wiki/").map(|n| n.trim_end_matches(".md").to_string()))
+        .filter_map(|r| r.target.strip_prefix(".k2/wiki/").map(str::to_string))
         .collect();
-    index_lines(pass, &super::shown_name(t), &added)?;
+    for n in added {
+        if !pass.lock.index_owed.contains(&n) {
+            pass.lock.index_owed.push(n);
+        }
+    }
 
     // What this version dropped stays.
     for rel in lock.files.keys() {
@@ -613,31 +622,99 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
 
 const INDEX_REL: &str = ".k2/wiki/_Index.md";
 
-/// A line in the wiki's index for each of `notes` (starter notes this
-/// upgrade added) that the index doesn't link yet: appended after what is
-/// there, which is left exactly as it is. No index yet: the seed index
-/// and the lines, as a first apply writes it.
-fn index_lines(pass: &mut Pass<'_>, name: &str, notes: &[String]) -> R<()> {
-    if notes.is_empty() {
+/// The wiki's index as a hire or an upgrade may append to it.
+pub(super) enum IndexRead {
+    /// There is none (confirmed NotFound): the seed index is written.
+    Missing,
+    /// A regular file of UTF-8 text.
+    Text(String),
+    /// Anything else (a symlink, not a regular file, not UTF-8, a read
+    /// error): left exactly as it is, for this reason.
+    Leave(String),
+}
+
+/// Read `ws`'s wiki index without following a symlink.
+pub(super) fn read_index(ws: &str) -> IndexRead {
+    let p = Path::new(ws).join(INDEX_REL);
+    match std::fs::symlink_metadata(&p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexRead::Missing,
+        Err(e) => IndexRead::Leave(format!("it can't be read ({e})")),
+        Ok(m) if m.file_type().is_symlink() => IndexRead::Leave("it is a symlink".into()),
+        Ok(m) if !m.is_file() => IndexRead::Leave("it isn't a regular file".into()),
+        Ok(_) => match std::fs::read(&p) {
+            Err(e) => IndexRead::Leave(format!("it can't be read ({e})")),
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => IndexRead::Text(text),
+                Err(_) => IndexRead::Leave("it isn't UTF-8 text".into()),
+            },
+        },
+    }
+}
+
+/// `text` with a line for each of `notes` (note ids, `Backups.md`) it
+/// doesn't link yet, after what is there; `None` when it links them all.
+pub(super) fn with_index_lines(text: &str, name: &str, notes: &[String]) -> Option<(String, Vec<String>)> {
+    let links: Vec<String> = notes
+        .iter()
+        .map(|n| n.trim_end_matches(".md").to_string())
+        .filter(|n| !text.contains(&format!("[[{n}]]")) && !text.contains(&format!("[[{n}|")))
+        .collect();
+    if links.is_empty() {
+        return None;
+    }
+    let mut out = text.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    for n in &links {
+        out.push_str(&format!("- [[{n}]] (from the {name} template)\n"));
+    }
+    Some((out, links))
+}
+
+/// The index lines the lock owes (`index_owed`: starter notes a hire or an
+/// upgrade wrote whose line isn't in the index yet), on every pass. A note
+/// the agent has deleted since is dropped, never linked again. The index
+/// is appended to, the rest of it left exactly as it is; with none yet, the
+/// seed index and the lines. An index that can't be safely appended to (a
+/// symlink, not a regular file, not UTF-8, unreadable) is left as it is,
+/// with a row that says why, and the lines stay owed for a later pass.
+/// `version`: this pass is a version's (its writes are the report's).
+fn index_lines(pass: &mut Pass<'_>, name: &str, version: bool) -> R<()> {
+    if pass.lock.index_owed.is_empty() {
         return Ok(());
     }
-    let mut text = read(pass.ws, INDEX_REL).unwrap_or_else(|| crate::wiki::SEED_INDEX_MD.to_string());
-    let missing: Vec<&String> =
-        notes.iter().filter(|n| !text.contains(&format!("[[{n}]]")) && !text.contains(&format!("[[{n}|"))).collect();
-    if missing.is_empty() {
+    // A dry run hasn't written this pass's notes: they count as there.
+    let ws = pass.ws;
+    let planned = |n: &str| pass.dry && pass.rows.iter().any(|r| r.step == "wiki" && r.status == "add" && r.target == format!(".k2/wiki/{n}"));
+    let owed: Vec<String> = pass.lock.index_owed.iter().filter(|n| Path::new(ws).join(".k2/wiki").join(n.as_str()).is_file() || planned(n)).cloned().collect();
+    pass.lock.index_owed = owed.clone();
+    if owed.is_empty() {
         return Ok(());
     }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    for n in &missing {
-        text.push_str(&format!("- [[{n}]] (from the {name} template)\n"));
-    }
+    let text = match read_index(ws) {
+        IndexRead::Missing => crate::wiki::SEED_INDEX_MD.to_string(),
+        IndexRead::Text(t) => t,
+        IndexRead::Leave(why) => {
+            let links: Vec<String> = owed.iter().map(|n| format!("[[{}]]", n.trim_end_matches(".md"))).collect();
+            pass.rows.push(up(
+                "wiki-index",
+                INDEX_REL,
+                "report",
+                Some(format!("left as it is: {why}; the lines for {} are added once it can be read", links.join(", "))),
+            ));
+            return Ok(());
+        }
+    };
+    pass.lock.index_owed.clear();
+    let Some((text, links)) = with_index_lines(&text, name, &owed) else { return Ok(()) };
     if !pass.dry {
-        write(pass.ws, INDEX_REL, &text)?;
+        write(ws, INDEX_REL, &text)?;
     }
-    pass.wrote = true;
-    let links: Vec<String> = missing.iter().map(|n| format!("[[{n}]]")).collect();
+    // A version's pass reports what it wrote; a later pass that only pays
+    // what was owed changes no file of the template's, so it sends no note.
+    pass.wrote |= version;
+    let links: Vec<String> = links.iter().map(|n| format!("[[{n}]]")).collect();
     pass.rows.push(up("wiki-index", INDEX_REL, "add", Some(format!("a line for {}", links.join(", ")))));
     Ok(())
 }

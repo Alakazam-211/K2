@@ -48,7 +48,7 @@ function ManualRows({ form }: { form: TunnelManualForm }): React.JSX.Element {
   return (
     <div className="space-y-3" data-testid="tunnel-manual">
       <div className={FIELD_ROW} data-settings-id="k2-connect.subdomain">
-        <label htmlFor="tunnel-manual-sub" className={`${SETTING_ROW_LABEL_MIN} ${SETTING_ROW_LABEL}`}>Address</label>
+        <label htmlFor="tunnel-manual-sub" className={`${SETTING_ROW_LABEL_MIN} ${SETTING_ROW_LABEL}`}>Handle</label>
         <div className={`${SETTING_FIELD_WIDTH} max-w-full flex items-center gap-1.5 flex-shrink-0`}>
           <Input id="tunnel-manual-sub" className="flex-1 min-w-0 type-control" placeholder="alex" value={form.subdomain} onChange={(e) => form.onSubdomain(e.target.value)} />
           <span className="type-hint text-[var(--color-text-secondary)]">{ZONE_SUFFIX}</span>
@@ -120,13 +120,13 @@ export function TunnelAdvanced({
   return (
     <SettingsGroup
       title="Advanced"
-      hint="Set the tunnel up by hand, or remove it from this computer."
+      hint="Set up the handle and its connection by hand, or remove them from this computer."
       card
       testId="tunnel-advanced"
     >
       <SettingRow
         label="Set up by hand"
-        hint="Enter an address and token yourself instead of signing in."
+        hint="Enter a handle and token yourself instead of signing in."
         below={showManual ? <ManualRows form={form} /> : undefined}
       >
         <Button variant="quiet" aria-expanded={showManual} onClick={onToggleManual}>
@@ -137,7 +137,7 @@ export function TunnelAdvanced({
         <SettingRow
           settingId="k2-connect.release-device"
           label={`Release ${releaseHost} from this computer`}
-          hint="It stops reaching this computer. Your account keeps the address for another computer."
+          hint="It stops reaching this computer. Your account keeps the handle for another computer."
         >
           <Button variant="danger-quiet" onClick={onRelease} disabled={disabled}>
             Release…
@@ -146,8 +146,8 @@ export function TunnelAdvanced({
       )}
       {releaseHost !== null && (
         <SettingRow
-          label="Forget the tunnel settings"
-          hint={`Deletes this computer's tunnel settings without telling ${ZONE}. For settings copied from another computer.`}
+          label="Forget the handle settings"
+          hint={`Deletes this computer's handle settings (handle, token and relay) without telling ${ZONE}. For settings copied from another computer.`}
         >
           <Button variant="danger-quiet" onClick={onForget} disabled={disabled}>
             Forget…

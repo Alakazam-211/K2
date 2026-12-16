@@ -22,8 +22,8 @@ type ConnectTab = 'tunnel' | 'people' | 'servers'
 
 const PAGE: Record<ConnectTab, { title: string; blurb: string }> = {
   tunnel: {
-    title: 'Tunnel',
-    blurb: `Reach this server from your phone and other computers over the internet, at its own ${ZONE} address.`,
+    title: 'Server handle',
+    blurb: `Your server’s name on the internet, like name.${ZONE}. Your phone, other people and agents reach this server and its agents there.`,
   },
   people: {
     title: 'Admin Access',

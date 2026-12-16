@@ -194,7 +194,7 @@ describe('TunnelUrlsPanel — "This server" agrees with the Status card', () => 
       render(<TunnelUrlsPanel serverStatus={RUNNING} />)
       expect(row()).toContain('https://alex.k2.dev')
       expect(row()).toContain('local port 60710')
-      expect(row()).not.toContain('No address while the tunnel is off.')
+      expect(row()).not.toContain('No address while the connection is off.')
     } finally {
       h.tunnel.status = before
     }
@@ -202,7 +202,7 @@ describe('TunnelUrlsPanel — "This server" agrees with the Status card', () => 
 
   it('just forgotten: the card has no address, so the row drops the old one', () => {
     render(<TunnelUrlsPanel serverStatus={STOPPED} />)
-    expect(row()).toContain('No address while the tunnel is off.')
+    expect(row()).toContain('No address while the connection is off.')
     expect(row()).not.toContain('rosita.k2.dev')
     expect(row()).not.toContain('local port')
   })

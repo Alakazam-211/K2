@@ -127,7 +127,7 @@ describe('Tunnel: two sides', () => {
     ])
     expect(within(advanced).getByRole('button', { name: 'Set up by hand' })).toBeTruthy()
     expect(within(advanced).getByText('Release alex.k2.dev from this computer')).toBeTruthy()
-    expect(within(advanced).getByText('Forget the tunnel settings')).toBeTruthy()
+    expect(within(advanced).getByText('Forget the handle settings')).toBeTruthy()
   })
 
   it(`narrow (< ${HALVES_MIN_WIDTH}px): the sides stack, the left first, in one scroll`, async () => {
@@ -151,7 +151,7 @@ describe('Tunnel: two sides', () => {
     render(<K2ConnectSettingsShell />)
     await screen.findByTestId('tunnel-advanced')
     const halves = screen.getByTestId('tunnel-halves')
-    const title = screen.getByRole('heading', { level: 2, name: 'Tunnel' })
+    const title = screen.getByRole('heading', { level: 2, name: 'Server handle' })
     expect(halves.contains(title)).toBe(false)
     expect(title.compareDocumentPosition(halves) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // No wrapper scrolls the two sides together.

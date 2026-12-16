@@ -86,9 +86,9 @@ export function TunnelUrlsPanel({
         testId="tunnel-address-server"
         hint={
           status === null ? (
-            'Checking the tunnel…'
+            'Checking the connection…'
           ) : !running ? (
-            'No address while the tunnel is off.'
+            'No address while the connection is off.'
           ) : (
             <>
               {publicUrl ? (

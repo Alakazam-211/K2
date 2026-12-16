@@ -133,7 +133,7 @@ export async function runTunnelSwitch(
   onProgress({
     phase: 'daemon',
     message: req.start
-      ? `Moving the tunnel to ${host(to)} (certificate, encrypted listener, relay)…`
+      ? `Switching to ${host(to)} (certificate, encrypted listener, relay)…`
       : `Binding ${host(to)} on this device…`,
     steps: [],
   })
@@ -175,14 +175,14 @@ export async function runTunnelSwitch(
   if (from && from !== to) bestEffort(deps.releaseLease?.(from))
   onProgress({
     phase: 'done',
-    message: req.start ? `Now connected as ${host(to)}.` : `Bound ${host(to)} — Start the tunnel below.`,
+    message: req.start ? `Now connected as ${host(to)}.` : `Saved ${host(to)}. Turn on the connection under Status.`,
     steps,
   })
   return { ok: true, error: null, rolledBack: false, unchanged: false, report }
 }
 
 /** The hint the daemon sends with `names_managed_by_provider` (step A2b). */
-export const MANAGED_BY_PROVIDER_HINT = "This server's address is managed by its provider. Ask your provider to change it."
+export const MANAGED_BY_PROVIDER_HINT = "This server's handle is managed by its provider. Ask your provider to change it."
 
 /** Whether this box's address is managed by its provider (multi-zone A2b):
  *  `/cli/tunnel/status` reports a names list whose primary zone is not ours.

@@ -1,4 +1,4 @@
-// Settings → Tunnel status card: every state says whether this server can be
+// Settings → Server handle status card: every state says whether this server can be
 // reached, where, and offers the one next step.
 import { describe, it, expect } from 'vitest'
 import { summarizeTunnel, type TunnelFacts } from './tunnel-status'
@@ -105,7 +105,7 @@ describe('summarizeTunnel', () => {
     const fresh = { ...base, tokenSet: false, subdomain: '' }
     expect(summarizeTunnel({ ...fresh, signedIn: false }).hint).toContain('Sign in')
     expect(summarizeTunnel(fresh).hint).toContain('Choose')
-    expect(summarizeTunnel({ ...fresh, hasAddresses: false }).hint).toContain('no addresses')
+    expect(summarizeTunnel({ ...fresh, hasAddresses: false }).hint).toContain('no handles')
     expect(summarizeTunnel(fresh)).toMatchObject({ state: 'not-set-up', action: null })
   })
 
@@ -114,7 +114,7 @@ describe('summarizeTunnel', () => {
     expect(summarizeTunnel(base)).toMatchObject({ state: 'ready', action: 'turn-on' })
   })
 
-  it('released asks for a new address', () => {
+  it('released asks for a new handle', () => {
     expect(summarizeTunnel({ ...base, tokenSet: false, released: true })).toMatchObject({ state: 'released', tone: 'warn', action: null })
   })
 })

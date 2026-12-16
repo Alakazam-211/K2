@@ -86,14 +86,14 @@ describe('Tunnel: an address the provider manages', () => {
     primaryZone = 'partner.example'
     render(<K2ConnectSection panel="tunnel" />)
     await screen.findByText(MANAGED_BY_PROVIDER_HINT)
-    expect(screen.queryByRole('button', { name: 'Address' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Handle' })).toBeNull()
   })
 
   it('our zone (a k2.dev primary, or no list): the picker, as before', async () => {
     for (const zone of ['k2.dev', undefined]) {
       primaryZone = zone
       render(<K2ConnectSection panel="tunnel" />)
-      expect(await screen.findByRole('button', { name: 'Address' })).toBeTruthy()
+      expect(await screen.findByRole('button', { name: 'Handle' })).toBeTruthy()
       expect(screen.queryByText(MANAGED_BY_PROVIDER_HINT)).toBeNull()
       cleanup()
     }

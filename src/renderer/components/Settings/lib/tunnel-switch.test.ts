@@ -179,7 +179,7 @@ describe('runTunnelSwitch', () => {
     expect(out.ok).toBe(true)
     expect(rec.calls).toEqual(['claim:rig1-mac', 'switch'])
     expect(rec.bodies[0].start).toBe(false)
-    expect(rec.progress[rec.progress.length - 1].message).toBe('Bound rig1-mac.k2.dev — Start the tunnel below.')
+    expect(rec.progress[rec.progress.length - 1].message).toBe('Saved rig1-mac.k2.dev. Turn on the connection under Status.')
   })
 
   it('switching to the same name (repair) keeps its lease', async () => {

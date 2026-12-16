@@ -84,7 +84,7 @@ describe('the results', () => {
     expect(byId.get(LETTER_SPACING.id)?.panelPage).toBeUndefined()
     expect(byId.get('terminal.natural-text-editing')).toMatchObject({ scope: 'alpha' })
     expect(byId.get('terminal.natural-text-editing')?.panelPage).toBeUndefined()
-    // The k2.dev account's sign-in is Tunnel's, in the cog (an admin's page).
+    // The k2.dev account's sign-in is Server handle's, in the cog (an admin's page).
     const owner = new Map(searchBoth(allSettingEntries(), { panelOn: true, cog: OWNER, serverName: 'alpha' }).map((e) => [e.id, e]))
     expect(owner.get('k2-connect.account-login')).toMatchObject({ scope: 'alpha' })
     expect(owner.get('k2-connect.account-login')?.panelPage).toBeUndefined()

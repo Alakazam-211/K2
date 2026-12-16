@@ -86,7 +86,7 @@ export function useK2Account(active = true, reloadKey: unknown = null): K2Accoun
         const subs = await listSubdomains(sess.accessToken)
         setSubdomains(subs)
       } catch (e) {
-        setAuthError({ what: "Signed in, but couldn't load your addresses.", detail: e instanceof Error ? e.message : String(e) })
+        setAuthError({ what: "Signed in, but couldn't load your handles.", detail: e instanceof Error ? e.message : String(e) })
       }
     } catch (e) {
       setAuthError({ what: "Couldn't sign in. Check your email and password.", detail: e instanceof Error ? e.message : String(e) })
@@ -140,8 +140,8 @@ export function K2AccountCard({
       badge={<BetaTag />}
       hint={
         session
-          ? "Your account holds the addresses you've bought for your servers."
-          : "Your account holds the addresses you've bought. Sign in to choose the one this server uses."
+          ? "Your account holds the handles you've bought for your servers."
+          : "Your account holds the handles you've bought. Sign in to choose the one this server uses."
       }
       card
       testId="tunnel-account"
@@ -179,7 +179,7 @@ export function K2AccountCard({
             />
           </SettingRow>
           <SettingRow
-            label="Sign in to choose an address"
+            label="Sign in to choose a handle"
             hint={
               <>
                 No account yet? Create one at{' '}
@@ -208,7 +208,7 @@ export function K2AccountCard({
           <SettingRow
             settingId="k2-connect.account-login"
             label={<>Signed in as {session.email || 'your account'}</>}
-            hint="Signing out keeps the tunnel as it is."
+            hint="Signing out keeps this server's handle as it is."
             below={
               authError ? (
                 <Callout tone="error" role="alert">

@@ -181,7 +181,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   companion: `${PRODUCT_NAME} Companion`,
   'homes-sync': 'Home Sync',
   connections: 'Connected Servers',
-  'k2-connect': 'Tunnel',
+  'k2-connect': 'Server handle',
   domains: 'Custom Domains',
   'k2-access': 'Admin Access',
   people: 'User Access',

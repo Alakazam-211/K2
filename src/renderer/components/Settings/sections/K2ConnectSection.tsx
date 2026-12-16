@@ -147,21 +147,21 @@ function getDeviceId(): string {
 // renewal — it only fires one-shot claims on explicit user actions.
 
 export const K2_CONNECT_MANIFEST: SettingEntry[] = [
-  { id: 'k2-connect.start-stop', section: 'k2-connect', label: 'Tunnel status', description: 'Whether this server can be reached from the internet, at which address; turn the tunnel on or off', keywords: ['start', 'stop', 'turn on', 'turn off', 'tunnel', 'expose', 'connect', 'reachable', 'status'] },
-  { id: 'k2-connect.auto-start', section: 'k2-connect', label: 'Turn on again after a restart', description: `The tunnel comes back on by itself when ${PRODUCT_NAME} or this computer restarts`, keywords: ['auto', 'autostart', 'restart', 'reconnect', 'boot', 'relaunch'] },
-  { id: 'k2-connect.account-login', section: 'k2-connect', label: `${ACCOUNT_NAME} account`, description: 'Sign in to choose the address this server uses', keywords: ['login', 'sign in', 'account', ACCOUNT_NAME, 'email', 'password'] },
-  { id: 'k2-connect.subdomain-list', section: 'k2-connect', label: 'Address', description: `The ${ZONE} address this server uses on the internet`, keywords: ['subdomain', 'address', 'purchased', 'list', 'bind', 'select', 'switch'] },
-  { id: 'k2-connect.urls', section: 'k2-connect', label: 'Addresses', description: "This server's address and the sites it publishes under it", keywords: ['urls', 'nested', 'subdomains', 'sites', 'routing', 'targets', 'ports', 'workspace', 'publish'] },
-  { id: 'k2-connect.subdomain', section: 'k2-connect', label: 'Set up by hand', description: 'Enter an address, token and relay yourself instead of signing in', keywords: ['subdomain', 'manual', 'advanced', 'tunnel', ZONE, 'host'] },
-  { id: 'k2-connect.token', section: 'k2-connect', label: 'Tunnel token', description: 'The token for setting the tunnel up by hand', keywords: ['token', 'tunnel', 'frpc', 'auth', 'manual'] },
-  { id: 'k2-connect.server-addr', section: 'k2-connect', label: 'Relay and port', description: 'The relay the tunnel connects to, when set up by hand', keywords: ['server', 'frps', 'relay', 'address', 'port', 'endpoint'] },
-  { id: 'k2-connect.release-device', section: 'k2-connect', label: 'Release or forget the tunnel', description: 'Remove the tunnel from this computer', keywords: ['release', 'forget', 'unpair', 'remove', 'delete', 'tunnel'] },
+  { id: 'k2-connect.start-stop', section: 'k2-connect', label: 'Reachable from the internet', description: 'Whether people, your phone and agents can reach this server at its handle; turn the connection on or off', keywords: ['start', 'stop', 'turn on', 'turn off', 'tunnel', 'handle', 'connection', 'relay', 'expose', 'connect', 'reachable', 'status', 'remote access'] },
+  { id: 'k2-connect.auto-start', section: 'k2-connect', label: 'Turn on again after a restart', description: `The connection comes back on by itself when ${PRODUCT_NAME} or this computer restarts`, keywords: ['auto', 'autostart', 'restart', 'reconnect', 'boot', 'relaunch', 'tunnel'] },
+  { id: 'k2-connect.account-login', section: 'k2-connect', label: `${ACCOUNT_NAME} account`, description: "Sign in to choose this server's handle", keywords: ['login', 'sign in', 'account', ACCOUNT_NAME, 'email', 'password', 'handle'] },
+  { id: 'k2-connect.subdomain-list', section: 'k2-connect', label: 'Handle', description: `The ${ZONE} handle this server uses on the internet`, keywords: ['handle', 'server handle', 'server name', 'subdomain', 'address', 'public address', 'domain', 'url', 'tunnel', 'remote access', 'purchased', 'list', 'bind', 'select', 'switch'] },
+  { id: 'k2-connect.urls', section: 'k2-connect', label: 'Addresses', description: "This server's handle and the sites it publishes under it", keywords: ['urls', 'url', 'nested', 'subdomains', 'sites', 'routing', 'targets', 'ports', 'workspace', 'publish', 'handle', 'tunnel'] },
+  { id: 'k2-connect.subdomain', section: 'k2-connect', label: 'Set up by hand', description: 'Enter a handle, token and relay yourself instead of signing in', keywords: ['subdomain', 'manual', 'advanced', 'tunnel', ZONE, 'host', 'handle', 'relay'] },
+  { id: 'k2-connect.token', section: 'k2-connect', label: 'Token (set up by hand)', description: 'The token for setting up the handle by hand', keywords: ['token', 'tunnel', 'tunnel token', 'frpc', 'auth', 'manual', 'relay'] },
+  { id: 'k2-connect.server-addr', section: 'k2-connect', label: 'Relay and port', description: 'The relay this server connects through, when set up by hand', keywords: ['server', 'frps', 'relay', 'address', 'port', 'endpoint', 'tunnel'] },
+  { id: 'k2-connect.release-device', section: 'k2-connect', label: 'Release or forget the handle', description: 'Remove the handle and its settings from this computer', keywords: ['release', 'forget', 'unpair', 'remove', 'delete', 'tunnel', 'handle'] },
   { id: 'k2-connect.users', section: 'k2-access', label: 'People who can sign in', description: 'Add a person to this server, change their role, reset a password, or remove them', keywords: ['users', 'access', 'people', 'login', 'password', 'connect in', 'multi-user', 'allow', 'invite', 'add person', 'role', 'admin', 'owner', 'member', 'remove'] },
   { id: 'k2-access.password-rules', section: 'k2-access', label: 'Password rules', description: 'What a password on this server must have: length, a number, an uppercase letter, a special character', keywords: ['password', 'policy', 'requirements', 'length', 'rules', 'strength'] },
   { id: 'k2-connect.federation', section: 'k2-connect', label: 'Connect agents across servers', description: 'Agents here can message agents on the servers you add under Connected Servers', keywords: ['federation', 'cross-server', 'peers', 'agents', 'connect', 'mesh'] },
   { id: 'k2-connect.allow-remote-instruct', section: 'k2-connect', label: 'Let agents on other servers message every agent', description: 'List every agent to connected servers and let their agents message it. People who log in here can always message agents.', keywords: ['remote', 'instruct', 'message', 'agents', 'other servers', 'consent', 'federation', 'inbound', 'roster', 'allow'] },
   { id: 'k2-connect.public-api', section: 'k2-connect', label: 'Public API', description: 'Apps with a key from API Keys can use this server. Takes effect right away.', keywords: ['api', 'v1', 'public api', 'rest', 'http', 'external', 'surface', 'K2_API', 'api keys', 'host sessions'] },
-  { id: 'k2-connect.login-ingress', section: 'k2-connect', label: 'Password sign-in from the internet', description: `Only at its ${ZONE} address (recommended), from any app, or off`, keywords: ['login', 'sign in', 'password', 'tunnel', 'edge', 'ingress', 'scanner', 'brute force', 'connect users', APP_ZONE] },
+  { id: 'k2-connect.login-ingress', section: 'k2-connect', label: 'Password sign-in from the internet', description: `Only at its ${ZONE} address (recommended), from any app, or off`, keywords: ['login', 'sign in', 'password', 'tunnel', 'relay', 'edge', 'ingress', 'scanner', 'brute force', 'connect users', APP_ZONE] },
   { id: 'k2-connect.boot-status-public', section: 'k2-connect', label: "Hide this server's details from the internet", description: 'Visitors who are not signed in see only that the server is up, not its version or features', keywords: ['boot-status', 'ghost', 'hide', 'version', 'fingerprint', 'scanner', 'privacy', 'stealth', 'ping'] },
 ]
 
@@ -286,7 +286,7 @@ export function K2ConnectSection({
   // Any other tunnel action that failed: what failed, in plain words, and
   // the server's reason.
   const [error, setErrorState] = useState<{ what: string; detail: string } | null>(null)
-  const setError = (detail: string | null, what = "Couldn't change the tunnel."): void =>
+  const setError = (detail: string | null, what = "Couldn't change the connection."): void =>
     setErrorState(detail === null ? null : { what, detail })
   const manualSave = useSaveStatus()
   const autoStartSave = useSaveStatus()
@@ -523,7 +523,7 @@ export function K2ConnectSection({
       // binds its token — with neither a picked subdomain nor a manually-set
       // token, there is nothing to start.
       if (!sub && !tokenSet) {
-        setStartError('Choose an address first, or set one up by hand under Advanced.')
+        setStartError('Choose a handle first, or set one up by hand under Advanced.')
         return
       }
       // Claim the lease BEFORE starting (one-shot, explicit user action).
@@ -534,7 +534,7 @@ export function K2ConnectSection({
         try {
           const result = await claimSubdomain(accessToken, sub, deviceId, deviceLabel)
           if (!result.claimed && result.holder && result.holder !== deviceId) {
-            setStartError(`${boxHost(sub)} is in use on another computer. Turn its tunnel off there first.`)
+            setStartError(`${boxHost(sub)} is in use on another computer. Turn it off there first.`)
             return
           }
         } catch (e) {
@@ -586,13 +586,13 @@ export function K2ConnectSection({
       // incident this PRD was born from). Start symmetrically re-enables.
       const res = await tunnelPost('disable')
       if (!res.ok) {
-        setError(await errText(res), "Couldn't turn the tunnel off.")
+        setError(await errText(res), "Couldn't turn off the connection.")
         return
       }
       setBoundMsg(null)
       await refreshStatus()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e), "Couldn't turn the tunnel off.")
+      setError(e instanceof Error ? e.message : String(e), "Couldn't turn off the connection.")
     } finally {
       setBusy(false)
     }
@@ -612,13 +612,13 @@ export function K2ConnectSection({
   // dropdown above (one switch, no restart).
   const releaseFromDevice = async (mode: 'release' | 'forget'): Promise<void> => {
     const sub = subdomain.trim()
-    const label = sub ? boxHost(sub) : 'its address'
+    const label = sub ? boxHost(sub) : 'its handle'
     const ok =
       mode === 'forget'
         ? await confirm({
-            title: 'Forget the tunnel on this computer?',
+            title: 'Forget the handle settings on this computer?',
             message:
-              `This computer stops using ${label} and deletes its tunnel settings. ` +
+              `This computer stops using ${label} and deletes its handle settings. ` +
               `Nothing is sent to ${ACCOUNT_NAME}, so another computer using ${label} keeps it. ` +
               `Use this for settings copied from another computer.`,
             confirmLabel: 'Forget',
@@ -627,16 +627,16 @@ export function K2ConnectSection({
         : await confirm({
             title: `Release ${label} from this computer?`,
             message:
-              `${label} stops reaching this computer, and these tunnel settings can't be used again. ` +
+              `${label} stops reaching this computer, and these handle settings can't be used again. ` +
               (running
                 ? `${ACCOUNT_NAME} is told this computer let go of it. `
-                : `The tunnel is off, so nothing is sent to ${ACCOUNT_NAME}. `) +
-              `Your account keeps the address for another computer. To pause instead, turn the tunnel off.`,
+                : `The connection is off, so nothing is sent to ${ACCOUNT_NAME}. `) +
+              `Your account keeps the handle for another computer. To pause instead, turn off the connection under Status.`,
             confirmLabel: 'Release',
             destructive: true,
           })
     if (!ok) return
-    const what = mode === 'forget' ? "Couldn't forget the tunnel settings." : `Couldn't release ${label}.`
+    const what = mode === 'forget' ? "Couldn't forget the handle settings." : `Couldn't release ${label}.`
     setBusy(true)
     setError(null)
     setSwitchProgress(null)
@@ -649,7 +649,7 @@ export function K2ConnectSection({
       const report = (await res.json()) as { note?: string; localOnly?: boolean; upstreamReported?: boolean }
       setBoundMsg(
         mode === 'forget'
-          ? 'Forgot the tunnel settings on this computer.'
+          ? 'Forgot the handle settings on this computer.'
           : report.upstreamReported
             ? `Released ${label}. ${ACCOUNT_NAME} knows this computer let go of it.`
             : (report.note ?? `Released ${label} on this computer.`),
@@ -727,10 +727,10 @@ export function K2ConnectSection({
       // 0.45.2: the daemon moved off the old name as part of this write
       // (listener, cert renewer, routes); a failed step is shown, not lost.
       if (cfg.identityChange && !cfg.identityChange.ok) {
-        setError(cfg.identityChange.error ?? 'a step failed', `${boxHost(sub.label)} is saved, but moving the tunnel to it didn't finish.`)
+        setError(cfg.identityChange.error ?? 'a step failed', `${boxHost(sub.label)} is saved, but switching to it didn't finish.`)
         return
       }
-      setBoundMsg(running ? `This server now uses ${boxHost(sub.label)}.` : `This server will use ${boxHost(sub.label)}. Turn the tunnel on to reach it there.`)
+      setBoundMsg(running ? `This server now uses ${boxHost(sub.label)}.` : `This server will use ${boxHost(sub.label)}. Turn on the connection under Status to reach it there.`)
       void refreshStatus()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e), what)
@@ -778,7 +778,7 @@ export function K2ConnectSection({
     if (running && value !== subdomain.trim()) {
       const ok = await confirm({
         title: `Switch to ${boxHost(value)}?`,
-        message: `The tunnel moves from ${boxHost(subdomain.trim())} to ${boxHost(value)}. Apps signed in at the old address need the new one.`,
+        message: `This server's handle changes from ${boxHost(subdomain.trim())} to ${boxHost(value)}. Apps signed in at the old handle need the new one.`,
         confirmLabel: 'Switch',
       })
       if (!ok) {
@@ -840,7 +840,7 @@ export function K2ConnectSection({
         setSelectedLabel(row.label)
         setBoundMsg(`This server now uses ${boxHost(row.label)}.`)
       } else {
-        setError(outcome.error, `Couldn't switch to ${boxHost(row.label)}. The tunnel still uses ${boxHost(oldLabel)}.`)
+        setError(outcome.error, `Couldn't switch to ${boxHost(row.label)}. This server still uses ${boxHost(oldLabel)}.`)
         // Nothing changed, or the daemon put the old name back.
         setSelectedLabel(oldLabel || null)
       }
@@ -944,25 +944,25 @@ export function K2ConnectSection({
         {isRemote ? (
           <SettingsLoadState
             kind="empty"
-            title="Set up a tunnel on its own computer"
+            title="Set up a handle on its own computer"
             testId="tunnel-remote"
           >
-            You&apos;re viewing {activeHost.label}. To set up this computer&apos;s tunnel, switch to This computer in the
+            You&apos;re viewing {activeHost.label}. To set up this computer&apos;s handle, switch to This computer in the
             server menu.
           </SettingsLoadState>
         ) : summary.state === 'loading' ? (
-          <SettingsLoadState kind="loading" title="Checking the tunnel…" testId="tunnel-status-loading">
+          <SettingsLoadState kind="loading" title="Checking the connection…" testId="tunnel-status-loading">
             Looking up whether this server can be reached from the internet.
           </SettingsLoadState>
         ) : summary.state === 'read-failed' ? (
           <SettingsLoadState
             kind="error"
-            title="Couldn't check the tunnel"
+            title="Couldn't check the connection"
             detail={summary.detail}
             testId="tunnel-status-error"
             action={<Button onClick={() => void reloadTunnel()}>Try again</Button>}
           >
-            {PRODUCT_NAME} couldn&apos;t read this computer&apos;s tunnel status.
+            {PRODUCT_NAME} couldn&apos;t read whether this computer can be reached from the internet.
           </SettingsLoadState>
         ) : (
           <>
@@ -1045,7 +1045,7 @@ export function K2ConnectSection({
               label="Turn on again after a restart"
               hint={
                 <>
-                  When {PRODUCT_NAME} or this computer restarts, the tunnel comes back on by itself.
+                  When {PRODUCT_NAME} or this computer restarts, the connection comes back on by itself.
                   <SaveError state={autoStartSave.state} />
                 </>
               }
@@ -1070,22 +1070,22 @@ export function K2ConnectSection({
             <TourBox data-tour="tunnel-address">
               <SettingRow
                 settingId="k2-connect.subdomain-list"
-                label="Address"
+                label="Handle"
                 hint={
                   managedByProvider ? (
                     MANAGED_BY_PROVIDER_HINT
                   ) : subdomains.length === 0 ? (
                     <>
-                      Your account has no addresses yet. Buy one at{' '}
+                      Your account has no handles yet. Get one at{' '}
                       <a href={ACCOUNT_SITE_URL} target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
                         {ACCOUNT_SITE}
                       </a>
                       , then come back.
                     </>
                   ) : running ? (
-                    'The address this server uses. Choosing another moves the tunnel in one step.'
+                    'The handle this server uses. Choosing another switches in one step.'
                   ) : (
-                    'The address this server uses on the internet.'
+                    'The handle this server uses on the internet.'
                   )
                 }
                 field={subdomains.length > 0 && !managedByProvider}
@@ -1099,8 +1099,8 @@ export function K2ConnectSection({
                     // user didn't choose. Picking is what binds the subdomain's
                     // token into config; a phantom "selected" default let users
                     // hit Start with no token bound ("tunnel not configured").
-                    placeholder="Choose an address…"
-                    ariaLabel="Address"
+                    placeholder="Choose a handle…"
+                    ariaLabel="Handle"
                     fullWidth
                     onChange={(v) => void handleSubdomainPick(v)}
                   />
@@ -1116,7 +1116,7 @@ export function K2ConnectSection({
             computer or the server you're viewing). */}
         <SettingsGroup
           title="Addresses"
-          hint="This server's address and the sites it publishes under it."
+          hint="This server's handle and the sites it publishes under it."
           card
           settingId="k2-connect.urls"
           testId="tunnel-addresses"
@@ -1157,7 +1157,7 @@ export function K2ConnectSection({
                 busy,
                 onSave: () => void saveConfig(),
               }}
-              releaseHost={tokenSet && !tunnelReleased ? (subdomain.trim() ? hostOf(subdomain.trim()) : 'the address') : null}
+              releaseHost={tokenSet && !tunnelReleased ? (subdomain.trim() ? hostOf(subdomain.trim()) : 'the handle') : null}
               onRelease={() => void releaseFromDevice('release')}
               onForget={() => void releaseFromDevice('forget')}
               disabled={busy || swapBusy}
@@ -1169,7 +1169,7 @@ export function K2ConnectSection({
   )
 }
 
-/** The Tunnel page's body (controls/halves, as on Settings → Projects and
+/** The Server handle page's body (controls/halves, as on Settings → Projects and
  *  Providers / Models): two sides each scrolling on its own, stacking left
  *  above right in one scroll below HALVES_MIN_WIDTH. The page title sits
  *  above, in the shell. */

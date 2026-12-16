@@ -84,23 +84,23 @@ export function missingHelperAdvice(
     case 'windows':
       return {
         hint:
-          'Windows Security probably removed frpc.exe, the tunnel\'s helper. Open Windows Security → Virus & threat protection → Protection history, choose Allow on device (or Restore) for frpc.exe, then Check again.' +
+          'Windows Security probably removed frpc.exe, the connection\'s helper. Open Windows Security → Virus & threat protection → Protection history, choose Allow on device (or Restore) for frpc.exe, then Check again.' +
           (frpcExpected ? ` ${PRODUCT_NAME} looks for it at ${frpcExpected}.` : ''),
         link: null,
       }
     case 'macos':
       return {
-        hint: "The tunnel needs a helper program called frpc, and it isn't on this computer. Install it with Homebrew or from the frp releases page, then check again.",
+        hint: "The connection needs a helper program called frpc, and it isn't on this computer. Install it with Homebrew or from the frp releases page, then check again.",
         link: { href: FRP_RELEASES_URL, label: 'Open the frp releases page' },
       }
     case 'linux':
       return {
-        hint: `The tunnel needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or install frpc with the package manager, then check again.`,
+        hint: `The connection needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or install frpc with the package manager, then check again.`,
         link: null,
       }
     default:
       return {
-        hint: `The tunnel needs a helper program called frpc, and it isn't on this computer. Reinstall ${PRODUCT_NAME} or get frpc from the frp releases page, then check again.`,
+        hint: `The connection needs a helper program called frpc, and it isn't on this computer. Reinstall ${PRODUCT_NAME} or get frpc from the frp releases page, then check again.`,
         link: { href: FRP_RELEASES_URL, label: 'Open the frp releases page' },
       }
   }
@@ -122,7 +122,7 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
       state: 'connecting',
       tone: 'neutral',
       word: 'Connecting…',
-      hint: host ? `Opening the tunnel to ${host}. This takes a few seconds.` : 'Opening the tunnel. This takes a few seconds.',
+      hint: host ? `Connecting ${host}. This takes a few seconds.` : 'Connecting. This takes a few seconds.',
       action: null,
     }
   }
@@ -133,7 +133,7 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
         state: 'repair',
         tone: 'warn',
         word: 'Needs a repair',
-        hint: `The tunnel is on, but its security certificate is still for ${hostOf(f.listenerName)}, so apps can't connect directly. Repair it; the tunnel stays on.`,
+        hint: `The connection is on, but its security certificate is still for ${hostOf(f.listenerName)}, so apps can't connect directly. Repair it; the connection stays on.`,
         action: 'repair',
       }
     }
@@ -165,8 +165,8 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
       tone: 'error',
       word: "Couldn't turn on",
       hint: host
-        ? `${PRODUCT_NAME} couldn't open the tunnel to ${host}. Check this computer is online, then try again.`
-        : `${PRODUCT_NAME} couldn't open the tunnel. Check this computer is online, then try again.`,
+        ? `${PRODUCT_NAME} couldn't connect ${host}. Check this computer is online, then try again.`
+        : `${PRODUCT_NAME} couldn't connect this server. Check this computer is online, then try again.`,
       action: 'try-again',
       detail: f.startError,
     }
@@ -176,10 +176,10 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
       ...base,
       state: 'released',
       tone: 'warn',
-      word: 'No address',
+      word: 'No handle',
       hint: f.signedIn
-        ? 'This computer gave up its address. Choose one below to use the tunnel here again.'
-        : 'This computer gave up its address. Sign in below and choose one to use the tunnel here again.',
+        ? 'This computer gave up its handle. Choose one below to use it here again.'
+        : 'This computer gave up its handle. Sign in below and choose one to use it here again.',
       action: null,
     }
   }
@@ -190,10 +190,10 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
       tone: 'neutral',
       word: 'Not set up',
       hint: !f.signedIn
-        ? `Not reachable from the internet yet. Sign in to your ${ACCOUNT_NAME} account below to choose this server's address.`
+        ? `Not reachable from the internet yet. Sign in to your ${ACCOUNT_NAME} account below to choose this server's handle.`
         : f.hasAddresses
-          ? "Not reachable from the internet yet. Choose this server's address below, then turn it on."
-          : `Not reachable from the internet yet. Your ${ACCOUNT_NAME} account has no addresses; get one at ${ACCOUNT_SITE}.`,
+          ? "Not reachable from the internet yet. Choose this server's handle below, then turn it on."
+          : `Not reachable from the internet yet. Your ${ACCOUNT_NAME} account has no handles; get one at ${ACCOUNT_SITE}.`,
       action: null,
     }
   }
@@ -203,7 +203,7 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
       state: 'paused',
       tone: 'neutral',
       word: 'Off',
-      hint: 'You turned the tunnel off. It stays off, even after a restart, until you turn it on here.',
+      hint: 'You turned the connection off. It stays off, even after a restart, until you turn it on here.',
       action: 'turn-on',
     }
   }

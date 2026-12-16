@@ -105,7 +105,7 @@ describe('Settings section swap', () => {
     useSettingsStore.setState({ settingsOpen: true, activeSection: 'connections' })
     const seen: string[] = []
     const snap = (): void => {
-      for (const t of ['Connected Servers', 'Tunnel', 'Timer']) if (heading(t)) seen.push(t)
+      for (const t of ['Connected Servers', 'Server handle', 'Timer']) if (heading(t)) seen.push(t)
     }
     render(
       <Profiler id="settings" onRender={snap}>
@@ -122,8 +122,8 @@ describe('Settings section swap', () => {
       await Promise.resolve()
     })
     expect(heading('Timer')).toBe(true)
-    // Connected Servers until Timer is in; never a flash of the Tunnel page.
-    expect(seen).not.toContain('Tunnel')
+    // Connected Servers until Timer is in; never a flash of the Server handle page.
+    expect(seen).not.toContain('Server handle')
     expect(seen[0]).toBe('Connected Servers')
   })
 

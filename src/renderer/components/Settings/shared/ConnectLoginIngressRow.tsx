@@ -34,7 +34,7 @@ export const CONNECT_LOGIN_INGRESS_OPTIONS: ReadonlyArray<{
     value: 'any',
     label: 'From any app',
     detail:
-      'Any app can try a password sign-in through the tunnel. Use this only with a tunnel you host yourself.',
+      'Any app can try a password sign-in from the internet. Use this only with a relay you host yourself.',
   },
   {
     value: 'off',

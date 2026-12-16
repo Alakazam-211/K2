@@ -287,7 +287,7 @@ export function settingsNav({
       kind: 'group',
       title: 'Network',
       items: [
-        { id: 'k2-connect', label: 'Tunnel', hide: hideTunnel },
+        { id: 'k2-connect', label: 'Server handle', hide: hideTunnel },
         { id: 'domains', label: 'Custom Domains' },
         { id: 'connections', label: 'Connected Servers' },
         { id: 'companion', label: `${PRODUCT_NAME} Companion` },

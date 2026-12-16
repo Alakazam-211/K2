@@ -656,11 +656,18 @@ rc="$(step_run s-leak K2_SIGNER=k2sign K2SO_PORT=1 K5_HOME=/nowhere K2RN_BRAND_I
     && grep -qE '^TOOLING release-compute-mode env=(.* )?HOME ' "$tmp/calls-s-leak" && grep -qE '^TOOLING release-compute-mode env=(.* )?PATH ' "$tmp/calls-s-leak" \
     && pass "the tooling tests get only HOME, PATH, TMPDIR, the locale, USER, LOGNAME and SHELL (no K2RN_, K2SIGN_, APPLE_, token or other variable)" \
     || fail "s-leak rc=$rc" "beyond the allowlist: $(tooling_extra s-leak) $(grep '^TOOLING' "$tmp/calls-s-leak" || cat "$tmp/out-s-leak")"
-for r in 5 6 7; do
-    rc="$(step_run "s-resume$r" RESUME_STEP=$r)"
-    [ "$rc" = 0 ] && ! grep -q '^TOOLING' "$tmp/calls-s-resume$r" \
-        && pass "a resume from Step $r doesn't run the tooling tests again" || fail "s-resume$r rc=$rc" "$(grep '^TOOLING' "$tmp/calls-s-resume$r"; tail -5 "$tmp/out-s-resume$r")"
-done
+# A resume from Step 5, 6 or 7 doesn't run them again: the one call sits
+# right under release.sh's RESUME_STEP -lt 5 check (the harness can't run a
+# resume: Step 0.5's later part waits on gate jobs a resume never sends).
+python3 -I - "$ROOT/scripts/release.sh" <<'PY' && pass "the tooling tests run on a fresh run only (one call, under RESUME_STEP -lt 5)" || fail "tooling resume" "see above"
+import sys
+s = open(sys.argv[1]).read()
+call = "k2_release_tooling_tests || exit 1\n"
+assert s.count(call) == 1, f"{s.count(call)} calls"
+guard = 'if [ "${RESUME_STEP:-0}" -lt 5 ]; then\n'
+i = s.index(call)
+assert s[i - len(guard):i] == guard, "the call isn't the first line under a resume check"
+PY
 touch "$tmp/tooling-fail-release-compute-mode"
 rc="$(step_run s-tooling)"
 rm -f "$tmp/tooling-fail-release-compute-mode"

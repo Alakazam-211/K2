@@ -389,12 +389,12 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     let d = test_harness::start(OWNER).await;
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "lanews");
-    active_node("ln-1", "rig7", &ws, "linux");
-    active_node("ln-2", "rig8", &ws, "linux");
+    active_node("lsec-ln-1", "lsec-rig7", &ws, "linux");
+    active_node("lsec-ln-2", "lsec-rig8", &ws, "linux");
     let secret_id = put_secret(&ws);
-    install(vec![seat(&["ln-1", "ln-2"], Isolation::JobUid)], &["ln-1", "ln-2"]);
-    let mut n1 = compute_ws::test_attach("ln-1", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "linux"));
-    let mut n2 = compute_ws::test_attach("ln-2", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "linux"));
+    install(vec![seat(&["lsec-ln-1", "lsec-ln-2"], Isolation::JobUid)], &["lsec-ln-1", "lsec-ln-2"]);
+    let mut n1 = compute_ws::test_attach("lsec-ln-1", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "linux"));
+    let mut n2 = compute_ws::test_attach("lsec-ln-2", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "linux"));
     let agent = passport(&ws);
 
     // The CLI form resolves to this server's seat (V26) and reads back.
@@ -405,7 +405,7 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     assert!(k2_daemon::compute_secrets::consumer("lanews/lane:only-owner", None).is_err(), "lane:<owner>/<lane>");
 
     // Not granted yet: the command names the lane form.
-    let r = run(d.port, &agent, json!({"node": "rig7", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "lsec-rig7", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
     assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("--to compute:lanews/lane:{NODE_OWNER}/{LANE}")), "{}", r.body);
 
@@ -442,7 +442,7 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     assert!(trusted.iter().any(|t| t["ownerId"] == NODE_OWNER && t["secretsConsent"] == true), "{}", r.body);
 
     // Submit on each seat node; each release opens with that node's key.
-    for (nid, name, conn) in [("ln-1", "rig7", &mut n1), ("ln-2", "rig8", &mut n2)] {
+    for (nid, name, conn) in [("lsec-ln-1", "lsec-rig7", &mut n1), ("lsec-ln-2", "lsec-rig8", &mut n2)] {
         let r = run(d.port, &agent, json!({"node": name, "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
         assert_eq!(r.status, 200, "{}", r.body);
         let job = j(&r)["job"]["id"].as_str().unwrap().to_string();
@@ -460,7 +460,7 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     }
     // One vault audit row per release, naming each node; never the value.
     let audit = k2_daemon::vault::get().unwrap().audit(&k2_vault::AuditQuery { secret_id: Some(secret_id.clone()), ..Default::default() }, &Actor::Owner).unwrap();
-    for nid in ["ln-1", "ln-2"] {
+    for nid in ["lsec-ln-1", "lsec-ln-2"] {
         assert_eq!(audit.iter().filter(|a| a.actor == format!("compute:{}/{nid}", ws.id) && a.outcome == "ok").count(), 1, "{audit:?}");
     }
     assert!(!format!("{audit:?}").contains(VALUE));
@@ -468,19 +468,19 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     // `--any` places only on the seat's nodes.
     let r = run(d.port, &agent, json!({"any": true, "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    assert!(["rig7", "rig8"].contains(&j(&r)["job"]["node"].as_str().unwrap()), "{}", r.body);
+    assert!(["lsec-rig7", "lsec-rig8"].contains(&j(&r)["job"]["node"].as_str().unwrap()), "{}", r.body);
 
     // Revoking the consent stops the next release at once.
-    let r = run(d.port, &agent, json!({"node": "rig7", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "lsec-rig7", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let job = j(&r)["job"]["id"].as_str().unwrap().to_string();
     let _ = n1.frames();
     revoke_consent(d.port).await;
     let r1 = row(&job);
-    compute_ws::test_frame("ln-1", need(&job, &r1, &NodeKey::generate().unwrap()));
+    compute_ws::test_frame("lsec-ln-1", need(&job, &r1, &NodeKey::generate().unwrap()));
     assert!(matches!(answer(&mut n1, &job), Answer::Refused(c) if c == ci::codes::SECRET_OWNER_NOT_TRUSTED), "V25 at release");
-    compute_ws::test_detach("ln-1");
-    compute_ws::test_detach("ln-2");
+    compute_ws::test_detach("lsec-ln-1");
+    compute_ws::test_detach("lsec-ln-2");
 }
 
 /// Refused without consent, on a non-Linux node, and without isolation;
@@ -492,15 +492,15 @@ async fn lane_secrets_are_refused_outside_the_rules() {
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "rulews");
     // Names of their own: the k2.db is shared by the tests of this binary.
-    active_node("lx-1", "rule-lx", &ws, "linux");
-    active_node("mac-1", "rule-mac", &ws, "macos");
-    active_node("nouid-1", "rule-nouid", &ws, "linux");
+    active_node("lsec-lx-1", "lsec-rule-lx", &ws, "linux");
+    active_node("lsec-mac-1", "lsec-rule-mac", &ws, "macos");
+    active_node("lsec-nouid-1", "lsec-rule-nouid", &ws, "linux");
     let secret_id = put_secret(&ws);
-    install(vec![seat(&["lx-1", "mac-1", "nouid-1"], Isolation::JobUid)], &["lx-1", "mac-1", "nouid-1"]);
-    let mut lx = compute_ws::test_attach("lx-1", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "linux"));
-    let _mac = compute_ws::test_attach("mac-1", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "macos"));
+    install(vec![seat(&["lsec-lx-1", "lsec-mac-1", "lsec-nouid-1"], Isolation::JobUid)], &["lsec-lx-1", "lsec-mac-1", "lsec-nouid-1"]);
+    let mut lx = compute_ws::test_attach("lsec-lx-1", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "linux"));
+    let _mac = compute_ws::test_attach("lsec-mac-1", offer(LANE_FEATURES, Some(tenant_view(Trust::Team)), 9, "macos"));
     let no_uid: Vec<&str> = LANE_FEATURES.iter().copied().filter(|f| *f != ci::FEATURE_JOB_UID).collect();
-    let _nouid = compute_ws::test_attach("nouid-1", offer(&no_uid, Some(tenant_view(Trust::Team)), 9, "linux"));
+    let _nouid = compute_ws::test_attach("lsec-nouid-1", offer(&no_uid, Some(tenant_view(Trust::Team)), 9, "linux"));
     owner_grant(&secret_id, Consumer::compute_lane(&ws.id, SEAT));
     let agent = passport(&ws);
     let ask = |node: &str| json!({"node": node, "secrets": [{"name": "GMAIL_CLIENT_ID"}]});
@@ -508,7 +508,7 @@ async fn lane_secrets_are_refused_outside_the_rules() {
     revoke_consent(d.port).await;
 
     // No consent: refused at submit (exit 3), with the person's command.
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, ci::codes::SECRET_OWNER_NOT_TRUSTED), "{}", r.body);
     assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} compute owners consent {NODE_OWNER} on")), "{}", r.body);
     // Nor placed anywhere with --any.
@@ -519,47 +519,47 @@ async fn lane_secrets_are_refused_outside_the_rules() {
 
     consent(d.port).await;
     // A Mac node: never (one uid per node).
-    let r = run(d.port, &agent, ask("rule-mac")).await;
+    let r = run(d.port, &agent, ask("lsec-rule-mac")).await;
     assert_eq!((r.status, code(&r).as_str()), (409, scodes::LINUX_ONLY), "{}", r.body);
     // No per-job uid and not exclusive: refused; --exclusive is enough.
-    let r = run(d.port, &agent, ask("rule-nouid")).await;
+    let r = run(d.port, &agent, ask("lsec-rule-nouid")).await;
     assert_eq!((r.status, code(&r).as_str()), (409, scodes::NEEDS_ISOLATION), "{}", r.body);
-    let r = run(d.port, OWNER, json!({"node": "rule-nouid", "workspace": ws.id, "exclusive": true, "why": "lane secret test", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
+    let r = run(d.port, OWNER, json!({"node": "lsec-rule-nouid", "workspace": ws.id, "exclusive": true, "why": "lane secret test", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!(r.status, 200, "--exclusive meets a job_uid lane: {}", r.body);
     // An exclusive lane refuses a per-job uid.
-    install(vec![seat(&["lx-1", "mac-1", "nouid-1"], Isolation::Exclusive)], &["lx-1", "mac-1", "nouid-1"]);
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    install(vec![seat(&["lsec-lx-1", "lsec-mac-1", "lsec-nouid-1"], Isolation::Exclusive)], &["lsec-lx-1", "lsec-mac-1", "lsec-nouid-1"]);
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (409, scodes::NEEDS_ISOLATION), "{}", r.body);
     // A tainted key, or one not on the owner's roster.
-    install(vec![seat(&["lx-1"], Isolation::JobUid)], &[]);
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    install(vec![seat(&["lsec-lx-1"], Isolation::JobUid)], &[]);
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::UNTRUSTED_SERVER), "{}", r.body);
-    lanes::set_seat_book(Some(Arc::new(StaticSeats { seats: vec![seat(&["lx-1"], Isolation::JobUid)], standing: [("lx-1".to_string(), NodeStanding::Tainted)].into() })));
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    lanes::set_seat_book(Some(Arc::new(StaticSeats { seats: vec![seat(&["lsec-lx-1"], Isolation::JobUid)], standing: [("lsec-lx-1".to_string(), NodeStanding::Tainted)].into() })));
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, ci::codes::NODE_KEY_TAINTED), "{}", r.body);
     // A seat that isn't active, or a lane that doesn't allow secrets.
-    let mut off = seat(&["lx-1"], Isolation::JobUid);
+    let mut off = seat(&["lsec-lx-1"], Isolation::JobUid);
     off.active = false;
-    install(vec![off], &["lx-1"]);
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    install(vec![off], &["lsec-lx-1"]);
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::UNTRUSTED_SERVER), "{}", r.body);
-    let mut closed = seat(&["lx-1"], Isolation::JobUid);
+    let mut closed = seat(&["lsec-lx-1"], Isolation::JobUid);
     closed.lane_secrets = false;
-    install(vec![closed], &["lx-1"]);
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    install(vec![closed], &["lsec-lx-1"]);
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::UNTRUSTED_SERVER), "{}", r.body);
     // A per-node grant to a team node on a seat goes under the same rules
     // (never around them).
-    owner_grant(&secret_id, Consumer::compute(&ws.id, "lx-1"));
-    let r = run(d.port, &agent, ask("rule-lx")).await;
+    owner_grant(&secret_id, Consumer::compute(&ws.id, "lsec-lx-1"));
+    let r = run(d.port, &agent, ask("lsec-rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::UNTRUSTED_SERVER), "a node grant doesn't skip the lane: {}", r.body);
     // And with no seat book at all, a lane grant covers nothing.
     lanes::set_seat_book(None);
-    let r = run(d.port, &agent, json!({"node": "rule-nouid", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "lsec-rule-nouid", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
-    compute_ws::test_detach("lx-1");
-    compute_ws::test_detach("mac-1");
-    compute_ws::test_detach("nouid-1");
+    compute_ws::test_detach("lsec-lx-1");
+    compute_ws::test_detach("lsec-mac-1");
+    compute_ws::test_detach("lsec-nouid-1");
 }
 
 /// Per-node grants keep working exactly as before C3b: on a node this
@@ -572,25 +572,25 @@ async fn per_node_grants_still_work_and_protocol_8_nodes_never_get_lane_secrets(
     let d = test_harness::start(OWNER).await;
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "mixws");
-    active_node("own-1", "own-node", &ws, "linux");
-    active_node("trust-1", "own-tenant", &ws, "linux");
-    active_node("old-1", "rig10", &ws, "linux");
+    active_node("lsec-own-1", "lsec-own-node", &ws, "linux");
+    active_node("lsec-trust-1", "lsec-own-tenant", &ws, "linux");
+    active_node("lsec-old-1", "lsec-rig10", &ws, "linux");
     let secret_id = put_secret(&ws);
     // old-1 is on our seat, but runs a protocol-8 k2-node: it offers
     // secret-env only as a `trust own` server would see it, and no
     // protocol-9 feature.
-    install(vec![seat(&["old-1"], Isolation::JobUid)], &["old-1"]);
+    install(vec![seat(&["lsec-old-1"], Isolation::JobUid)], &["lsec-old-1"]);
     consent(d.port).await;
     let p8 = [psecret::FEATURE_SECRET_ENV, "artifacts", "stall", FEATURE_QUEUE, FEATURE_SERVERS];
-    let mut own = compute_ws::test_attach("own-1", offer(&p8, None, 8, "linux"));
-    let mut trust = compute_ws::test_attach("trust-1", offer(&p8, Some(tenant_view(Trust::Own)), 8, "linux"));
-    let mut old = compute_ws::test_attach("old-1", offer(&p8, Some(tenant_view(Trust::Own)), 8, "linux"));
-    owner_grant(&secret_id, Consumer::compute(&ws.id, "own-1"));
-    owner_grant(&secret_id, Consumer::compute(&ws.id, "trust-1"));
+    let mut own = compute_ws::test_attach("lsec-own-1", offer(&p8, None, 8, "linux"));
+    let mut trust = compute_ws::test_attach("lsec-trust-1", offer(&p8, Some(tenant_view(Trust::Own)), 8, "linux"));
+    let mut old = compute_ws::test_attach("lsec-old-1", offer(&p8, Some(tenant_view(Trust::Own)), 8, "linux"));
+    owner_grant(&secret_id, Consumer::compute(&ws.id, "lsec-own-1"));
+    owner_grant(&secret_id, Consumer::compute(&ws.id, "lsec-trust-1"));
     owner_grant(&secret_id, Consumer::compute_lane(&ws.id, SEAT));
     let agent = passport(&ws);
 
-    for (nid, name, conn) in [("own-1", "own-node", &mut own), ("trust-1", "own-tenant", &mut trust)] {
+    for (nid, name, conn) in [("lsec-own-1", "lsec-own-node", &mut own), ("lsec-trust-1", "lsec-own-tenant", &mut trust)] {
         let r = run(d.port, &agent, json!({"node": name, "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
         assert_eq!(r.status, 200, "{name}: {}", r.body);
         let job = j(&r)["job"]["id"].as_str().unwrap().to_string();
@@ -604,19 +604,19 @@ async fn per_node_grants_still_work_and_protocol_8_nodes_never_get_lane_secrets(
     }
 
     // The protocol-8 seat node: the lane grant covers it, the gate says no.
-    let r = run(d.port, &agent, json!({"node": "rig10", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "lsec-rig10", "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (409, scodes::NEEDS_UPDATE), "{}", r.body);
     assert!(old.frames().iter().all(|f| !matches!(f, Frame::Assign(_))), "never assigned");
     // Even a forged secret_need for a job of that node is never answered
     // with a value: the node's own jobs only, and the gate again.
-    let r = run(d.port, &agent, json!({"node": "rig10"})).await;
+    let r = run(d.port, &agent, json!({"node": "lsec-rig10"})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let job = j(&r)["job"]["id"].as_str().unwrap().to_string();
     let _ = old.frames();
-    compute_ws::test_frame("old-1", need(&job, &row(&job), &NodeKey::generate().unwrap()));
+    compute_ws::test_frame("lsec-old-1", need(&job, &row(&job), &NodeKey::generate().unwrap()));
     assert!(compute_ws::test_wait_releases(Duration::from_secs(20)));
     assert!(!old.frames().iter().any(|f| matches!(f, Frame::SecretEnv(_))), "no value for a job without secrets");
-    compute_ws::test_detach("own-1");
-    compute_ws::test_detach("trust-1");
-    compute_ws::test_detach("old-1");
+    compute_ws::test_detach("lsec-own-1");
+    compute_ws::test_detach("lsec-trust-1");
+    compute_ws::test_detach("lsec-old-1");
 }

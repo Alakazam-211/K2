@@ -1741,11 +1741,31 @@ mod tests {
         // the list, and expect exactly what they say.
         let cards_on = k2_core::permission::gate::server_on();
         let tier_keys = crate::card_tiers::feature_keys();
-        let without_lanes = features();
-        k2_core::sim::register_lane(std::sync::Arc::new(k2_core::sim::fake::FakeLane::new(k2_core::sim::LaneKind::Android)));
-        k2_core::sim::manager::manager().refresh_probes();
-        let with_a_lane = features();
-        crate::sim_routes::clear_lanes_for_tests();
+        // So do the keys after `docs-cores-v1`: the Board preview switch,
+        // the microVM probe, and the live docs runtime, which the first
+        // docs test in this binary starts and a hand-off test releases
+        // (nightly soak, shuffled k2-daemon seed 2, 12-15: docs-md-v1 and
+        // docs-live-v1 in the list). Read them on both sides of the lists;
+        // a change between the reads is another test's, so look again.
+        let after_cores = || {
+            (
+                k2_core::board_preview::enabled(),
+                crate::v2_spawn::can_sandbox(),
+                crate::docs::live_ready(),
+                crate::docs::live_ready() && crate::docs::export_worker::ready(),
+            )
+        };
+        let (gates, without_lanes, with_a_lane) = (0..50)
+            .find_map(|_| {
+                let gates = after_cores();
+                let without_lanes = features();
+                k2_core::sim::register_lane(std::sync::Arc::new(k2_core::sim::fake::FakeLane::new(k2_core::sim::LaneKind::Android)));
+                k2_core::sim::manager::manager().refresh_probes();
+                let with_a_lane = features();
+                crate::sim_routes::clear_lanes_for_tests();
+                (after_cores() == gates).then_some((gates, without_lanes, with_a_lane))
+            })
+            .expect("the docs runtime and the switches held still for one look in 50");
         let mut want_with_a_lane = without_lanes.clone();
         want_with_a_lane.insert(want_with_a_lane.len() - 1, k2_core::sim::BOOT_STATUS_KEY);
         assert_eq!(with_a_lane, want_with_a_lane, "a usable lane adds mobile-sim-v1 just before the tail");
@@ -1896,6 +1916,20 @@ mod tests {
         if cfg!(target_os = "linux") {
             let at = want.iter().position(|f| *f == "remote-desktop-v1").expect("remote-desktop-v1") + 1;
             want.insert(at, k2_core::desktop::VIRTUAL_FEATURE_KEY);
+        }
+        let mut at = want.iter().position(|f| *f == "docs-cores-v1").expect("docs-cores-v1") + 1;
+        let (board, sandbox, docs_live, docs_export) = gates;
+        for (on, key) in [
+            (board, FEATURE_BOARD_FILE),
+            (sandbox, FEATURE_SANDBOX_MICROVM),
+            (docs_live, FEATURE_DOCS_MD),
+            (docs_live, FEATURE_DOCS_LIVE),
+            (docs_export, FEATURE_DOCS_EXPORT),
+        ] {
+            if on {
+                want.insert(at, key);
+                at += 1;
+            }
         }
         // The cards keys, when their switches read on, right after the
         // Agent tab's two (before the tail).

@@ -30,6 +30,7 @@ import { createPortal } from 'react-dom'
 import { Surface } from '@/components/ui/Surface'
 import { measureElement, overlayClaims, rectsOverlap, subscribeOverlayClaims, useBrowserOverlay } from '@/lib/browser-overlay'
 import { CALL_TILE_Z } from '@/lib/overlay-layers'
+import { dialogOnTop, onPageOver } from '@/lib/dialog-keys'
 import { composerBands, cornerSpots, freeArea, type Bounds, type Corner, type Rect, type Vec } from '@/lib/voice/mini-snap'
 import { usePanelsStore } from '@/stores/panels'
 import { DRAWER_ANIM_MS } from '@/components/Layout/drawer-motion'
@@ -162,19 +163,27 @@ function useRelayoutOnDrawers(relayout: () => void): void {
 }
 
 /** A menu or popover over the tile: the tile steps aside until it closes. */
-function useOverlapped(ref: React.RefObject<HTMLElement | null>): boolean {
+/** Whether the tile steps aside: a menu or popover over it, or a dialog's dim
+ *  up and in sight. Exported for its test. */
+export function useCallTileOverlapped(ref: React.RefObject<HTMLElement | null>): boolean {
   const claims = useSyncExternalStore(subscribeOverlayClaims, overlayClaims, overlayClaims)
   const [overlapped, setOverlapped] = useState(false)
+  // A page opening or closing can put a dialog out of sight, or back, without a claim changing.
+  const [pageTick, setPageTick] = useState(0)
+  useEffect(() => onPageOver(() => setPageTick((n) => n + 1)), [])
   useEffect(() => {
     const el = ref.current
     const mine = measureElement(el)
     const hit =
       mine !== null &&
-      claims.some(
+      (claims.some(
         (c) => (c.kind === 'menu' || c.kind === 'popover') && c.area !== 'fullscreen' && !(c.element && el?.contains(c.element)) && rectsOverlap(c.area, mine),
-      )
+      ) ||
+        // A dialog's dim is up and in sight: the tile steps aside for it. One a
+        // pane draws sits in the pane's own layer (z-index 40), under the tile.
+        (claims.some((c) => c.kind === 'modal' && c.area === 'fullscreen') && dialogOnTop()))
     setOverlapped(hit)
-  }, [claims, ref])
+  }, [claims, ref, pageTick])
   return overlapped
 }
 
@@ -255,7 +264,7 @@ function Card({ call, video, actions, noiseRemoval }: CallTileProps): React.JSX.
   // Over a live Browser page the tile's box is claimed (the page gives way);
   // while it moves, the whole window is (useCornerDrag's drag claim).
   useBrowserOverlay({ active: true, ref, kind: 'popover', watch: `${corner}:${moving}` })
-  const overlapped = useOverlapped(ref)
+  const overlapped = useCallTileOverlapped(ref)
 
   const hint = expand ? 'Click the video to expand the call; double-click for full screen.' : 'Double-click the video for full screen.'
   return (

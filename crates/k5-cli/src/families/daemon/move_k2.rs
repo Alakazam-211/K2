@@ -224,7 +224,8 @@ pub fn help() -> String {
        {CLI} binaries, the unit and its drop-ins, the root helper, daemon.toml,
        the commands it changes, and move.json (where each came from, with its
        sha256); and a sqlite .backup of every database under ~/.k2, each
-       passing integrity_check, made as the daemon user in <backup>/db/.
+       passing integrity_check, made as the daemon user in <backup>/db/;
+       and the tunnel certificate and key in <backup>/tunnel/.
        --backup-done <path> names a backup of ~/.k2 you made instead (needed
        without sqlite3).
     4. Adds RestartPreventExitStatus=77 as a drop-in if the unit lacks it,

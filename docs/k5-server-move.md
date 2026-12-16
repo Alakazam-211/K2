@@ -101,7 +101,9 @@ In order, with nothing changed until every check passes:
    `move.json` (root only) says where each came
    from, with its sha256, and which versions moved; `db/` holds a sqlite
    `.backup` of every database under `~/.k2`, each checked with
-   `PRAGMA integrity_check`. The daemon user finds, copies and checks the
+   `PRAGMA integrity_check`; `tunnel/` holds `~/.k2/tunnel-cert.pem` and
+   `~/.k2/tunnel-key.pem` as they were (the server's certificate for its
+   name under K2's zone). The daemon user finds, copies and checks the
    databases; the copies are then handed to root.
 4. **The swap**, in this order: a drop-in
    `k2-daemon.service.d/k5-exit-77.conf` that adds

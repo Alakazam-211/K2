@@ -39,12 +39,12 @@ THE MOVE
     user unit, the running K2 at or above the floor K5 moves from, a server
     by K5's rule, /usr/local/bin root's alone, nothing of K5 there yet),
     backs up to /var/backups/k2-to-k5/<time>/ (binaries, unit, drop-ins,
-    root helper, daemon.toml, the commands, a sqlite .backup of each
-    database with integrity_check), adds the exit-77 drop-in if missing,
-    swaps the root helper, the k2 command and the daemon, then the
-    commands, restarts the unit (never stops it), waits for K5 on
-    /boot-status and confirms the home was kept. Its last lines name the
-    backup and the exact command that goes back.
+    root helper, daemon.toml, the commands, the tunnel certificate and key,
+    a sqlite .backup of each database with integrity_check), adds the
+    exit-77 drop-in if missing, swaps the root helper, the k2 command and
+    the daemon, then the commands, restarts the unit (never stops it),
+    waits for K5 on /boot-status and confirms the home was kept. Its last
+    lines name the backup and the exact command that goes back.
 
   THE COMMANDS (after it, k5 and k2: K5's CLI, in the unit and a login shell):
     /usr/local/bin/k5       K5's CLI, 0755: root's when a root helper is

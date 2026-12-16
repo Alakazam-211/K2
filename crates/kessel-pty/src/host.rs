@@ -667,6 +667,9 @@ impl Host {
         // poll(2), blocking input waits for room the same way, and
         // `try_send` simply returns. Nothing toggles the shared flag later.
         data.stream.set_nonblocking(true).map_err(|e| Error::Unavailable(format!("attach: {e}")))?;
+        // And never SIGPIPE on input (macOS; set while the socket is surely
+        // connected, since it refuses options on a closed one).
+        no_sigpipe(&data.stream);
         let (start, end) = (data.start, data.end);
         Ok(Stream { host: self.clone(), key: key.clone(), data, wanted: from, first: start, end, pos: start, gap_told: false, live_told: false, done: false })
     }
@@ -905,7 +908,6 @@ impl Stream {
     /// owner connects, this stream is closed and input fails.
     pub fn input(&self) -> Result<Input, Error> {
         let sock = self.data.stream.try_clone().map_err(|e| Error::Unavailable(e.to_string()))?;
-        no_sigpipe(&sock);
         Ok(Input { sock })
     }
 

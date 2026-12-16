@@ -52,7 +52,7 @@ brand k2's (dev.k2.<part>, the K2SO-era com.k2so.* where the brand doesn't
 own them) are the brand's, and the zone suffixes its code quotes whole
 (".k2.dev") are the brand's as its k5 program resolves a bare box label.
 
-    python3 scripts/brand/shell_words.py --names PRODUCT CLI [PREFIX ZONE] < cli > copy
+    python3 scripts/brand/shell_words.py --names PRODUCT CLI [PREFIX ZONE [LOGIN]] < cli > copy
     python3 scripts/brand/shell_words.py --brand DIR < cli > copy
 """
 import json
@@ -230,11 +230,29 @@ def _words_line_keeping_product(line, product, cli):
     return words_line(held, "K2", cli).replace(_KEEP, "K2").replace(_LOGIN, product + " Connect")
 
 
-def shell_words(text, product, cli):
+# The sign-in's name as the shell spells it (brand k2's names.login), and
+# what stands in for it while the words change.
+OLD_LOGIN = "K2 Connect"
+_LOGIN_HELD = "\ue003"
+
+
+def _login_line(line, product, cli, login):
+    if OLD_LOGIN not in line or _names(_SPACE.sub("", line), "K5"):
+        return words_line(line, product, cli)
+    return words_line(line.replace(OLD_LOGIN, _LOGIN_HELD), product, cli).replace(_LOGIN_HELD, login)
+
+
+def shell_words(text, product, cli, login=""):
     """`text` (cli/k2, or a part of it) in the brand's words, line by line.
     The default brand's names (K2, k2) give the text itself. The move page
     (`k2 study server-move`) names K2 and K5 as two products on purpose: its
-    lines keep the product's name as written (k2_brand::bridge::shell_words)."""
+    lines keep the product's name as written (k2_brand::bridge::shell_words).
+    `login` (names.login): `K2 Connect` reads it wherever the line's `K2`
+    would take the product, except on a line that speaks of the move; empty,
+    or `<product> Connect`, changes nothing more (k2_brand::bridge::
+    shell_words_login, the same rule)."""
+    if login and login != product + " Connect":
+        return "\n".join(_login_line(l, product, cli, login) for l in text.split("\n"))
     if product == "K2" and cli == "k2":
         return text
     out, page = [], "out"
@@ -353,6 +371,22 @@ def brand_names(brand_dir):
     return product, cli
 
 
+def brand_login(brand_dir):
+    """names.login from the brand file in `brand_dir`; "" when it leaves it
+    out (brand k2's, which the shell already says)."""
+    table = None
+    with open(os.path.join(brand_dir, "brand.toml"), encoding="utf-8") as f:
+        for line in f:
+            t = _TABLE.match(line)
+            if t:
+                table = t.group(1).strip()
+                continue
+            m = _KEY.match(line)
+            if m and table == "names" and m.group(1) == "login":
+                return json.loads(m.group(2))
+    return ""
+
+
 def brand_ids(brand_dir):
     """(ids prefix, box zone) from the brand file in `brand_dir`: [package]
     bundle_id less a last `.app`, and [zones] label; brand/k2's where it
@@ -380,18 +414,21 @@ def brand_ids(brand_dir):
 
 
 def main(argv):
-    prefix, zone = "dev.k2", "k2.dev"
-    if argv[:1] == ["--names"] and len(argv) in (3, 5):
+    prefix, zone, login = "dev.k2", "k2.dev", ""
+    if argv[:1] == ["--names"] and len(argv) in (3, 5, 6):
         product, cli = argv[1], argv[2]
-        if len(argv) == 5:
+        if len(argv) >= 5:
             prefix, zone = argv[3], argv[4]
+        if len(argv) == 6:
+            login = argv[5]
     elif argv[:1] == ["--brand"] and len(argv) == 2:
         product, cli = brand_names(argv[1])
         prefix, zone = brand_ids(argv[1])
+        login = brand_login(argv[1])
     else:
-        sys.exit("usage: shell_words.py --names PRODUCT CLI [PREFIX ZONE] | --brand DIR  < text > text")
+        sys.exit("usage: shell_words.py --names PRODUCT CLI [PREFIX ZONE [LOGIN]] | --brand DIR  < text > text")
     text = sys.stdin.buffer.read().decode("utf-8")
-    sys.stdout.buffer.write(shell_ids(shell_words(text, product, cli), prefix, zone).encode("utf-8"))
+    sys.stdout.buffer.write(shell_ids(shell_words(text, product, cli, login), prefix, zone).encode("utf-8"))
     return 0
 
 

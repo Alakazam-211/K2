@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use k2_core::product_feedback::diagnostics::{Facts, Logs};
 use k2_core::product_feedback::scrub::{NameBook, Workspace};
-use k2_core::product_name;
+use k2_core::{login_name, product_name};
 
 /// The vendor AI CLIs whose version the bundle names (never an account).
 const AGENT_TOOLS: &[&str] = &["claude", "codex", "gemini", "grok", "cursor-agent", "opencode", "aider", "goose", "qwen", "pi"];
@@ -165,7 +165,7 @@ pub fn gather(ctx: &Context) -> (Facts, Logs, NameBook) {
     f.k2_state.push(("Daemon uptime".into(), human_secs(boot_at().elapsed().as_secs())));
     f.k2_state.push(("Last restart reason".into(), "not recorded by this version".into()));
     let paired = crate::product_feedback_drain::tunnel_creds().is_some();
-    f.k2_state.push(("K2 Connect paired".into(), if paired { "yes".into() } else { "no".into() }));
+    f.k2_state.push((concat!(login_name!(), " paired").into(), if paired { "yes".into() } else { "no".into() }));
     f.k2_state.push(("Tunnel".into(), if k2_core::tunnel::connector::status().running { "up".into() } else { "down".into() }));
     let seen = crate::product_feedback_drain::service_seen().map(|s| s.state).unwrap_or("not tried yet");
     f.k2_state.push(("Feedback service".into(), seen.into()));

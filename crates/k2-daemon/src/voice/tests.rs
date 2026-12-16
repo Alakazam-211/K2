@@ -117,9 +117,19 @@ fn names(ext: Option<&ExternalId>, member: &str) -> String {
 fn person_names_map_connect_uuids_to_logins() {
     assert_eq!(names(Some(&ExternalId::K2Owner), "5"), "owner");
     assert_eq!(names(Some(&ExternalId::K2Connect(UUID_ADA.into())), "6"), "ada");
-    assert_eq!(names(Some(&ExternalId::K2Connect(UUID_MO.into())), "7"), format!("k2:connect:{UUID_MO}"), "an unknown uuid keeps its id");
+    assert_eq!(names(Some(&ExternalId::K2Connect(UUID_MO.into())), "7"), "someone (3c4d5e6f)", "an unknown uuid reads someone and a short id");
     assert_eq!(names(Some(&ExternalId::K2Workspace(UUID_MO.into())), "8"), format!("agent:{UUID_MO}"));
     assert_eq!(names(None, "9"), "member:9");
+}
+
+#[test]
+fn guard_an_unknown_login_never_shows_the_wire_id() {
+    for uuid in [UUID_MO, "", "--"] {
+        let shown = names(Some(&ExternalId::K2Connect(uuid.into())), "7");
+        assert!(!shown.contains("k2:connect"), "{shown}");
+        assert!(!shown.contains(':'), "{shown}");
+        assert!(shown.starts_with("someone"), "{shown}");
+    }
 }
 
 #[test]

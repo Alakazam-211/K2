@@ -377,9 +377,10 @@ if brand != "k2":
     # The k5 program's switch as the brand has it (page_slots.k5_words:
     # brand k5 makes it the default; k2_brand::bridge::k5_cli_words).
     text = slots.k5_words(text, slots.k5_cli_default(brand_dir))
-    # Then the brand's words (shell_words.py): K2 its product, k2 its command.
+    # Then the brand's words (shell_words.py): K2 its product, k2 its
+    # command, K2 Connect its sign-in's name.
     product, cli = words.brand_names(brand_dir)
-    text = words.shell_words(text, product, cli)
+    text = words.shell_words(text, product, cli, words.brand_login(brand_dir))
     # And its machine names (launchd labels, keychain services, the zone).
     prefix, zone = words.brand_ids(brand_dir)
     text = words.shell_ids(text, prefix, zone)

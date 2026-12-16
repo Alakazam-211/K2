@@ -190,13 +190,25 @@ fn occupant(s: &MgmtVoiceState, name: &dyn Fn(Option<&ExternalId>, &str) -> Stri
 }
 
 /// The name an occupant shows under (V15), given a uuid → login lookup.
+/// A login this box can't name reads "someone" with a short id, never the
+/// wire id (`k2:connect:<uuid>`).
 pub fn person_name(ext: Option<&ExternalId>, member_id: &str, login_of: &dyn Fn(&str) -> Option<String>) -> String {
     match ext {
         Some(ExternalId::K2Owner) => "owner".into(),
-        Some(ExternalId::K2Connect(uuid)) => login_of(uuid).unwrap_or_else(|| format!("k2:connect:{uuid}")),
+        Some(ExternalId::K2Connect(uuid)) => login_of(uuid).unwrap_or_else(|| unknown_login(uuid)),
         Some(ExternalId::K2Workspace(uuid)) => format!("agent:{uuid}"),
         Some(other) => other.to_string(),
         None => format!("member:{member_id}"),
+    }
+}
+
+/// A login with no name here: "someone" and the uuid's first 8 characters.
+fn unknown_login(uuid: &str) -> String {
+    let short: String = uuid.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+    if short.is_empty() {
+        "someone".into()
+    } else {
+        format!("someone ({short})")
     }
 }
 

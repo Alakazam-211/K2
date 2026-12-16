@@ -208,6 +208,9 @@ pub mod bridge {
         /// its copy says the k5 program's switch that way
         /// (`brand_text::k5_cli_words`; brand k5).
         pub k5_cli_default: bool,
+        /// `names.login`, the sign-in's name ([`shell_words_login`]). `""`:
+        /// `<product> Connect`, as the words alone make it.
+        pub login: &'a str,
     }
 
     impl Shell<'static> {
@@ -218,6 +221,7 @@ pub mod bridge {
             prefix: crate::ids::PREFIX,
             zone: crate::zones::LABEL,
             k5_cli_default: K5_CLI_DEFAULT,
+            login: crate::LOGIN_NAME,
         };
     }
 
@@ -242,7 +246,7 @@ pub mod bridge {
         }
         let copy = format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]);
         let copy = crate::brand_text::k5_cli_words(&copy, names.k5_cli_default);
-        let words = shell_words(&copy, names.product, names.cli);
+        let words = shell_words_login(&copy, names.product, names.cli, names.login);
         Ok(shell_ids(&words, names.prefix, names.zone).into_bytes())
     }
 
@@ -494,6 +498,40 @@ pub mod bridge {
         words_line(&held, "K2", cli).replace(KEEP, "K2").replace(LOGIN, &format!("{product} Connect"))
     }
 
+    /// The sign-in's name as the shell spells it (brand k2's `names.login`).
+    const OLD_LOGIN: &str = "K2 Connect";
+    /// Stands in for the sign-in's name while the words change.
+    const LOGIN_HELD: char = '\u{E003}';
+
+    /// [`shell_words`], and the sign-in's name the brand's own: `K2
+    /// Connect` reads `login` (`names.login`) wherever the line's `K2`
+    /// would take the product, so a brand whose sign-in isn't `<product>
+    /// Connect` never shows that. A line that speaks of the move keeps
+    /// it, as it keeps `K2`. `login` empty, or `<product> Connect`, gives
+    /// [`shell_words`] exactly. `shell_words.py`'s `login`, the same rule.
+    pub fn shell_words_login(text: &str, product: &str, cli: &str, login: &str) -> String {
+        if login.is_empty() || login.strip_suffix(" Connect") == Some(product) {
+            return shell_words(text, product, cli);
+        }
+        text.split('\n')
+            .map(|l| {
+                if !l.contains(OLD_LOGIN) {
+                    return words_line(l, product, cli);
+                }
+                let mut no_sew = l.to_string();
+                for name in SEW_K5_NAMES {
+                    no_sew = no_sew.replace(name, "");
+                }
+                if names(&no_sew, "K5") {
+                    return words_line(l, product, cli);
+                }
+                let held = l.replace(OLD_LOGIN, &LOGIN_HELD.to_string());
+                words_line(&held, product, cli).replace(LOGIN_HELD, login)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn standalone(line: &str, s: usize, e: usize) -> bool {
         const BEFORE: &str = "_-./~$";
         const AFTER: &str = "_-/~";
@@ -605,7 +643,7 @@ pub mod bridge {
 
         /// Words only: brand k2's machine names.
         fn n<'a>(product: &'a str, cli: &'a str) -> Shell<'a> {
-            Shell { product, cli, prefix: "dev.k2", zone: "k2.dev", k5_cli_default: false }
+            Shell { product, cli, prefix: "dev.k2", zone: "k2.dev", k5_cli_default: false, login: "" }
         }
 
         /// The move page in the shell (`_study_page_server_move`) keeps K2,
@@ -622,6 +660,27 @@ pub mod bridge {
             assert_eq!(shell_words(text, "K2", "k2"), text);
             // A heredoc that isn't the move page's function stays renamed.
             assert!(!shell_words("_study_page_server_moved() {\n    cat <<'EOF'\nK2\nEOF", "K5", "k5").contains("\nK2\n"));
+        }
+
+        /// A brand whose sign-in isn't `<product> Connect` reads its own;
+        /// one whose sign-in is gets the words alone, byte for byte; a
+        /// line about the move keeps K2's.
+        #[test]
+        fn guard_the_shell_names_the_sign_in_as_the_brand_does() {
+            let line = "echo \"K2 Connect account: not signed in. Run k2 tunnel status.\"";
+            assert_eq!(
+                shell_words_login(line, "Acme Desk", "ad", "Acme Account"),
+                "echo \"Acme Account account: not signed in. Run ad tunnel status.\""
+            );
+            for login in ["", "K5 Connect"] {
+                assert_eq!(shell_words_login(line, "K5", "k5", login), shell_words(line, "K5", "k5"), "{login}");
+            }
+            let moving = "your K2 Connect sign-in goes to K5";
+            assert_eq!(shell_words_login(moving, "Acme Desk", "ad", "Acme Account"), shell_words(moving, "Acme Desk", "ad"));
+            let script = b"#!/bin/bash\n# >>> k5-bridge: k2 only\n# k5-bridge stand-in: true\n# <<< k5-bridge\necho K2 Connect\n";
+            let acme = Shell { product: "Acme Desk", cli: "ad", prefix: "dev.k2", zone: "k2.dev", k5_cli_default: false, login: "Acme Account" };
+            let copy = String::from_utf8(shell_for(false, &acme, script).expect("copy")).expect("utf8");
+            assert!(copy.contains("echo Acme Account\n") && !copy.contains("Connect"), "{copy}");
         }
 
         /// The machine names of the copy: brand k5's launchd labels and
@@ -780,13 +839,13 @@ pub mod bridge {
         fn the_shell_s_words_are_the_python_s() {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let cli = std::fs::read_to_string(root.join("cli/k2")).expect("cli/k2");
-            for (product, cli_name, prefix, zone) in [
-                ("K5", "k5", "dev.k5", "k5.dev"),
-                ("Globex Desk", "xy", "example.globex.desk", "box.desk.example.invalid"),
+            for (product, cli_name, prefix, zone, login) in [
+                ("K5", "k5", "dev.k5", "k5.dev", "K5 Connect"),
+                ("Globex Desk", "xy", "example.globex.desk", "box.desk.example.invalid", "Globex Account"),
             ] {
                 let mut py = std::process::Command::new("python3")
                     .arg(root.join("scripts/brand/shell_words.py"))
-                    .args(["--names", product, cli_name, prefix, zone])
+                    .args(["--names", product, cli_name, prefix, zone, login])
                     .stdin(std::process::Stdio::piped())
                     .stdout(std::process::Stdio::piped())
                     .spawn()
@@ -800,7 +859,7 @@ pub mod bridge {
                 let out = py.wait_with_output().expect("shell_words.py");
                 writer.join().expect("writer");
                 assert!(out.status.success(), "shell_words.py --names {product} {cli_name}");
-                let got = shell_ids(&shell_words(&cli, product, cli_name), prefix, zone);
+                let got = shell_ids(&shell_words_login(&cli, product, cli_name, login), prefix, zone);
                 let want = String::from_utf8(out.stdout).expect("utf8");
                 if got != want {
                     let line = got.lines().zip(want.lines()).position(|(a, b)| a != b);

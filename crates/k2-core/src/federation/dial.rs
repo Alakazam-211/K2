@@ -317,6 +317,11 @@ pub enum PeerPick<'a> {
 /// 2. Else the peers it names by its label in either of our zones
 ///    ([`peer_label_alias_matches`]), the same way: one server if `keep`
 ///    allows it, two or more refused.
+///
+/// A bare label (`x`) is first checked across both: two or more servers
+/// among the peers saved under it and those found by it in either of our
+/// zones are [`PeerPick::Ambiguous`], whatever zone the exact pass reads
+/// it in.
 pub fn pick_peer_for_host<'a>(
     peers: &'a [super::FederationPeer],
     host: &str,
@@ -330,10 +335,34 @@ pub fn pick_peer_for_host<'a>(
         }
         Some(if keep(first) { PeerPick::One(first) } else { PeerPick::None })
     };
-    if let Some(pick) = one_of(peers.iter().filter(|p| exact(p)).collect()) {
+    let exact_hits: Vec<&'a super::FederationPeer> = peers.iter().filter(|p| exact(p)).collect();
+    if is_bare_label(host) {
+        // A bare label names that label in either of our zones, whichever
+        // zone a reader takes it in (the CLI the build's, this daemon the
+        // box's): two servers saved as x.k2.dev and x.k5.dev are refused
+        // for `x` everywhere, never one in one reader and the other in the
+        // next. One server under both names stays one.
+        let mut all = exact_hits.clone();
+        for p in peers.iter().filter(|p| peer_label_alias_matches(p, host)) {
+            if !all.iter().any(|q| std::ptr::eq(*q, p)) {
+                all.push(p);
+            }
+        }
+        if all.iter().any(|p| p.fingerprint != all[0].fingerprint) {
+            return PeerPick::Ambiguous(all);
+        }
+    }
+    if let Some(pick) = one_of(exact_hits) {
         return pick;
     }
     one_of(peers.iter().filter(|p| peer_label_alias_matches(p, host)).collect()).unwrap_or(PeerPick::None)
+}
+
+/// Whether `host` is a bare Connect label (no zone, no dot, no port):
+/// `hosts::box_label_any_zone` gives it back unchanged.
+fn is_bare_label(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    crate::hosts::box_label_any_zone(&h).as_deref() == Some(h.as_str())
 }
 
 /// [`pick_peer_for_host`]'s one server, if any: none when it names no

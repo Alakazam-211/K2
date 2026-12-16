@@ -4036,7 +4036,8 @@ fn brand_rule_a_display_label_never_routes_and_two_servers_under_one_name_are_re
 /// while a plain send worked. Driven end to end against a stub peer: a
 /// peer saved as `alice` or `alice.k5.dev` takes the tray at
 /// `alice.k5.dev`, `alice.k2.dev` and `alice`; two servers answering to
-/// one name are refused (409, both fingerprints), never a pick. Our brands
+/// one name, or to one bare label across our zones, are refused (409,
+/// both fingerprints), never a pick. Our brands
 /// (a partner brand never holds a k2.dev list).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn brand_rule_a_tray_send_on_a_box_that_kept_k2_dev_finds_the_peer_in_either_zone_or_bare() {
@@ -4079,6 +4080,10 @@ async fn brand_rule_a_tray_send_on_a_box_that_kept_k2_dev_finds_the_peer_in_eith
     let cases = [
         ([trusted("A", "alice", ""), trusted("B", "alice.k2.dev", "")], "alice.k2.dev"),
         ([trusted("A", "alice.k5.dev", ""), trusted("B", "y", "https://alice.k5.dev")], "alice.k2.dev"),
+        // Astra: two servers saved as alice.k2.dev and alice.k5.dev, sent
+        // to the bare label: the box's zone (k2.dev) would pick one and the
+        // CLI's (k5.dev in brand k5) the other; refused for both.
+        ([trusted("A", "alice.k2.dev", ""), trusted("B", "alice.k5.dev", "")], "alice"),
     ];
     for (pair, target) in cases {
         let mut store = PeerStore::default();

@@ -96,6 +96,26 @@ def host_port(u):
     elif u.lower().startswith("http://"):
         u = u[7:]
     return u.split("/")[0] if u else ""
+# 0.47.6: the label a peer is found by in either of our zones (used below).
+import re
+ZONES = (".k2.dev", ".k5.dev")
+def label_any(h):
+    h = h.strip().lower() if isinstance(h, str) else ""
+    for z in ZONES:
+        if h.endswith(z):
+            while h.endswith(z):
+                h = h[: -len(z)]
+            break
+    return h if re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", h) else None
+def alias_label(p):
+    base = p.get("base_url") or p.get("baseUrl") or ""
+    base = base.strip() if isinstance(base, str) else ""
+    if not base:
+        return label_any(p.get("subdomain"))
+    hp = host_port(base).lower()
+    if not hp.endswith(ZONES):
+        return None
+    return label_any(hp)
 # 0.47.6: every peer saved under the name typed (its subdomain, or its
 # saved base URL host), never by its display label: a label is the text the
 # peer sent, never trusted for routing. Two servers (fingerprints) under
@@ -127,6 +147,13 @@ for p in d["peers"]:
     # F5: LAN/Tailscale saved host:port (do not require .k2.dev)
     if host and (sub.lower() == host or hp.lower() == host or hp.lower() == want):
         hits.append(p)
+# A bare label names that label in either of our zones, whichever zone a
+# reader takes it in: the peers found by it there join the pick, so two
+# servers saved as x.k2.dev and x.k5.dev are AMBIG for x everywhere.
+if host and label_any(host) == host:
+    for p in d["peers"]:
+        if alias_label(p) == host and not any(q is p for q in hits):
+            hits.append(p)
 one_of(hits)
 # List known peer hosts so the NONE error is actionable (GH #48).
 known = []
@@ -149,25 +176,6 @@ for p in d["peers"]:
 # its base URL host when that is under one of them, else (no base URL) its
 # subdomain; never its display label, never a LAN, IP or custom-domain
 # peer. Two servers by that label are refused (AMBIG), never the first listed.
-import re
-ZONES = (".k2.dev", ".k5.dev")
-def label_any(h):
-    h = h.strip().lower() if isinstance(h, str) else ""
-    for z in ZONES:
-        if h.endswith(z):
-            while h.endswith(z):
-                h = h[: -len(z)]
-            break
-    return h if re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", h) else None
-def alias_label(p):
-    base = p.get("base_url") or p.get("baseUrl") or ""
-    base = base.strip() if isinstance(base, str) else ""
-    if not base:
-        return label_any(p.get("subdomain"))
-    hp = host_port(base).lower()
-    if not hp.endswith(ZONES):
-        return None
-    return label_any(hp)
 wl = label_any(host)
 if wl:
     one_of([p for p in d["peers"] if alias_label(p) == wl])

@@ -329,6 +329,24 @@ pub fn peers(raw: &[u8], host: &str) -> Read {
             hits.push(p);
         }
     }
+    // A bare label names that label in either of our zones, whichever zone
+    // a reader takes it in (this CLI the build's, the daemon the box's):
+    // the peers found by it there join the pick, so two servers saved as
+    // `x.k2.dev` and `x.k5.dev` are AMBIG for `x` everywhere.
+    if !host.is_empty() && k2_client::hosts::box_label_any_zone(&host).as_deref() == Some(host.as_str()) {
+        let text = |v: &Value| match v {
+            Value::Str(_) => str_of(v),
+            _ => String::new(),
+        };
+        for p in &list {
+            let base = text(&or(get(p, "base_url", 37)?, get(p, "baseUrl", 37)?));
+            if alias_label(&text(&get(p, "subdomain", 35)?), &base).as_deref() == Some(host.as_str())
+                && !hits.iter().any(|q| std::ptr::eq(*q, p))
+            {
+                hits.push(p);
+            }
+        }
+    }
     if let Some(line) = one_of(&hits)? {
         return Ok(line);
     }

@@ -1317,6 +1317,19 @@ fn brand_rule_a_display_label_never_routes_and_two_servers_under_one_name_are_am
     assert_eq!(peers(&twins, "twin"), "AMBIG\tfp-1, fp-2");
     let once = format!(r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1"}},{{"subdomain":"twin{own}","fingerprint":"fp-1"}}]}}"#);
     assert_eq!(peers(&once, &format!("twin{own}")), "OK\tfp-1\t", "one server listed twice");
+    // Astra: a bare label over two servers saved in our two zones is AMBIG
+    // in every brand of ours (the reader's zone picks no side).
+    if let Some(other) = other {
+        let pair = format!(
+            r#"{{"peers":[{{"subdomain":"alice{own}","fingerprint":"fp-own"}},{{"subdomain":"alice{other}","fingerprint":"fp-other"}}]}}"#
+        );
+        let got = peers(&pair, "alice");
+        assert!(got.starts_with("AMBIG\t") && got.contains("fp-own") && got.contains("fp-other"), "{got}");
+        assert_eq!(peers(&pair, &format!("alice{own}")), "OK\tfp-own\t");
+        assert_eq!(peers(&pair, &format!("alice{other}")), "OK\tfp-other\t");
+        let one = format!(r#"{{"peers":[{{"subdomain":"alice{own}","fingerprint":"fp-1"}},{{"subdomain":"alice{other}","fingerprint":"fp-1"}}]}}"#);
+        assert_eq!(peers(&one, "alice"), "OK\tfp-1\t", "one server under both names");
+    }
     let text = remote::ambiguous_peer("twin.example", "fp-1, fp-2");
     assert!(text.contains("fp-1, fp-2") && text.contains("not sent"), "{text}");
 }
@@ -1356,6 +1369,15 @@ fn the_shell_and_the_rust_peer_pick_never_route_by_display_label_and_refuse_two_
     cases.push((twins.to_string(), "twin.k2.dev", "AMBIG\tFP1, FP2"));
     let alias_twins = r#"{"peers":[{"subdomain":"twin.k2.dev","fingerprint":"FP1"},{"subdomain":"y","base_url":"https://twin.k2.dev","fingerprint":"FP2"}]}"#;
     cases.push((alias_twins.to_string(), "twin.k5.dev", "AMBIG\tFP1, FP2"));
+    // Astra: two servers saved as alice.k2.dev and alice.k5.dev. Each full
+    // name is its own server; the bare label is refused, whatever zone a
+    // reader takes it in. One server under both names stays one.
+    let zone_twins = r#"{"peers":[{"subdomain":"alice.k2.dev","fingerprint":"FP1","trust":"Trusted"},{"subdomain":"alice.k5.dev","fingerprint":"FP2","trust":"Trusted"}]}"#;
+    cases.push((zone_twins.to_string(), "alice", "AMBIG\tFP1, FP2"));
+    cases.push((zone_twins.to_string(), "alice.k2.dev", "OK\tFP1\tTrusted"));
+    cases.push((zone_twins.to_string(), "alice.k5.dev", "OK\tFP2\tTrusted"));
+    let one_server = r#"{"peers":[{"subdomain":"alice.k2.dev","fingerprint":"FP1","trust":"Trusted"},{"subdomain":"alice.k5.dev","fingerprint":"FP1","trust":"Trusted"}]}"#;
+    cases.push((one_server.to_string(), "alice", "OK\tFP1\tTrusted"));
     for (raw, host, want) in &cases {
         let mut child = std::process::Command::new("python3")
             .args(["-I", "-c", &py, host])

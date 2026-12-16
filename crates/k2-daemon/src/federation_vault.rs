@@ -521,7 +521,7 @@ pub(crate) fn send_allow_keys(agent: &str, typed_host: &str, peer_host: &str) ->
 pub(crate) fn canonical_remote_agent(to: &str) -> String {
     let Some((agent, host)) = to.split_once("::") else { return to.to_string() };
     let Ok(store) = PeerStore::load() else { return to.to_string() };
-    let found = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true).cloned();
+    let found = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true).ok().flatten().cloned();
     match found {
         Some(p) => k2_vault::handoff::normalise_remote_agent(&format!("{agent}::{}", crate::federation_routes::peer_host(&p))).unwrap_or_else(|_| to.to_string()),
         None => to.to_string(),
@@ -596,6 +596,7 @@ pub(crate) fn send_remote(
     }
     let store = PeerStore::load().map_err(|e| VaultError::internal(format!("peer store: {e}")))?;
     let peer = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true)
+        .map_err(|why| VaultError::new("ambiguous_peer", 409, why))?
         .cloned()
         .ok_or_else(|| VaultError::not_found(format!("no paired server matches {host} ({CLI_NAME} fed peers)")))?;
     if peer.trust != PeerTrust::Trusted {
@@ -798,6 +799,7 @@ fn trusted_peer(host: &str) -> Result<FederationPeer, VaultError> {
     }
     let store = PeerStore::load().map_err(|e| VaultError::internal(format!("peer store: {e}")))?;
     let peer = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true)
+        .map_err(|why| VaultError::new("ambiguous_peer", 409, why))?
         .cloned()
         .ok_or_else(|| VaultError::not_found(format!("no paired server matches {host} ({CLI_NAME} fed peers)")))?;
     if peer.trust != PeerTrust::Trusted {

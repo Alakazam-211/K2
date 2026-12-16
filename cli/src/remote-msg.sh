@@ -96,25 +96,38 @@ def host_port(u):
     elif u.lower().startswith("http://"):
         u = u[7:]
     return u.split("/")[0] if u else ""
+# 0.47.6: every peer saved under the name typed (its subdomain, or its
+# saved base URL host), never by its display label: a label is the text the
+# peer sent, never trusted for routing. Two servers (fingerprints) under
+# one name are refused (AMBIG), never the first listed.
+def one_of(hits):
+    fps = []
+    for p in hits:
+        fp = str(p.get("fingerprint", ""))
+        if fp not in fps:
+            fps.append(fp)
+    if len(fps) > 1:
+        print("AMBIG\t%s" % ", ".join(fps))
+        sys.exit(0)
+    if hits:
+        print("OK\t%s\t%s" % (hits[0].get("fingerprint", ""), hits[0].get("trust", "")))
+        sys.exit(0)
+hits = []
 for p in d["peers"]:
     sub = p.get("subdomain") or ""
-    label = p.get("label") or ""
     base = p.get("base_url") or p.get("baseUrl") or ""
     hp = host_port(base)
     if want and bare(sub) == want:
-        print("OK\t%s\t%s" % (p.get("fingerprint", ""), p.get("trust", "")))
-        sys.exit(0)
+        hits.append(p)
+        continue
     # Also match full host forms stored as subdomain
     if host and sub and sub.lower() in (host, host + ".k2.dev", want + ".k2.dev"):
-        print("OK\t%s\t%s" % (p.get("fingerprint", ""), p.get("trust", "")))
-        sys.exit(0)
+        hits.append(p)
+        continue
     # F5: LAN/Tailscale saved host:port (do not require .k2.dev)
     if host and (sub.lower() == host or hp.lower() == host or hp.lower() == want):
-        print("OK\t%s\t%s" % (p.get("fingerprint", ""), p.get("trust", "")))
-        sys.exit(0)
-    if want and bare(label) == want:
-        print("OK\t%s\t%s" % (p.get("fingerprint", ""), p.get("trust", "")))
-        sys.exit(0)
+        hits.append(p)
+one_of(hits)
 # List known peer hosts so the NONE error is actionable (GH #48).
 known = []
 for p in d["peers"]:
@@ -135,7 +148,7 @@ for p in d["peers"]:
 # under the name typed (above), and only by its saved name in our zones:
 # its base URL host when that is under one of them, else (no base URL) its
 # subdomain; never its display label, never a LAN, IP or custom-domain
-# peer. Two servers by that label are refused, never the first listed.
+# peer. Two servers by that label are refused (AMBIG), never the first listed.
 import re
 ZONES = (".k2.dev", ".k5.dev")
 def label_any(h):
@@ -157,11 +170,7 @@ def alias_label(p):
     return label_any(hp)
 wl = label_any(host)
 if wl:
-    hits = [p for p in d["peers"] if alias_label(p) == wl]
-    if len({str(p.get("fingerprint", "")) for p in hits}) == 1:
-        p = hits[0]
-        print("OK\t%s\t%s" % (p.get("fingerprint", ""), p.get("trust", "")))
-        sys.exit(0)
+    one_of([p for p in d["peers"] if alias_label(p) == wl])
 print("NONE\t%s" % (", ".join(known) if known else ""))
 ' "$host")
 
@@ -186,6 +195,11 @@ print("NONE\t%s" % (", ".join(known) if known else ""))
                 echo "no paired peer for $host — pair it first (k2 fed pair-start / confirm), or check the host." >&2
                 echo "hint: run \`k2 fed peers\` to list trusted servers on this machine." >&2
             fi
+            return 2 ;;
+        AMBIG)
+            # 0.47.6: two or more paired servers under that name: refuse, never guess.
+            echo "$host names more than one paired server (fingerprints $fp) — not sent, to no one." >&2
+            echo "hint: run \`k2 fed peers\` and unpair the server that should not have that name (k2 connections unpair <fingerprint>)." >&2
             return 2 ;;
         OK) ;;
         *)

@@ -237,6 +237,27 @@ fn alias_label(sub: &str, base: &str) -> Option<String> {
     k2_client::hosts::box_label_any_zone(&hp)
 }
 
+/// The line for the peers `hits` (in list order): none for none; `OK` for
+/// one server (one fingerprint, however often listed); `AMBIG` and the
+/// fingerprints, in order, for two or more: the pick is refused, never
+/// guessed.
+fn one_of(hits: &[&Value]) -> Result<Option<String>, Raise> {
+    let Some(first) = hits.first() else {
+        return Ok(None);
+    };
+    let mut fps: Vec<String> = Vec::new();
+    for p in hits {
+        let fp = str_of(&get_or(p, "fingerprint", s(""), 40)?);
+        if !fps.contains(&fp) {
+            fps.push(fp);
+        }
+    }
+    if fps.len() > 1 {
+        return Ok(Some(format!("AMBIG\t{}", fps.join(", "))));
+    }
+    Ok(Some(ok_line(first)?))
+}
+
 /// The peers reader: what it prints for `host` and the answer `raw`.
 pub fn peers(raw: &[u8], host: &str) -> Read {
     let host = strip(host).to_lowercase();
@@ -275,13 +296,20 @@ pub fn peers(raw: &[u8], host: &str) -> Read {
         }
         return Ok("NOFED".to_string());
     };
+    // 0.47.6: every peer saved under the name typed (its subdomain, or its
+    // saved base URL's host), never by its display label: a label is the
+    // peer's own text (`peers.rs`: never trusted for routing), so a peer
+    // labelled `carol.k2.dev` never takes carol's address. Two servers
+    // (fingerprints) saved under one name are refused (AMBIG), never the
+    // first listed.
+    let mut hits: Vec<&Value> = Vec::new();
     for p in &list {
         let sub = or(get(p, "subdomain", 35)?, s(""));
-        let label = or(get(p, "label", 36)?, s(""));
         let base = or(or(get(p, "base_url", 37)?, get(p, "baseUrl", 37)?), s(""));
         let hp = host_port(&base, 38)?;
         if !want.is_empty() && bare(&sub, 39)? == want {
-            return ok_line(p);
+            hits.push(p);
+            continue;
         }
         let sub_lower =
             |line| -> Result<String, Raise> { Ok(text_of(&sub, line, "lower")?.to_lowercase()) };
@@ -291,17 +319,18 @@ pub fn peers(raw: &[u8], host: &str) -> Read {
                 || l == format!("{host}{ZONE_SUFFIX}")
                 || l == format!("{want}{ZONE_SUFFIX}")
             {
-                return ok_line(p);
+                hits.push(p);
+                continue;
             }
         }
         if !host.is_empty()
             && (sub_lower(47)? == host || hp.to_lowercase() == host || hp.to_lowercase() == want)
         {
-            return ok_line(p);
+            hits.push(p);
         }
-        if !want.is_empty() && bare(&label, 50)? == want {
-            return ok_line(p);
-        }
+    }
+    if let Some(line) = one_of(&hits)? {
+        return Ok(line);
     }
     let mut known = Vec::new();
     for p in &list {
@@ -335,29 +364,21 @@ pub fn peers(raw: &[u8], host: &str) -> Read {
     // (above), and only by a peer's saved name in our zones: its base URL's
     // host when that is under a box zone, else (no base URL) its subdomain;
     // never its display label, never a LAN, IP or custom-domain peer. Two
-    // servers by that label are refused (NONE), never the first listed.
+    // servers by that label are refused (AMBIG), never the first listed.
     if let Some(want_label) = k2_client::hosts::box_label_any_zone(&host) {
         let text = |v: &Value| match v {
             Value::Str(_) => str_of(v),
             _ => String::new(),
         };
-        let mut found: Option<(&Value, String)> = None;
+        let mut by_label: Vec<&Value> = Vec::new();
         for p in &list {
             let base = text(&or(get(p, "base_url", 37)?, get(p, "baseUrl", 37)?));
-            if alias_label(&text(&get(p, "subdomain", 35)?), &base).as_deref() != Some(want_label.as_str()) {
-                continue;
+            if alias_label(&text(&get(p, "subdomain", 35)?), &base).as_deref() == Some(want_label.as_str()) {
+                by_label.push(p);
             }
-            let fp = text(&get(p, "fingerprint", 40)?);
-            if let Some((_, first)) = &found {
-                if *first != fp {
-                    return Ok(format!("NONE\t{}", known.join(", ")));
-                }
-                continue;
-            }
-            found = Some((p, fp));
         }
-        if let Some((p, _)) = found {
-            return ok_line(p);
+        if let Some(line) = one_of(&by_label)? {
+            return Ok(line);
         }
     }
     Ok(format!("NONE\t{}", known.join(", ")))
@@ -736,6 +757,22 @@ pub fn body(to: &str, text: &str, from_workspace: &str, key: &str) -> String {
     super::py::dumps(&v)
 }
 
+/// The lines for a host that names two or more paired servers (`AMBIG`,
+/// their fingerprints): nothing is sent.
+pub fn ambiguous_peer(host: &str, fps: &str) -> String {
+    format!(
+        concat!(
+            "{0} names more than one paired server (fingerprints {1}) — not sent, to no one.\n",
+            "hint: run `",
+            cli_name!(),
+            " fed peers` and unpair the server that should not have that name (",
+            cli_name!(),
+            " connections unpair <fingerprint>).\n"
+        ),
+        host, fps
+    )
+}
+
 /// The lines for a peer the reader didn't find (`NONE`).
 pub fn no_peer(host: &str, known: &str) -> String {
     if known.is_empty() {
@@ -942,6 +979,10 @@ fn send_with(
         }
         "NONE" => {
             err(&no_peer(host, &fp));
+            return Ok(Exit::Usage);
+        }
+        "AMBIG" => {
+            err(&ambiguous_peer(host, &fp));
             return Ok(Exit::Usage);
         }
         "OK" => {}

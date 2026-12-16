@@ -1274,9 +1274,104 @@ fn brand_rule_the_label_pick_skips_display_labels_lan_peers_and_two_servers() {
     let twins = format!(
         r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1"}},{{"subdomain":"y","base_url":"https://twin{own}","fingerprint":"fp-2"}}]}}"#
     );
-    none(&twins, &format!("twin{other}"));
+    assert_eq!(peers(&twins, &format!("twin{other}")), "AMBIG\tfp-1, fp-2", "two servers by one label");
     let once = format!(r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1"}},{{"subdomain":"twin{own}","fingerprint":"fp-1"}}]}}"#);
     assert_eq!(peers(&once, &format!("twin{other}")), "OK\tfp-1\t", "one server listed twice");
+}
+
+/// Both reviews of c4e0be4e (fail-first): a display label is the text a
+/// peer sent when pairing, never a routing name. A Trusted peer labelled
+/// `carol.<zone>` or `carol` never takes `agent::carol.<zone>` from the
+/// real carol (saved in our other zone), whichever is listed first
+/// (hijack); a Pending or Blocked one never blocks it (DoS). Two servers
+/// saved under one name are AMBIG, never the first listed. Every brand:
+/// in a partner brand the real carol isn't found by label either, and the
+/// label still never routes.
+#[test]
+fn brand_rule_a_display_label_never_routes_and_two_servers_under_one_name_are_ambiguous() {
+    use super::remote;
+    let own = k2_client::hosts::ZONE_SUFFIX;
+    let other = k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.get(1).copied();
+    let peers = |raw: &str, host: &str| remote::peers(raw.as_bytes(), host).expect("a line");
+    let carol_sub = format!("carol{}", other.unwrap_or(".carol.example.com"));
+    let carol = format!(r#"{{"subdomain":"{carol_sub}","label":"Carol","fingerprint":"fp-carol","trust":"Trusted"}}"#);
+    for trust in ["Trusted", "Pending", "Blocked"] {
+        for label in [format!("carol{own}"), "carol".to_string()] {
+            let evil = format!(r#"{{"subdomain":"evil.example.com","label":"{label}","fingerprint":"fp-evil","trust":"{trust}"}}"#);
+            for list in [format!(r#"{{"peers":[{evil},{carol}]}}"#), format!(r#"{{"peers":[{carol},{evil}]}}"#)] {
+                for host in [format!("carol{own}"), "carol".to_string()] {
+                    let got = peers(&list, &host);
+                    assert!(!got.contains("fp-evil"), "{trust} {label} {host}: never by a display label: {got}");
+                    if other.is_some() {
+                        assert_eq!(got, "OK\tfp-carol\tTrusted", "{trust} {label} {host}");
+                    }
+                }
+                assert_eq!(peers(&list, "evil.example.com"), format!("OK\tfp-evil\t{trust}"), "its saved name");
+            }
+        }
+    }
+    let twins = format!(
+        r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1","trust":"Trusted"}},{{"subdomain":"twin{own}","fingerprint":"fp-2","trust":"Blocked"}}]}}"#
+    );
+    assert_eq!(peers(&twins, &format!("twin{own}")), "AMBIG\tfp-1, fp-2", "two servers saved under one name");
+    assert_eq!(peers(&twins, "twin"), "AMBIG\tfp-1, fp-2");
+    let once = format!(r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1"}},{{"subdomain":"twin{own}","fingerprint":"fp-1"}}]}}"#);
+    assert_eq!(peers(&once, &format!("twin{own}")), "OK\tfp-1\t", "one server listed twice");
+    let text = remote::ambiguous_peer("twin.example", "fp-1, fp-2");
+    assert!(text.contains("fp-1, fp-2") && text.contains("not sent"), "{text}");
+}
+
+/// The shell's peer pick (`_send_remote_msg`'s Python, run as the shell
+/// runs it) on the hijack, DoS and two-servers cases (fail-first on
+/// c4e0be4e), and the Rust reader gives the same line for each. Brand k2
+/// alone: the shell is the default brand's.
+#[cfg(unix)]
+#[test]
+fn the_shell_and_the_rust_peer_pick_never_route_by_display_label_and_refuse_two_servers() {
+    use super::remote;
+    if k2_client::brand::BRAND_ID != "k2" {
+        return;
+    }
+    let src = source("remote-msg.sh");
+    let start = src.find("pmatch=$(printf '%s' \"$peers_json\" | python3 -c '").expect("the peer pick");
+    let body = &src[start..];
+    let py = body
+        .split_once("python3 -c '")
+        .and_then(|(_, b)| b.split_once("' \"$host\")"))
+        .expect("its python")
+        .0
+        .to_string();
+    let evil = |trust: &str| format!(r#"{{"subdomain":"evil.example.com","label":"carol.k2.dev","fingerprint":"EVIL","trust":"{trust}"}}"#);
+    let carol = r#"{"subdomain":"carol.k5.dev","label":"Carol","fingerprint":"CAROL","trust":"Trusted"}"#;
+    let mut cases: Vec<(String, &str, &str)> = Vec::new();
+    for trust in ["Trusted", "Pending"] {
+        cases.push((format!(r#"{{"peers":[{},{carol}]}}"#, evil(trust)), "carol.k2.dev", "OK\tCAROL\tTrusted"));
+        cases.push((format!(r#"{{"peers":[{carol},{}]}}"#, evil(trust)), "carol.k2.dev", "OK\tCAROL\tTrusted"));
+        cases.push((format!(r#"{{"peers":[{},{carol}]}}"#, evil(trust)), "carol", "OK\tCAROL\tTrusted"));
+    }
+    let astra = r#"{"peers":[{"subdomain":"other","label":"carol","fingerprint":"OTHER","trust":"Trusted"},{"subdomain":"carol.k5.dev","label":"server","fingerprint":"CAROL","trust":"Trusted"}]}"#;
+    cases.push((astra.to_string(), "carol.k2.dev", "OK\tCAROL\tTrusted"));
+    cases.push((astra.to_string(), "carol.k5.dev", "OK\tCAROL\tTrusted"));
+    let twins = r#"{"peers":[{"subdomain":"twin","fingerprint":"FP1","trust":"Trusted"},{"subdomain":"twin.k2.dev","fingerprint":"FP2","trust":"Blocked"}]}"#;
+    cases.push((twins.to_string(), "twin.k2.dev", "AMBIG\tFP1, FP2"));
+    let alias_twins = r#"{"peers":[{"subdomain":"twin.k2.dev","fingerprint":"FP1"},{"subdomain":"y","base_url":"https://twin.k2.dev","fingerprint":"FP2"}]}"#;
+    cases.push((alias_twins.to_string(), "twin.k5.dev", "AMBIG\tFP1, FP2"));
+    for (raw, host, want) in &cases {
+        let mut child = std::process::Command::new("python3")
+            .args(["-I", "-c", &py, host])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("python3");
+        use std::io::Write;
+        child.stdin.take().expect("stdin").write_all(raw.as_bytes()).unwrap();
+        let out = child.wait_with_output().expect("the shell's python");
+        let shell = String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string();
+        assert_eq!(&shell, want, "the shell: {host} {raw}");
+        assert_eq!(&remote::peers(raw.as_bytes(), host).expect("a line"), want, "the Rust reader: {host} {raw}");
+    }
 }
 
 #[test]

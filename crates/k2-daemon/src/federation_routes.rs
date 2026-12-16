@@ -1485,12 +1485,13 @@ fn handle_send_inner(body: &[u8], deadline: std::time::Instant, out: &mut Option
         Ok(s) => s,
         Err(e) => return json_err("500 Internal Server Error", format!("load peer store: {e}")),
     };
-    // Resolve the peer by fingerprint, label, OR subdomain (identity is the
-    // key; label/subdomain are convenience selectors).
-    let peer = store.list().iter().find(|p| peer_selector_matches(p, peer_sel));
-    let peer = match peer {
-        Some(p) => p.clone(),
-        None => return json_err("404 Not Found", format!("no pinned peer matches '{peer_sel}'")),
+    // Resolve the peer by fingerprint, subdomain or saved base URL (identity
+    // is the key); never by its display label, and two servers under one
+    // name are refused (0.47.6, `peer_by_route_selector`).
+    let peer = match peer_by_route_selector(store.list(), peer_sel) {
+        Ok(Some(p)) => p.clone(),
+        Ok(None) => return json_err("404 Not Found", format!("no pinned peer matches '{peer_sel}'")),
+        Err(why) => return json_err("409 Conflict", why),
     };
     if peer.trust == k2_core::federation::PeerTrust::Blocked {
         return crate::federation_peer_revoke::blocked_send_refusal(&peer);
@@ -2036,7 +2037,10 @@ pub fn handle_send_user_tray(
         Ok(s) => s,
         Err(e) => return json_err("500 Internal Server Error", format!("load peer store: {e}")),
     };
-    let peer = find_peer_for_user_host(store.list(), host, |_| true).cloned();
+    let peer = match find_peer_for_user_host(store.list(), host, |_| true) {
+        Ok(p) => p.cloned(),
+        Err(why) => return json_err("409 Conflict", why),
+    };
     let peer = match peer {
         Some(p) => p,
         None => {
@@ -2156,18 +2160,35 @@ pub(crate) fn peer_matches_user_host(peer: &k2_core::federation::FederationPeer,
 /// k2.dev and k5.dev: a K5 box that took over a K2 install lists its peers
 /// in k5.dev while every saved script, connection and reply address says
 /// k2.dev, and both find the same pinned peer.
+///
+/// `Err` (the refusal text) when two or more servers (fingerprints) answer
+/// to the name: never the first listed (`dial::pick_peer_for_host`).
 pub(crate) fn find_peer_for_user_host<'a>(
     peers: &'a [k2_core::federation::FederationPeer],
     host: &str,
     keep: impl Fn(&k2_core::federation::FederationPeer) -> bool,
-) -> Option<&'a k2_core::federation::FederationPeer> {
-    k2_core::federation::dial::find_peer_for_host(peers, host, keep, |p| peer_matches_user_host(p, host))
+) -> Result<Option<&'a k2_core::federation::FederationPeer>, String> {
+    use k2_core::federation::dial::PeerPick;
+    match k2_core::federation::dial::pick_peer_for_host(peers, host, keep, |p| peer_matches_user_host(p, host)) {
+        PeerPick::One(p) => Ok(Some(p)),
+        PeerPick::None => Ok(None),
+        PeerPick::Ambiguous(hits) => {
+            let fps: Vec<&str> = hits.iter().map(|p| p.fingerprint.as_str()).collect();
+            Err(ambiguous_peer_text(host, &fps))
+        }
+    }
 }
 
 /// [`peer_matches_user_host`] with the label zone given (`suffix`, with its
-/// dot): label shorthand means that zone only.
+/// dot): label shorthand means that zone only. Only the names a peer is
+/// saved under for routing: its fingerprint, its subdomain and its saved
+/// base URL. Never its display label (0.47.6): that is the text the peer
+/// sent when pairing (`peers.rs`: never trusted for routing), so a peer
+/// labelled `carol.k2.dev` never takes carol's messages, vault handoffs or
+/// compute seats. Choosing a peer by its label to unpair or block it is
+/// the owner's selector ([`peer_selector_matches`]), not this.
 fn peer_matches_user_host_in(peer: &k2_core::federation::FederationPeer, host: &str, suffix: &str) -> bool {
-    if peer_selector_matches(peer, host) {
+    if peer_route_selector_matches(peer, host) {
         return true;
     }
     let bare = |h: &str| bare_host_in(h, suffix);
@@ -2175,7 +2196,7 @@ fn peer_matches_user_host_in(peer: &k2_core::federation::FederationPeer, host: &
     if want.is_empty() {
         return false;
     }
-    if bare(&peer.subdomain) == want || bare(&peer.label) == want {
+    if bare(&peer.subdomain) == want {
         return true;
     }
     if !peer.base_url.is_empty() {
@@ -2324,8 +2345,59 @@ pub(crate) fn gated_peer_base_url(
     Ok(base)
 }
 
+/// [`peer_selector_matches`] without the display label: a peer's
+/// fingerprint, subdomain, saved base URL or its host, as typed. What an
+/// address (`agent::<host>`) may name a peer by.
+fn peer_route_selector_matches(peer: &k2_core::federation::FederationPeer, sel: &str) -> bool {
+    if peer.fingerprint == sel || peer.subdomain == sel {
+        return true;
+    }
+    if !peer.base_url.is_empty() {
+        let hp = federation::host_port(&peer.base_url);
+        if hp == sel || peer.base_url == sel {
+            return true;
+        }
+    }
+    false
+}
+
+/// The peer a wire address's server part (`<sel>::<ws>::<agent>`) or a
+/// roster query names ([`peer_route_selector_matches`]: never a display
+/// label). `Err` when two servers (fingerprints) answer to it: the pick is
+/// refused, never the first listed.
+pub(crate) fn peer_by_route_selector<'a>(
+    peers: &'a [k2_core::federation::FederationPeer],
+    sel: &str,
+) -> Result<Option<&'a k2_core::federation::FederationPeer>, String> {
+    let hits: Vec<&k2_core::federation::FederationPeer> =
+        peers.iter().filter(|p| peer_route_selector_matches(p, sel)).collect();
+    let Some(first) = hits.first().copied() else {
+        return Ok(None);
+    };
+    if hits.iter().any(|p| p.fingerprint != first.fingerprint) {
+        let fps: Vec<&str> = hits.iter().map(|p| p.fingerprint.as_str()).collect();
+        return Err(ambiguous_peer_text(sel, &fps));
+    }
+    Ok(Some(first))
+}
+
+/// The refusal for a name two or more paired servers answer to.
+pub(crate) fn ambiguous_peer_text(sel: &str, fps: &[&str]) -> String {
+    format!(
+        "'{sel}' names more than one paired server (fingerprints {}): refused, nothing sent; \
+         unpair the one that should not have that name ({CLI_NAME} connections unpair <fingerprint>)",
+        fps.join(", ")
+    )
+}
+
+/// A peer the owner names in a peer verb (`fed` roster, unpair, block,
+/// unblock, Connections): [`peer_route_selector_matches`] or its display
+/// label. Never used to route an address ([`peer_matches_user_host`]).
 pub(crate) fn peer_selector_matches(peer: &k2_core::federation::FederationPeer, sel: &str) -> bool {
-    if peer.fingerprint == sel || peer.label == sel || peer.subdomain == sel {
+    if peer.label == sel {
+        return true;
+    }
+    if peer.fingerprint == sel || peer.subdomain == sel {
         return true;
     }
     if !peer.base_url.is_empty() {
@@ -2584,16 +2656,11 @@ pub(crate) fn handle_peer_roster_until(peer_selector: &str, deadline: std::time:
         Ok(s) => s,
         Err(e) => return json_err("500 Internal Server Error", format!("load peer store: {e}")),
     };
-    // Resolve the peer by fingerprint, label, OR subdomain (identity is the
-    // key; label/subdomain are convenience selectors — mirrors handle_send).
-    let peer = store
-        .list()
-        .iter()
-        .find(|p| peer_selector_matches(p, peer_selector))
-        .cloned();
-    let peer = match peer {
-        Some(p) => p,
-        None => return json_err("404 Not Found", format!("no pinned peer matches '{peer_selector}'")),
+    // Resolve the peer as handle_send does (`peer_by_route_selector`).
+    let peer = match peer_by_route_selector(store.list(), peer_selector) {
+        Ok(Some(p)) => p.clone(),
+        Ok(None) => return json_err("404 Not Found", format!("no pinned peer matches '{peer_selector}'")),
+        Err(why) => return json_err("409 Conflict", why),
     };
     if peer.trust != k2_core::federation::PeerTrust::Trusted {
         return json_err(
@@ -3194,9 +3261,11 @@ pub(crate) fn bind_after_connection_add(project_path: &str, target: &str) -> ser
         return serde_json::json!({});
     };
     let store = PeerStore::load().unwrap_or_default();
-    let Some(peer) =
-        find_peer_for_user_host(store.list(), &host, |p| p.trust == k2_core::federation::PeerTrust::Trusted).cloned()
-    else {
+    let peer = match find_peer_for_user_host(store.list(), &host, |p| p.trust == k2_core::federation::PeerTrust::Trusted) {
+        Ok(p) => p.cloned(),
+        Err(why) => return serde_json::json!({ "bound": false, "bindWarning": why }),
+    };
+    let Some(peer) = peer else {
         return serde_json::json!({});
     };
     let host = peer_host(&peer);

@@ -3876,10 +3876,11 @@ fn brand_rule_an_agent_address_in_k2_dev_finds_a_bare_label_peer_on_a_box_that_k
     for host in ["rosita.k5.dev", "rositax.k2.dev", "rosita.example.com"] {
         assert!(!peer_matches_user_host(&by_label, host), "{host}: not that peer");
     }
-    // Labelled apart from its host: a peer's own label also matches as a
-    // bare host (`bare(peer.label)`), as before, in every brand.
+    // Labelled apart from its host: found by its saved names, never by its
+    // display label (0.47.6).
     let by_k5_name = FederationPeer::pin("teammate", "zoe.k5.dev", key.public_key_pem()).unwrap();
     assert!(peer_matches_user_host(&by_k5_name, "zoe.k5.dev"));
+    assert!(!peer_matches_user_host(&by_k5_name, "teammate"), "a display label never routes");
     assert!(!peer_matches_user_host(&by_k5_name, "zoe.k2.dev"), "the exact match; the label alias is find_peer_for_user_host's");
     let mut by_url = FederationPeer::pin("teammate", "box1.k2.dev", key.public_key_pem()).unwrap();
     by_url.base_url = "https://box1.k2.dev".to_string();
@@ -3905,7 +3906,7 @@ fn brand_rule_a_switched_peer_store_finds_the_peer_by_k2_dev_k5_dev_or_bare_labe
     let other = pin("Team B", "bob.k5.dev");
     let peers = vec![other.clone(), moved.clone()];
     let find = |list: &[FederationPeer], host: &str| {
-        find_peer_for_user_host(list, host, |p| p.trust == PeerTrust::Trusted).map(|p| p.fingerprint.clone())
+        find_peer_for_user_host(list, host, |p| p.trust == PeerTrust::Trusted).expect("not ambiguous").map(|p| p.fingerprint.clone())
     };
     let ours = k2_core::brand::IS_OURS;
     for host in ["alice.k2.dev", "alice", "ALICE.K2.DEV", "alice.k2.dev.k2.dev"] {
@@ -3944,9 +3945,9 @@ fn brand_rule_an_alias_never_beats_an_untrusted_saved_peer_or_claims_another_pee
         let saved = pin("Team A", "alice.k2.dev", exact_trust);
         let alias = pin("Team B", "alice.k5.dev", PeerTrust::Trusted);
         let peers = vec![saved.clone(), alias.clone()];
-        assert_eq!(find_peer_for_user_host(&peers, "alice.k2.dev", trusted).map(|p| p.fingerprint.clone()), None, "{exact_trust:?}");
+        assert_eq!(find_peer_for_user_host(&peers, "alice.k2.dev", trusted).expect("not ambiguous").map(|p| p.fingerprint.clone()), None, "{exact_trust:?}");
         assert_eq!(
-            find_peer_for_user_host(&peers, "alice.k2.dev", |_| true).map(|p| p.fingerprint.clone()),
+            find_peer_for_user_host(&peers, "alice.k2.dev", |_| true).expect("not ambiguous").map(|p| p.fingerprint.clone()),
             Some(saved.fingerprint.clone()),
             "the saved peer, whatever its trust"
         );
@@ -3969,4 +3970,61 @@ fn brand_rule_an_alias_never_beats_an_untrusted_saved_peer_or_claims_another_pee
         store.save().unwrap();
         assert_eq!(peer_row_host_matcher(&b)("alice.k2.dev"), k2_core::brand::IS_OURS, "alone, b is found by its label");
     });
+}
+
+/// Both reviews of c4e0be4e (fail-first): a display label is the text a
+/// peer sent when pairing, never a routing name. A Trusted peer labelled
+/// `carol.k2.dev` (or `carol`) never takes `agent::carol.k2.dev` from the
+/// real carol, whichever comes first in the store (hijack); a Pending one
+/// never blocks it (DoS). Two servers saved under one name are refused,
+/// never the first listed. Every brand: a peer's own saved name still
+/// finds it.
+#[test]
+fn brand_rule_a_display_label_never_routes_and_two_servers_under_one_name_are_refused() {
+    let pin = |label: &str, sub: &str, trust: PeerTrust| {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut p = FederationPeer::pin(label, sub, key.public_key_pem()).unwrap();
+        p.trust = trust;
+        p
+    };
+    let ours = k2_core::brand::IS_OURS;
+    let fp = |r: Result<Option<&FederationPeer>, String>| r.expect("not ambiguous").map(|p| p.fingerprint.clone());
+    let suffix = k2_core::federation::dial::peer_label_suffix();
+    let other = if suffix == ".k2.dev" { ".k5.dev" } else { ".k2.dev" };
+    // The real carol, saved in our other zone; evil, labelled as carol.
+    let carol = pin("Carol", &format!("carol{other}"), PeerTrust::Trusted);
+    for evil_trust in [PeerTrust::Trusted, PeerTrust::Pending, PeerTrust::Blocked] {
+        for evil_label in [format!("carol{suffix}"), "carol".to_string()] {
+            let evil = pin(&evil_label, "evil.example.com", evil_trust);
+            for order in [vec![evil.clone(), carol.clone()], vec![carol.clone(), evil.clone()]] {
+                for host in [format!("carol{suffix}"), "carol".to_string()] {
+                    let want = ours.then(|| carol.fingerprint.clone());
+                    assert_eq!(fp(find_peer_for_user_host(&order, &host, |_| true)), want, "{evil_trust:?} {evil_label} {host}");
+                    assert_eq!(
+                        fp(find_peer_for_user_host(&order, &host, |p| p.trust == PeerTrust::Trusted)),
+                        want,
+                        "{evil_trust:?} {evil_label} {host}: Trusted only"
+                    );
+                    assert!(!peer_matches_user_host(&evil, &host), "{host}: never by a display label");
+                }
+            }
+            assert_eq!(fp(find_peer_for_user_host(std::slice::from_ref(&evil), "evil.example.com", |_| true)), Some(evil.fingerprint.clone()));
+        }
+    }
+    // The owner's peer verbs (unpair, block) may still name a peer by label.
+    let labelled = pin("carol", "evil.example.com", PeerTrust::Trusted);
+    assert!(peer_selector_matches(&labelled, "carol"));
+    assert_eq!(peer_by_route_selector(std::slice::from_ref(&labelled), "carol").expect("one"), None, "a wire address never");
+    // Two servers saved under one name: refused, either order.
+    let a = pin("A", "twin", PeerTrust::Trusted);
+    let b = pin("B", &format!("twin{suffix}"), PeerTrust::Trusted);
+    for order in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+        let err = find_peer_for_user_host(&order, &format!("twin{suffix}"), |_| true).expect_err("ambiguous");
+        assert!(err.contains(&a.fingerprint) && err.contains(&b.fingerprint), "{err}");
+        let err = peer_by_route_selector(&order, "twin").err();
+        assert!(err.is_none(), "the wire selector is the subdomain as saved: only a matches 'twin'");
+    }
+    let c = pin("C", "twin", PeerTrust::Trusted);
+    let err = peer_by_route_selector(&[a.clone(), c.clone()], "twin").expect_err("two servers, one subdomain");
+    assert!(err.contains(&a.fingerprint) && err.contains(&c.fingerprint), "{err}");
 }

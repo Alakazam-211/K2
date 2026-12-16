@@ -1931,12 +1931,15 @@ pub(crate) fn trusted_peer(host: &str) -> R<FederationPeer> {
         return Err(no("federation_off", 422, "\"Connect agents across servers\" is off on this server (Settings → Network → Tunnel → Policies); turn it on and pair with the machine's server first"));
     }
     let store = PeerStore::load().map_err(db_err)?;
-    let peer = store
-        .list()
-        .iter()
-        .find(|p| p.fingerprint == host)
-        .or_else(|| crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true))
-        .cloned()
+    let by_host = || {
+        crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true)
+            .map_err(|why| no("ambiguous_peer", 409, why))
+    };
+    let peer = match store.list().iter().find(|p| p.fingerprint == host) {
+        Some(p) => Some(p),
+        None => by_host()?,
+    }
+    .cloned()
         .ok_or_else(|| no("not_paired", 404, format!("no paired server matches {host}: pair the two servers first ({CLI_NAME} fed pair, one SAS)")))?;
     if peer.trust != PeerTrust::Trusted {
         return Err(no("not_connected", 403, format!("{host} isn't trusted yet")));

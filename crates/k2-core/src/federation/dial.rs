@@ -295,31 +295,59 @@ pub fn peer_label_alias_matches(peer: &super::FederationPeer, host: &str) -> boo
     }
 }
 
+/// What a typed host names among the paired servers ([`pick_peer_for_host`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PeerPick<'a> {
+    /// No peer, or the one it names isn't allowed (`keep`).
+    None,
+    /// The one server it names.
+    One(&'a super::FederationPeer),
+    /// Two or more servers (fingerprints) answer to it, in store order:
+    /// refused, never the first listed.
+    Ambiguous(Vec<&'a super::FederationPeer>),
+}
+
 /// The peer of `peers` that `host` names, if `keep` allows it.
 ///
-/// 1. A peer saved under that name (`exact`), whatever `keep` says: when
-///    one is, the answer is the first such peer `keep` allows, or none.
+/// 1. The peers saved under that name (`exact`, which never looks at a
+///    display label), whatever `keep` says. One server: it, if `keep`
+///    allows it, else none. Two or more servers: [`PeerPick::Ambiguous`].
 ///    The label in our other zone is then never tried, so a Blocked or
 ///    Pending `x.k2.dev` never falls through to a Trusted `x.k5.dev`.
-/// 2. Else the one peer it names by its label in either of our zones
-///    ([`peer_label_alias_matches`]), if `keep` allows it. Two or more
-///    servers (fingerprints) by that label: none (refused, never the
-///    first in store order).
+/// 2. Else the peers it names by its label in either of our zones
+///    ([`peer_label_alias_matches`]), the same way: one server if `keep`
+///    allows it, two or more refused.
+pub fn pick_peer_for_host<'a>(
+    peers: &'a [super::FederationPeer],
+    host: &str,
+    keep: impl Fn(&super::FederationPeer) -> bool,
+    exact: impl Fn(&super::FederationPeer) -> bool,
+) -> PeerPick<'a> {
+    let one_of = |hits: Vec<&'a super::FederationPeer>| -> Option<PeerPick<'a>> {
+        let first = *hits.first()?;
+        if hits.iter().any(|p| p.fingerprint != first.fingerprint) {
+            return Some(PeerPick::Ambiguous(hits));
+        }
+        Some(if keep(first) { PeerPick::One(first) } else { PeerPick::None })
+    };
+    if let Some(pick) = one_of(peers.iter().filter(|p| exact(p)).collect()) {
+        return pick;
+    }
+    one_of(peers.iter().filter(|p| peer_label_alias_matches(p, host)).collect()).unwrap_or(PeerPick::None)
+}
+
+/// [`pick_peer_for_host`]'s one server, if any: none when it names no
+/// allowed peer or two or more servers.
 pub fn find_peer_for_host<'a>(
     peers: &'a [super::FederationPeer],
     host: &str,
     keep: impl Fn(&super::FederationPeer) -> bool,
     exact: impl Fn(&super::FederationPeer) -> bool,
 ) -> Option<&'a super::FederationPeer> {
-    if peers.iter().any(&exact) {
-        return peers.iter().find(|p| exact(p) && keep(p));
+    match pick_peer_for_host(peers, host, keep, exact) {
+        PeerPick::One(p) => Some(p),
+        PeerPick::None | PeerPick::Ambiguous(_) => None,
     }
-    let mut by_label = peers.iter().filter(|p| peer_label_alias_matches(p, host));
-    let first = by_label.next()?;
-    if by_label.any(|p| p.fingerprint != first.fingerprint) {
-        return None;
-    }
-    keep(first).then_some(first)
 }
 
 /// The names list [`peer_label_zone`] reads: the one held now.
@@ -1241,6 +1269,24 @@ mod tests {
             peer("fp-1", "twin", "x", "", PeerTrust::Trusted),
         ];
         assert_eq!(find(once.as_slice(), "twin.k2.dev"), ours.then(|| "fp-1".to_string()), "one server, two rows");
+        // Two servers saved under the same name (Astra): refused whatever
+        // keep says and whichever is first, never a pick; the label in our
+        // other zone is then never tried.
+        let exact_twins = vec![
+            peer("fp-1", "alice.k2.dev", "x", "", PeerTrust::Trusted),
+            peer("fp-2", "alice.k2.dev", "y", "", PeerTrust::Blocked),
+            peer("fp-3", "alice.k5.dev", "z", "", PeerTrust::Trusted),
+        ];
+        for keep_all in [true, false] {
+            let pick = pick_peer_for_host(&exact_twins, "alice.k2.dev", |p| keep_all || p.trust == PeerTrust::Trusted, exact("alice.k2.dev"));
+            let hits = match pick {
+                PeerPick::Ambiguous(hits) => hits,
+                other => panic!("ambiguous, got {other:?}"),
+            };
+            let fps: Vec<&str> = hits.iter().map(|p| p.fingerprint.as_str()).collect();
+            assert_eq!(fps, ["fp-1", "fp-2"], "the servers under that name, in store order");
+        }
+        assert_eq!(find(exact_twins.as_slice(), "alice.k2.dev"), None);
         // The roster scope (CA6): an alias never claims a row another
         // peer owns by name.
         let a = peer("fp-a", "alice.k2.dev", "a", "", PeerTrust::Trusted);

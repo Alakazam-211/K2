@@ -291,7 +291,7 @@ pub fn list_json(all: bool) -> Result<serde_json::Value, HireError> {
     for t in builtins() {
         builtin.push(t.map_err(HireError::internal)?);
     }
-    builtin.sort_by_key(|t| (t.meta.id != "general", t.meta.kind == Kind::System, t.meta.name.clone()));
+    builtin.sort_by_key(|t| (t.meta.id != "general", t.meta.kind == Kind::System, shown_name(t)));
     let (lib, problems) = library();
     for t in builtin.iter().chain(lib.iter()) {
         if t.meta.kind == Kind::System && !all {

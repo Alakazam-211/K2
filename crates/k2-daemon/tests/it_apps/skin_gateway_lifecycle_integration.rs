@@ -32,6 +32,27 @@ const OTHER_HOME: &str = "ffeeddccbbaa9988";
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
+/// Children this test started and hasn't reaped: killed on the way out, a
+/// panic too (an unreaped child's pid can't have been reused).
+static SPAWNED: StdMutex<Vec<u32>> = StdMutex::new(Vec::new());
+
+fn track(c: &Child) {
+    SPAWNED.lock().unwrap_or_else(|e| e.into_inner()).push(c.id());
+}
+
+fn untrack(pid: u32) {
+    SPAWNED.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| *p != pid);
+}
+
+fn kill_tracked() {
+    for pid in SPAWNED.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+        // SAFETY: a signal to this process's own unreaped child.
+        unsafe {
+            libc::kill(pid as i32, libc::SIGKILL);
+        }
+    }
+}
+
 fn lock() -> k2_core::test_env::SerialGuard {
     k2_core::test_env::serial(&TEST_LOCK)
 }
@@ -45,6 +66,7 @@ fn with_temp_home<F: FnOnce(&Path)>(f: F) {
     }
     impl Drop for Restore {
         fn drop(&mut self) {
+            kill_tracked();
             pr::kill_all_live_children();
             for (name, val) in self.prev.drain(..) {
                 match val {
@@ -199,7 +221,10 @@ fn spawn_helper(exe: &Path, gport: u16, upstream: u16, ws: Option<&str>, id: &st
         });
     }
     let child = spawn_retrying(&mut cmd, exe);
-    assert!(wait_until(8000, || port_up(gport)), "the helper listens on {gport}");
+    track(&child);
+    // A Mac checks a freshly copied binary's signature at its first start,
+    // which takes seconds on a busy machine.
+    assert!(wait_until(30000, || port_up(gport)), "the helper listens on {gport}");
     child
 }
 
@@ -217,7 +242,11 @@ fn another_homes(exe: &Path) -> Option<Vec<String>> {
 
 /// Waits for `child` to end (it is this process's, so reap it).
 fn ended(child: &mut Child) -> bool {
-    wait_until(8000, || matches!(child.try_wait(), Ok(Some(_))))
+    let done = wait_until(8000, || matches!(child.try_wait(), Ok(Some(_))));
+    if done {
+        untrack(child.id());
+    }
+    done
 }
 
 fn running(child: &mut Child) -> bool {
@@ -227,6 +256,7 @@ fn running(child: &mut Child) -> bool {
 fn stop(mut child: Child) {
     let _ = child.kill();
     let _ = child.wait();
+    untrack(child.id());
 }
 
 /// The helpers serving `id` on `port`.
@@ -374,6 +404,7 @@ async fn a_recycled_pid_is_never_adopted_or_signalled() {
 
         let sleep = ["/bin/sleep", "/usr/bin/sleep"].iter().map(Path::new).find(|p| p.is_file()).expect("a sleep binary");
         let mut unrelated = Command::new(sleep).arg("60").spawn().expect("spawn sleep");
+        track(&unrelated);
         set_row_pid(&ws, Some(i64::from(unrelated.id())));
 
         // Something else listens on the site's port.

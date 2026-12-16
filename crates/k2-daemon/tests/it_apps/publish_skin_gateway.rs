@@ -4718,11 +4718,14 @@ async fn publish_cmd_app_without_frame_header_is_warned() {
 }
 
 /// Upgrade path: `--skin` helpers survive a daemon restart (setsid) and are
-/// reattached at boot. One left over from a build without framing headers
-/// must be restarted, or the fix would not reach a box until someone
-/// restarts the App by hand. A stand-in "old helper" (python, no headers)
-/// sits on the App's port with the row pointing at its pid; boot replaces
-/// it with a real helper sending the policy.
+/// reattached at boot. One that doesn't send the policy its row asks for
+/// (an older build's) must be restarted, or the fix would not reach a box
+/// until someone restarts the App by hand. A stand-in older helper (this
+/// binary, no 0.47.6 stamp, framing `'none'` where the row asks for the
+/// default) sits on the App's port with the row pointing at its pid; boot
+/// replaces it with a helper sending the policy. Since 0.47.6 only a
+/// process verified as the site's helper is stopped or adopted
+/// (`publish_runtime::gateways`), so the stand-in is a real helper.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn boot_reattach_restarts_a_helper_without_frame_headers() {
     let _g = lock();
@@ -4731,22 +4734,8 @@ async fn boot_reattach_restarts_a_helper_without_frame_headers() {
         let dport = daemon.port;
         let handle = format!("psgfb{}", &uuid::Uuid::new_v4().to_string()[..8]);
         let (project_id, _conv, path) = seed_workspace(&handle);
-        let old_root = format!("{path}/old-helper");
-        std::fs::create_dir_all(&old_root).expect("old root");
-        std::fs::write(format!("{old_root}/login"), "<!doctype html><title>old</title>")
-            .expect("old login");
         let gport = free_port();
-        let mut old = std::process::Command::new(python())
-            .args(["-m", "http.server", &gport.to_string(), "--bind", "127.0.0.1", "--directory", &old_root])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("python3 stand-in old helper");
-        assert!(wait_port(gport, 8000), "stand-in must listen on {gport}");
-        let before = http(gport, "HEAD", "/login", None);
-        assert_eq!(before.status, 200, "{}", before.headers);
-        assert_eq!(frame_headers(&before.headers), (vec![], vec![]), "old helper sends no framing");
-        {
+        let id = {
             let db = k2_core::db::shared();
             let conn = db.lock();
             ps::insert(
@@ -4762,17 +4751,43 @@ async fn boot_reattach_restarts_a_helper_without_frame_headers() {
                 "",
             )
             .expect("row");
-            ps::set_runtime(&conn, &project_id, "agents", Some(old.id() as i64), None, None)
+            ps::get_by_project_name(&conn, &project_id, "agents").expect("db").expect("row").id
+        };
+        let older = k2_core::frame_policy::FramePolicy::from_sources("'none'").expect("'none'");
+        let args = k2_daemon::skin_gateway::helper_argv(gport, dport, None, &older, &id);
+        struct Reap(std::process::Child);
+        impl Drop for Reap {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut old = Reap(
+            std::process::Command::new(env!("CARGO_BIN_EXE_k2-daemon"))
+                .args(&args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("stand-in older helper"),
+        );
+        assert!(wait_port(gport, 30000), "stand-in must listen on {gport}");
+        let before = http(gport, "HEAD", "/login", None);
+        assert_eq!(before.status, 200, "{}", before.headers);
+        assert_eq!(frame_headers(&before.headers).1, vec!["DENY".to_string()], "the older helper frames 'none'\n{}", before.headers);
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            ps::set_runtime(&conn, &project_id, "agents", Some(old.0.id() as i64), None, None)
                 .expect("pid");
         }
 
         k2_daemon::publish_runtime::boot_desired_running();
 
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while old.try_wait().expect("try_wait").is_none() && std::time::Instant::now() < deadline {
+        while old.0.try_wait().expect("try_wait").is_none() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(old.try_wait().expect("try_wait").is_some(), "old helper must be stopped");
+        assert!(old.0.try_wait().expect("try_wait").is_some(), "old helper must be stopped");
         assert!(wait_port(gport, 8000), "new helper on {gport}");
         let after = http(gport, "GET", "/login", None);
         assert_eq!(after.status, 200, "{}", after.body);
@@ -4783,7 +4798,7 @@ async fn boot_reattach_restarts_a_helper_without_frame_headers() {
             "restarted helper",
         );
         let svc = first_service(dport, &path);
-        assert_ne!(svc["pid"], serde_json::json!(old.id()), "{svc}");
+        assert_ne!(svc["pid"], serde_json::json!(old.0.id()), "{svc}");
         assert_eq!(svc["status"], "running", "{svc}");
 
         // A helper that already sends its policy is left alone.

@@ -126,11 +126,20 @@ pub fn must_wait(has_connect_name: bool, names_held: bool) -> bool {
     has_connect_name && !names_held
 }
 
+/// Whether `cfg` is a box paired with K2 Connect under a name: a label and
+/// a tunnel token (in the file, or kept in the vault). A label left behind
+/// with no token (an unpaired box) never waits for a names list that will
+/// not come.
+pub fn is_paired_name(cfg: &crate::tunnel::config::TunnelConfig) -> bool {
+    !cfg.subdomain.trim().is_empty()
+        && (!cfg.token.trim().is_empty() || cfg.token_home.as_deref() == Some(crate::tunnel::config::TOKEN_HOME_VAULT))
+}
+
 /// [`settle`] with this box's zone now (`dial::peer_label_zone`), or
 /// [`Settled::Waiting`] while [`must_wait`] says so.
 pub fn settle_now() -> Result<Settled, String> {
     crate::tunnel::names::ensure_loaded();
-    let has_name = crate::tunnel::config::load_without_token().is_ok_and(|c| !c.subdomain.trim().is_empty());
+    let has_name = crate::tunnel::config::load_without_token().is_ok_and(|c| is_paired_name(&c));
     if must_wait(has_name, crate::tunnel::names::current().is_some()) {
         return Ok(Settled::Waiting);
     }
@@ -309,10 +318,27 @@ mod tests {
         assert!(must_wait(true, false));
         assert!(!must_wait(true, true));
         assert!(!must_wait(false, false));
+        let vaulted = crate::tunnel::config::TunnelConfig {
+            subdomain: "rosita".into(),
+            token_home: Some(crate::tunnel::config::TOKEN_HOME_VAULT.to_string()),
+            ..Default::default()
+        };
+        assert!(is_paired_name(&vaulted), "a token kept in the vault is paired");
         with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            // A label left with no token (unpaired) never waits.
+            crate::tunnel::config::save(&crate::tunnel::config::TunnelConfig {
+                subdomain: "rosita".into(),
+                ..Default::default()
+            })
+            .expect("seed tunnel.json");
+            assert!(!is_paired_name(&crate::tunnel::config::load_without_token().unwrap()));
+            assert!(!matches!(settle_now().unwrap(), Settled::Waiting), "an unpaired label settles");
+            std::fs::remove_file(marker_path()).expect("drop the marker for the next step");
             crate::tunnel::names::reset_for_test();
             crate::tunnel::config::save(&crate::tunnel::config::TunnelConfig {
                 subdomain: "rosita".into(),
+                token: "k2c_paired".into(),
                 ..Default::default()
             })
             .expect("seed tunnel.json");

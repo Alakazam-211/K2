@@ -109,8 +109,19 @@ impl<L: LoginSource> Clone for K2Provider<L> {
 
 impl<L: LoginSource> K2Provider<L> {
     pub fn new(logins: L) -> Result<Self, reqwest::Error> {
-        let direct = reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT).timeout(JOIN_TIMEOUT).no_proxy().build()?;
-        let proxied = reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT).timeout(JOIN_TIMEOUT).build()?;
+        // A login's token goes with each call: a redirect only to the same
+        // scheme, host and port (crate::daemon_client::same_host_redirects).
+        let direct = reqwest::Client::builder()
+            .redirect(crate::daemon_client::same_host_redirects())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(JOIN_TIMEOUT)
+            .no_proxy()
+            .build()?;
+        let proxied = reqwest::Client::builder()
+            .redirect(crate::daemon_client::same_host_redirects())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(JOIN_TIMEOUT)
+            .build()?;
         Ok(Self { logins: std::sync::Arc::new(logins), direct, proxied, calls: Default::default() })
     }
 

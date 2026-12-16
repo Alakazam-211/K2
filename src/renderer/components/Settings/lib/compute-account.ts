@@ -50,7 +50,7 @@ export async function fetchInOrder(urls: readonly string[], init: RequestInit): 
     }
     // A 3xx the browser hands back as an answer (a 300, one with no
     // Location) is not the answer either: the next URL.
-    if (res.status >= 300 && res.status < 400) continue
+    if (res.status >= 300 && res.status < 400 && res.status !== 304) continue
     return res
   }
   return fetch(urls[urls.length - 1], noRedirect)

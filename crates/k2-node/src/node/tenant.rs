@@ -325,6 +325,7 @@ impl Tenant {
     }
 
     pub fn reload_pin(&self) {
+        let before = self.controller_fp();
         if self.is_owner() {
             match identity::read_pin(&self.paths.pin()) {
                 Ok(p) => *self.pin.lock().unwrap() = p,
@@ -343,7 +344,14 @@ impl Tenant {
                 Err(e) => crate::nlog!("{e}"),
             }
         }
-        self.reload_learned_routes();
+        // Another key (a live re-enrol) or none: that key's learned routes.
+        if self.controller_fp() != before {
+            self.reload_learned_routes();
+        }
+    }
+
+    fn controller_fp(&self) -> Option<String> {
+        self.pin.lock().unwrap().as_ref().map(|p| p.controller_fp.clone())
     }
 
     /// The learned routes for the pin held now, from beside it on disk:

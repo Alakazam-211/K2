@@ -39,7 +39,7 @@ pub enum Outcome {
     Mismatch,
 }
 
-fn items(layout: &Layout, slot: u8) -> [(&'static str, PathBuf, PathBuf); 5] {
+fn items(layout: &Layout, slot: u8) -> [(&'static str, PathBuf, PathBuf); 6] {
     let t = layout.tenant(slot);
     let owner_ledger = layout.ledger();
     let tenant_ledger = t.ledger();
@@ -50,6 +50,8 @@ fn items(layout: &Layout, slot: u8) -> [(&'static str, PathBuf, PathBuf); 5] {
         ("ledger.sqlite-wal", wal(&owner_ledger, "-wal"), wal(&tenant_ledger, "-wal")),
         ("ledger.sqlite-shm", wal(&owner_ledger, "-shm"), wal(&tenant_ledger, "-shm")),
         ("artifacts", layout.tenant(0).artifacts(), t.artifacts()),
+        // The routes each server taught, beside its pin (tied to its key).
+        ("routes.json", super::tenant::learned_routes::path_for(&layout.pin()), super::tenant::learned_routes::path_for(&t.pin())),
     ]
 }
 
@@ -311,6 +313,20 @@ mod tests {
         assert!(!exists(&t.state().join("journal").join("jb-g1.log")), "the new owner's logs left slot 2");
         assert_eq!(apply_change(&layout, &n, 601).unwrap(), Outcome::Nothing, "done: never swapped back");
         assert_eq!(crate::identity::read_pin(&layout.pin()).unwrap().unwrap().controller_fp, n.to_fp);
+    }
+
+    /// The routes each server taught move with its pin: the new owner's are
+    /// read as the owner's, the old owner's as slot 2's.
+    #[test]
+    fn learned_routes_move_with_their_pins() {
+        use crate::node::tenant::learned_routes;
+        let (layout, n) = setup();
+        let t = layout.tenant(2);
+        learned_routes::write(&layout.pin(), &n.from_fp, &["https://old-owner.k5.dev".to_string()]).unwrap();
+        learned_routes::write(&t.pin(), &n.to_fp, &["https://new-owner.k5.dev".to_string()]).unwrap();
+        assert_eq!(apply_change(&layout, &n, 600).unwrap(), Outcome::Swapped);
+        assert_eq!(learned_routes::read(&layout.pin(), &n.to_fp), ["https://new-owner.k5.dev"]);
+        assert_eq!(learned_routes::read(&t.pin(), &n.from_fp), ["https://old-owner.k5.dev"]);
     }
 
     /// F7: a staged file whose destination exists too (something made it in

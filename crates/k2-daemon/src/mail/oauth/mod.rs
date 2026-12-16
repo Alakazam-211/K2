@@ -541,8 +541,11 @@ impl Default for ReqwestHttp {
 impl HttpClient for ReqwestHttp {
     fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<HttpResponse, OauthError> {
         let body = encode_form(form);
+        // A client secret, refresh token or bearer: a redirect only to the
+        // provider's own host (control_hosts::same_host_redirects).
         let client = reqwest::blocking::Client::builder()
             .timeout(self.timeout)
+            .redirect(k2_core::control_hosts::same_host_redirects())
             .build()
             .map_err(|e| OauthError::Http(format!("http client build: {e}")))?;
         let resp = client
@@ -559,8 +562,11 @@ impl HttpClient for ReqwestHttp {
     }
 
     fn get_bearer(&self, url: &str, bearer: &str) -> Result<HttpResponse, OauthError> {
+        // A client secret, refresh token or bearer: a redirect only to the
+        // provider's own host (control_hosts::same_host_redirects).
         let client = reqwest::blocking::Client::builder()
             .timeout(self.timeout)
+            .redirect(k2_core::control_hosts::same_host_redirects())
             .build()
             .map_err(|e| OauthError::Http(format!("http client build: {e}")))?;
         let resp = client

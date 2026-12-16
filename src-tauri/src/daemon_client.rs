@@ -49,6 +49,29 @@ pub struct DaemonClient {
     http: reqwest::blocking::Client,
 }
 
+/// The redirect policy of an app client that sends a token: a redirect
+/// is followed only to the same scheme, host and port as the request it
+/// answers (at most five), any other is refused as an error (the daemon's
+/// `k2_core::control_hosts::same_host_redirects`; this crate links no
+/// k2-core outside tests).
+pub(crate) fn same_host_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let same = attempt.previous().last().is_some_and(|prev| same_origin(prev, attempt.url()));
+        if same && attempt.previous().len() <= 5 {
+            attempt.follow()
+        } else {
+            attempt.error("a redirect to another host is never followed with a token")
+        }
+    })
+}
+
+/// Whether `next` is on the same scheme, host and port as `prev`.
+pub(crate) fn same_origin(prev: &reqwest::Url, next: &reqwest::Url) -> bool {
+    prev.scheme() == next.scheme()
+        && prev.host_str().map(str::to_ascii_lowercase) == next.host_str().map(str::to_ascii_lowercase)
+        && prev.port_or_known_default() == next.port_or_known_default()
+}
+
 impl DaemonClient {
     /// Resolve a ready-to-use client.
     ///
@@ -72,6 +95,9 @@ impl DaemonClient {
     fn at(base: String, token: String) -> Result<Self, String> {
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(10))
+            // The token goes with every call: a redirect only to the same
+            // scheme, host and port.
+            .redirect(same_host_redirects())
             // K2 never sends a request to its own server through a proxy:
             // http_proxy, HTTPS_PROXY, ALL_PROXY and the rest are ignored.
             .no_proxy()
@@ -434,6 +460,17 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    /// A token-carrying app client follows a redirect only to the same
+    /// scheme, host and port.
+    #[test]
+    fn same_origin_is_scheme_host_and_port() {
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        assert!(super::same_origin(&u("https://box.k5.dev/a"), &u("https://BOX.k5.dev:443/b")));
+        assert!(!super::same_origin(&u("https://box.k5.dev/a"), &u("http://box.k5.dev/a")));
+        assert!(!super::same_origin(&u("https://box.k5.dev/a"), &u("https://evil.example/a")));
+        assert!(!super::same_origin(&u("http://127.0.0.1:5000/a"), &u("http://127.0.0.1:5001/a")));
+    }
+
     use super::*;
 
     // The meaty integration test ('boot the daemon, connect, ping,

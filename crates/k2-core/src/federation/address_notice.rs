@@ -351,7 +351,25 @@ fn same_server(a: &str, b: &str) -> bool {
 }
 
 fn same_base(a: &str, b: &str) -> bool {
-    super::dial::trim_base(a).to_ascii_lowercase() == super::dial::trim_base(b).to_ascii_lowercase()
+    canonical_base(a) == canonical_base(b)
+}
+
+/// A base URL as one spelling: lowercased, no trailing `/`, and the
+/// scheme's default port dropped (`https://h:443` is `https://h`,
+/// `http://h:80` is `http://h`).
+fn canonical_base(s: &str) -> String {
+    let t = super::dial::trim_base(s).to_ascii_lowercase();
+    for (scheme, port) in [("https://", ":443"), ("http://", ":80")] {
+        if t.starts_with(scheme) {
+            if let Some(stripped) = t.strip_suffix(port) {
+                // Only the port itself (not `:8443` ending in `443`).
+                if !stripped.ends_with(':') && stripped.len() > scheme.len() {
+                    return stripped.to_string();
+                }
+            }
+        }
+    }
+    t
 }
 
 enum FieldStep {
@@ -2054,5 +2072,22 @@ mod tests {
         let s = sign(&notice(&k, ("", "https://b.k5.dev"), ("", "https://b.k2.dev"), 12, Utc::now()), &k).expect("sign");
         apply(&mut store, &body(&s), &local(), Utc::now()).expect("before the end");
         assert_eq!(store.get(&f).expect("peer").base_url, "https://b.k2.dev");
+    }
+
+    /// A base URL with its scheme's default port is the same address as
+    /// without it, so a conflict can't hide behind `:443`.
+    #[test]
+    fn a_default_port_is_the_same_base() {
+        assert!(same_base("https://b.k5.dev:443", "https://b.k5.dev"));
+        assert!(same_base("http://192.168.1.5:80/", "http://192.168.1.5"));
+        assert!(same_base("HTTPS://B.K5.DEV", "https://b.k5.dev/"));
+        assert!(!same_base("https://b.k5.dev:8443", "https://b.k5.dev"));
+        assert!(!same_base("http://b.k5.dev:443", "http://b.k5.dev"), "443 is not http's default");
+        assert!(!same_base("https://b.k5.dev", "http://b.k5.dev"));
+        // The conflict check sees it: another peer's https://h:443 holds https://h.
+        let (mut store, f, b) = moved_to("afs", "http://192.168.1.50");
+        trusted(&mut store, &keypair(), "zed", "http://192.168.1.50:80");
+        assert!(matches!(apply(&mut store, &b, &local(), Utc::now()), Err(NoticeError::AddressConflict(_))));
+        assert_eq!(store.get(&f).expect("peer").base_url, "http://192.168.1.5:38471");
     }
 }

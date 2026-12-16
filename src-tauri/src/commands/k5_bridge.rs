@@ -197,7 +197,12 @@ fn server_id_for(h: &HostIn, kc: &k2_client::k5_bridge::mac::keychain::MacKeycha
         return None;
     }
     let token = std::str::from_utf8(buf.get(0..buf.len())).ok()?.trim();
-    let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(5)).https_only(true).build().ok()?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .https_only(true)
+        .redirect(crate::daemon_client::same_host_redirects())
+        .build()
+        .ok()?;
     let resp = client.get(format!("{}/boot-status", origin_of(h))).bearer_auth(token).send().ok()?;
     k2_client::k5_bridge::serve::server_id_from_boot_status(&resp.text().ok()?)
 }

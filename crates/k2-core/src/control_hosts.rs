@@ -91,7 +91,9 @@ pub fn moves_on(e: &reqwest::Error) -> bool {
 /// Whether an HTTP status is a redirect (for clients that see the 3xx
 /// themselves): the same reason to try the twin.
 pub fn is_redirect_status(status: u16) -> bool {
-    (300..400).contains(&status)
+    // 304 Not Modified is an answer to a conditional request, never a
+    // pointer elsewhere.
+    (300..400).contains(&status) && status != 304
 }
 
 /// What a control send answered, as far as [`InOrder::send`] needs it: its
@@ -468,7 +470,7 @@ mod tests {
     /// never names a host that gets asked.
     #[test]
     fn a_3xx_answer_that_is_not_followed_moves_on_too() {
-        for status in ["300 Multiple Choices", "302 Found", "304 Not Modified", "307 Temporary Redirect"] {
+        for status in ["300 Multiple Choices", "302 Found", "307 Temporary Redirect"] {
             // `server` answers with no Location header at all.
             let (first, first_hits) = server(status);
             let (second, second_hits) = server("200 OK");
@@ -494,6 +496,7 @@ mod tests {
         assert!(moves_on(&e));
         assert_eq!(third_hits.load(Ordering::SeqCst), 0);
         assert!(is_redirect_status(301) && is_redirect_status(308) && !is_redirect_status(200) && !is_redirect_status(404));
+        assert!(!is_redirect_status(304), "Not Modified is an answer");
     }
 
     /// A host that doesn't connect moves on to the next; the next one's

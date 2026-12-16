@@ -90,7 +90,10 @@ fn is_retryable(status: u16) -> bool {
 
 impl Client {
     pub fn new(base: &str, token: &str) -> Result<Self, DlError> {
+        // Every call carries the box's bearer: a redirect only to the
+        // same host (control_hosts::same_host_redirects).
         let mut builder = reqwest::blocking::Client::builder()
+            .redirect(crate::control_hosts::same_host_redirects())
             .connect_timeout(Duration::from_secs(15))
             .timeout(None)
             .user_agent(concat!("k2-daemon/", env!("CARGO_PKG_VERSION")));

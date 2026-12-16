@@ -736,6 +736,9 @@ mod tests {
 
     #[test]
     fn the_served_base_sits_between_the_owner_override_and_the_default() {
+        // The env lock: the dated tests set K2_TEST_NOW_UNIX, which this
+        // resolution reads (db.k2.dev's trust).
+        let _env = crate::test_env::lock();
         let b = resolve(None, "", Some(K2DB));
         assert_eq!((b.url.as_str(), b.source, b.source.kind()), (K2DB, Source::Served, "served"));
         let b = resolve(None, "https://own.example.test", Some(K2DB));

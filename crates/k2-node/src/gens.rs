@@ -394,14 +394,17 @@ pub fn probe_clone_at(home: &Path) -> Result<(String, k2_node_proto::gens::Clone
 }
 
 /// The roots cache generations use on this node: the node's home (the
-/// owner's) and every other server's root (`<home>-t/<slot>`).
+/// owner's) and every other server's root (`<home>-t/<slot>`) that exists.
+/// Each slot is looked up by its path, never by listing: `<home>-t` is
+/// root's, mode 0711, so the node can pass through it but not list it.
 pub fn gens_roots(home: &Path) -> Vec<PathBuf> {
+    let layout = crate::paths::Layout::new(home.to_path_buf(), PathBuf::new());
     let mut out = vec![home.to_path_buf()];
-    let tenants = crate::paths::Layout::new(home.to_path_buf(), PathBuf::new()).tenants_root();
-    if let Ok(rd) = std::fs::read_dir(&tenants) {
-        let mut more: Vec<PathBuf> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
-        more.sort();
-        out.extend(more);
+    for slot in 1..k2_node_proto::share::MAX_SLOTS {
+        let root = layout.tenant(slot).root();
+        if std::fs::metadata(&root).is_ok_and(|m| m.is_dir()) {
+            out.push(root);
+        }
     }
     out
 }
@@ -1363,6 +1366,46 @@ mod tests {
         std::fs::create_dir_all(forks_root(&root)).unwrap();
         std::fs::create_dir_all(gens_root(&root)).unwrap();
         assert_eq!(mount_split(&gens_roots(&root)), None, "one temp folder: one filesystem");
+    }
+
+    /// 0.47.6 (review): another server's root is found under the root-owned
+    /// `<home>-t` the node may pass through but not list (0711 there; here
+    /// the test's own folder with no read bit).
+    #[test]
+    fn other_servers_roots_are_found_without_listing() {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(unsafe { libc::geteuid() }, 0, "root lists anything; this runs as the node's user");
+        let home = crate::util::temp_dir("gens-roots-0711");
+        let tenants = crate::paths::Layout::new(home.clone(), PathBuf::new()).tenants_root();
+        std::fs::create_dir_all(tenants.join("1")).unwrap();
+        std::fs::create_dir_all(tenants.join("3")).unwrap();
+        std::fs::set_permissions(&tenants, std::fs::Permissions::from_mode(0o311)).unwrap();
+        assert!(std::fs::read_dir(&tenants).is_err(), "the folder can't be listed");
+        let roots = gens_roots(&home);
+        std::fs::set_permissions(&tenants, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(roots, vec![home.clone(), tenants.join("1"), tenants.join("3")]);
+    }
+
+    /// The same, end to end on Linux: a split under slot 1 behind an
+    /// unlistable `<home>-t` is still refused.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_split_under_another_servers_root_is_refused_without_listing() {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(unsafe { libc::geteuid() }, 0, "root lists anything; this runs as the node's user");
+        let shm = Path::new("/dev/shm");
+        assert!(shm.is_dir(), "the Linux test needs /dev/shm (tmpfs) as a second filesystem");
+        let elsewhere = shm.join(format!("k2-gens-split-t1-{}", std::process::id()));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let home = crate::util::temp_dir("gens-split-t1");
+        let tenants = crate::paths::Layout::new(home.clone(), PathBuf::new()).tenants_root();
+        std::fs::create_dir_all(tenants.join("1")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, tenants.join("1").join("cache")).unwrap();
+        std::fs::set_permissions(&tenants, std::fs::Permissions::from_mode(0o311)).unwrap();
+        let split = mount_split(&gens_roots(&home));
+        std::fs::set_permissions(&tenants, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&elsewhere).unwrap();
+        assert!(split.as_deref().is_some_and(|s| s.starts_with(k2_node_proto::gens::codes::CACHE_GENS_SPLIT_MOUNT) && s.contains("-t/1")), "{split:?}");
     }
 
     /// The probe `admin cache-gens on` runs: in a scratch folder of its own

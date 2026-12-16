@@ -245,8 +245,12 @@ GitHub's private vulnerability reporting: <https://github.com/Alakazam-211/K2/se
 then "Report a vulnerability". The repository's SECURITY.md has the policy.
 
 **Issues:** for a bug or a question,
-[open an issue](https://github.com/Alakazam-211/K2/issues/new?labels=kessel-pty&template=kessel-pty.yml)
-(a short form for this crate, under the `kessel-pty` label).
+[open an issue](https://github.com/Alakazam-211/K2/issues/new?labels=kessel-terminal&template=kessel-terminal.yml)
+(the Kessel terminal crates' form, under the `kessel-terminal` label; say
+it's about kessel-pty). A way for another user, or a replaced controller,
+to read or type into a session, or to make the host crash or grow without
+bound, is a security issue: report it privately as above, never in an
+issue.
 
 ## How the crates fit
 

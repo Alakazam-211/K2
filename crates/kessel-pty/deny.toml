@@ -1,0 +1,47 @@
+# cargo-deny policy for kessel-pty:
+#   cargo deny --manifest-path crates/kessel-pty/Cargo.toml \
+#     --config "$PWD/crates/kessel-pty/deny.toml" check advisories licenses bans sources
+# The published crate's tree only (dev-dependencies are test-only). Not in
+# the package (Cargo.toml's include list).
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+exclude-dev = true
+
+[advisories]
+# The RustSec database, fetched at check time. Any advisory against a crate
+# in the tree fails the check; none is ignored.
+ignore = []
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # The host is a single point of failure for every session it hosts:
+    # no async runtime, network or TLS client, and no terminal emulator.
+    { crate = "tokio" },
+    { crate = "reqwest" },
+    { crate = "openssl-sys" },
+    { crate = "alacritty_terminal" },
+    { crate = "vte" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -56,6 +56,21 @@ sys.exit(1 if missing else 0)
 PY
 python3 - "$ROOT/scripts/ci/checks.sh" "$ROOT/.github/workflows/checks.yml" "$ROOT/.config/nextest.toml" > "$tmp/nextest" <<'PY' && pass "tests run under cargo-nextest, profile ci (no retries, JUnit), in both files" || fail "nextest" "$(cat "$tmp/nextest")"
 import re, sys, tomllib
+# nextest can't run doctests, so `cargo test --doc -p <crate>...` (doc tests
+# only, nothing else on the line) is the one cargo test form allowed.
+DOC_ONLY = re.compile(r"cargo test --doc( -p [A-Za-z0-9_-]+)+$")
+def plain_cargo_test(cmd):
+    return bool(re.match(r"cargo test\b", cmd)) and not DOC_ONLY.match(" ".join(cmd.split()))
+for cmd, want in [
+    ("cargo test --doc -p kessel-grid -p kessel-wire", False),
+    ("cargo test -p k2-core", True),
+    ("cargo test", True),
+    ("cargo test --doc", True),
+    ("cargo test --doc -p kessel-grid --release", True),
+    ("cargo test --doc -p kessel-grid && cargo test -p k2-core", True),
+    ("cargo test --doc --workspace", True),
+]:
+    assert plain_cargo_test(cmd) == want, "rule self-test: %r should be %s" % (cmd, "refused" if want else "allowed")
 bad = []
 for path in sys.argv[1:3]:
     text = open(path).read().replace("\\\n", " ")
@@ -63,7 +78,7 @@ for path in sys.argv[1:3]:
         cmd = line.strip()
         if cmd.startswith("run:"):
             cmd = cmd[4:].strip()
-        if re.match(r"cargo test\b", cmd):
+        if plain_cargo_test(cmd):
             bad.append("%s: plain cargo test: %s" % (path, cmd))
         if cmd.startswith("cargo nextest run") and not cmd.startswith("cargo nextest run --profile ci "):
             bad.append("%s: nextest without --profile ci: %s" % (path, cmd))

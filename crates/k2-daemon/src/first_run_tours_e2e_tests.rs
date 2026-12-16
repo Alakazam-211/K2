@@ -220,6 +220,18 @@ async fn first_run_tours_e2e_a_guest_and_a_shell_tab_are_refused() {
         crate::session_token::Provider::Anthropic,
     );
 
+    // The table is the binary's one test DB: a member's tours from the
+    // other test here stay in it (nightly soak, shuffled k2-daemon seeds
+    // 1–3, 12-15: 4 rows). Every test that writes it holds the env lock, as
+    // this one does, so only these calls could move the count.
+    let tour_rows = || -> i64 {
+        tokio::task::block_in_place(|| {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.query_row("SELECT COUNT(*) FROM first_run_tour", [], |r| r.get(0)).expect("count")
+        })
+    };
+    let before = tour_rows();
     let mut seen = Vec::new();
     for (who, token) in [("guest", pass.as_str()), ("shell tab", tab.as_str())] {
         for (method, path, body) in [
@@ -239,12 +251,7 @@ async fn first_run_tours_e2e_a_guest_and_a_shell_tab_are_refused() {
         }
     }
     eprintln!("refusals:\n  {}", seen.join("\n  "));
-    let stored: i64 = tokio::task::block_in_place(|| {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        conn.query_row("SELECT COUNT(*) FROM first_run_tour", [], |r| r.get(0)).expect("count")
-    });
-    assert_eq!(stored, 0, "nothing stored for either");
+    assert_eq!(tour_rows(), before, "nothing stored for either");
     crate::v2_session_map::unregister(&key);
     session.kill();
 }

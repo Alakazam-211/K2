@@ -281,7 +281,11 @@ fn prune_if_due(now: i64) {
     match r {
         Ok(p) if p.total() > 0 => log_debug!("[ci] retention: {p:?}"),
         Ok(_) => {}
-        Err(e) => log_debug!("[ci] retention failed: {e}"),
+        Err(e) => {
+            // Try again in an hour, not a day.
+            LAST_PRUNE.store(now - 86_400 + 3600, Ordering::Relaxed);
+            log_debug!("[ci] retention failed: {e}");
+        }
     }
 }
 

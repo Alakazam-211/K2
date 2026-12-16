@@ -848,6 +848,7 @@ where
     tenant.hub.detach(epoch);
     flows.close();
     tenant.protocol.store(0, std::sync::atomic::Ordering::SeqCst);
+    tenant.note_welcome_features(&[]);
     shipper.abort();
     offers.abort();
     health.abort();

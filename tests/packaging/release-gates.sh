@@ -67,6 +67,19 @@ echo "WORDING" >> "$STUB_CALLS"
 [ "${STUB_WORDING_FAIL:-0}" = 1 ] && { echo "FAIL codex: its answer \"Trust and continue\" is gone (stub)"; exit 1; }
 exit 0
 WORDING
+# Then the release and update tooling's own tests (0.47.6), here: stubs
+# record the call and how many K2_/K2SO_/K5_/TAURI_SIGNING_ variables
+# reached them (release.sh clears them), and the one STUB_TOOLING_FAIL
+# names fails with a FAIL line; the real tests run in checks.sh web.
+mkdir -p "$co/tests/packaging"
+for t in release-compute-mode updater-signing; do
+    cat > "$co/tests/packaging/$t.sh" <<TOOLING
+#!/usr/bin/env bash
+echo "TOOLING $t leaked=\$(compgen -e | grep -cE '^(K2_|K2SO_|K5_|TAURI_SIGNING_)' || true)" >> "\$STUB_CALLS"
+[ "\${STUB_TOOLING_FAIL:-}" = $t ] && { echo "  FAIL: a $t row (stub)" >&2; echo "$t: 1 passed, 1 failed"; exit 1; }
+echo "$t: 2 passed, 0 failed"
+TOOLING
+done
 # The release's own checkout ignores target/ (the macOS check's checkout
 # lives there); fetch-frpc.sh and ci/vitest.sh as stand-ins that log.
 printf 'target/\n' > "$co/.gitignore"
@@ -612,6 +625,20 @@ rc="$(step_run s-verbs STUB_VERBS_FAIL=1)"
 rc="$(step_run s-wording STUB_WORDING_FAIL=1)"
 [ "$rc" = 1 ] && grep -q "FATAL: the trust dialog wording gate failed" "$tmp/out-s-wording" && ! grep -q '^RUN' "$tmp/calls-s-wording" && [ -z "$(locals s-wording)" ] \
     && pass "a reworded trust dialog stops the release before any gate job" || fail "s-wording rc=$rc locals=$(locals s-wording)" "$(cat "$tmp/out-s-wording")"
+[ "$(grep '^TOOLING' "$tmp/calls-s-ok" | cut -d' ' -f2 | tr '\n' ' ')" = "release-compute-mode updater-signing " ] \
+    && grep -q '^    updater-signing: 2 passed, 0 failed$' "$tmp/out-s-ok" \
+    && pass "the release tooling tests run once each, here, in order, their summary line shown" || fail "s-ok tooling" "$(cat "$tmp/calls-s-ok")"
+rc="$(step_run s-leak K2_SIGNER=k2sign K2SO_PORT=1 K5_HOME=/nowhere TAURI_SIGNING_PRIVATE_KEY_PASSWORD=x)"
+[ "$rc" = 0 ] && [ "$(grep -c '^TOOLING .* leaked=0$' "$tmp/calls-s-leak")" = 2 ] \
+    && pass "the tooling tests get none of the release's K2_, K2SO_, K5_ or TAURI_SIGNING_ variables" || fail "s-leak rc=$rc" "$(grep '^TOOLING' "$tmp/calls-s-leak" || cat "$tmp/out-s-leak")"
+rc="$(step_run s-tooling STUB_TOOLING_FAIL=release-compute-mode)"
+[ "$rc" = 1 ] && grep -q "FATAL: the release tooling test tests/packaging/release-compute-mode.sh failed" "$tmp/out-s-tooling" \
+    && grep -q "FAIL: a release-compute-mode row (stub)" "$tmp/out-s-tooling" \
+    && ! grep -q '^TOOLING updater-signing' "$tmp/calls-s-tooling" && ! grep -q '^RUN' "$tmp/calls-s-tooling" && [ -z "$(locals s-tooling)" ] \
+    && pass "a red release tooling test stops the release, named with its FAIL lines, before any gate job" || fail "s-tooling rc=$rc locals=$(locals s-tooling)" "$(cat "$tmp/out-s-tooling")"
+rc="$(step_run s-tooling2 STUB_TOOLING_FAIL=updater-signing)"
+[ "$rc" = 1 ] && grep -q "FATAL: the release tooling test tests/packaging/updater-signing.sh failed" "$tmp/out-s-tooling2" && ! grep -q '^RUN' "$tmp/calls-s-tooling2" \
+    && pass "so does a red updater-signing test" || fail "s-tooling2 rc=$rc" "$(cat "$tmp/out-s-tooling2")"
 rc="$(step_run s-names STUB_NAMES_FAIL=1)"
 [ "$rc" = 1 ] && grep -q "FATAL: the private-names gate failed" "$tmp/out-s-names" && ! grep -q '^RUN' "$tmp/calls-s-names" && [ -z "$(locals s-names)" ] \
     && pass "a private name stops the release before any gate job" || fail "s-names rc=$rc locals=$(locals s-names)" "$(cat "$tmp/out-s-names")"
@@ -622,6 +649,9 @@ grep -q "\[dry\] would: K2_VERB_LIST_REQUIRED=1 bash scripts/permission-cards/ve
     && pass "a dry run prints the verb-list command instead of running it" || fail "s-dry verbs rc=$rc" "$(cat "$tmp/out-s-dry")"
 grep -q "\[dry\] would: bash scripts/ci/trust-dialog-wording.sh" "$tmp/out-s-dry" && ! grep -q '^WORDING' "$tmp/calls-s-dry" \
     && pass "a dry run prints the wording command instead of running it" || fail "s-dry wording rc=$rc" "$(cat "$tmp/out-s-dry")"
+grep -q "\[dry\] would: bash tests/packaging/release-compute-mode.sh" "$tmp/out-s-dry" && grep -q "\[dry\] would: bash tests/packaging/updater-signing.sh" "$tmp/out-s-dry" \
+    && ! grep -q '^TOOLING' "$tmp/calls-s-dry" \
+    && pass "a dry run prints the tooling test commands instead of running them" || fail "s-dry tooling rc=$rc" "$(cat "$tmp/out-s-dry")"
 rc="$(step_run s-down STUB_DOWN=1)"
 [ "$rc" = 0 ] && [ "$(locals s-down)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && ! grep -q '^RUN' "$tmp/calls-s-down" \
     && grep -q "K2 Compute is unreachable" "$tmp/out-s-down" && grep -q "LINUX_OK=0" "$tmp/out-s-down" \

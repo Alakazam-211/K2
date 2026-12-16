@@ -2320,6 +2320,30 @@ else K2_VERB_LIST_REQUIRED=1 bash scripts/permission-cards/verb-list-gate.sh || 
 # gone or a CLI missing stops the release.
 if k2dry_on; then echo "  [dry] would: bash scripts/ci/trust-dialog-wording.sh"
 else bash scripts/ci/trust-dialog-wording.sh || { echo "FATAL: the trust dialog wording gate failed (above): a CLI reworded its folder trust dialog, or isn't installed here. Copy its new strings into crates/k2-daemon/src/trust_dialog_wording.txt (and the detector in classify_routes.rs), or install it." >&2; exit 1; }; fi
+# The release and update tooling's own tests (0.47.6): this script's
+# compute wiring (Steps 8.5-10.6) and update signing plus the installers'
+# signature checks. Bash, stubbed: temp homes, a stub keychain, throwaway
+# keys, no network, no cargo. Here, never on a node: ~4 min on a fast Mac
+# (release-compute-mode 12 s, updater-signing 3m43s). checks.sh web was their
+# only runner and posted nothing, so both went red unseen (12-12 to 12-16).
+# Each runs with no K2_, K2SO_, K5_ or TAURI_SIGNING_ variable from this run
+# (the release's own settings would steer the stubs). A red one stops the
+# release, named, with its FAIL lines.
+for _k2_tt in tests/packaging/release-compute-mode.sh tests/packaging/updater-signing.sh; do
+    if k2dry_on; then echo "  [dry] would: bash $_k2_tt"; continue; fi
+    echo "  $_k2_tt..."
+    _k2_tt_log="$(mktemp -t k2-release-tooling-XXXXXX)"
+    if ( for _k2_v in $(compgen -e); do case "$_k2_v" in K2_*|K2SO_*|K5_*|TAURI_SIGNING_*) unset "$_k2_v" ;; esac; done
+         bash "$PROJECT_DIR/$_k2_tt" ) >"$_k2_tt_log" 2>&1; then
+        tail -n 1 "$_k2_tt_log" | sed 's/^/    /'
+        rm -f "$_k2_tt_log"
+    else
+        { grep -E '^ *FAIL' "$_k2_tt_log" || true; tail -n 3 "$_k2_tt_log"; } | sed 's/^/    /' >&2
+        echo "FATAL: the release tooling test $_k2_tt failed (above; its whole output: $_k2_tt_log)." >&2
+        exit 1
+    fi
+done
+unset _k2_tt _k2_tt_log
 if [ "${RESUME_STEP:-0}" -lt 5 ]; then
 K2_GATES_WHERE="$(k2rg_mode)"
 if [ "$K2_GATES_WHERE" = compute ] && ! k2rg_reachable; then
@@ -2384,8 +2408,9 @@ fi
 k2dry_step 1.55 "Signing approval (skipped in a rehearsal)"
 _rt_step 1.55 "Signing approval"
 # Right after the fast local preflights (0.4, 0.45, 0.55, WHATS_NEW check,
-# private-names, trust-dialog, 1.52) and remote gate submission, so the person
-# taps Face ID while still at the keyboard (~30 s in) instead of waiting 20+ min
+# private-names, trust-dialog, the release tooling tests, 1.52) and remote gate
+# submission, so the person taps Face ID while still at the keyboard (~4 min
+# in, nearly all of it updater-signing.sh; ~30 s before 0.47.6) instead of waiting 20+ min
 # for gates while a 15-min phone card expires. Remote compute gates run in
 # parallel; the version bump (Step 1) and all builds happen strictly AFTER
 # approval, the gates are collected at Step 3.9, and a failed gate exits with

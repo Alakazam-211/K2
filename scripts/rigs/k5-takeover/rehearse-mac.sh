@@ -93,7 +93,7 @@ bin="${TAKEOVER_DRY_RUN_BIN:-}"
 if [ -z "$bin" ]; then
   root="$(cd "$(dirname "$0")/../../.." && pwd)"
   echo "   building the dry-run binary with brand k5 (release Mac only)"
-  (cd "$root" && K2_BRAND_DIR="$root/brand/k5" cargo build -q -p k2-client --example takeover_dry_run)
+  (cd "$root" && K2_BRAND_DIR=brand/k5 cargo build -q -p k2-client --example takeover_dry_run)
   bin="$root/target/debug/examples/takeover_dry_run"
 fi
 "$bin" --dry-run "$app"

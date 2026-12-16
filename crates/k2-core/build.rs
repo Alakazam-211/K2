@@ -11,7 +11,14 @@
 //! `cli_stage` never compiles `cli/k2` in.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn write_if_changed(path: &Path, bytes: &[u8]) {
+    if std::fs::read(path).ok().as_deref() == Some(bytes) {
+        return;
+    }
+    std::fs::write(path, bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -19,7 +26,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     // A directory path makes cargo rerun on any change inside it (add,
     // remove, edit).
-    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rerun-if-changed=src/zen/garden-catalog");
 
     let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
@@ -44,7 +51,7 @@ fn main() {
     out.push_str("];\n");
 
     let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("zen_garden_catalog.rs");
-    std::fs::write(&dest, out).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+    write_if_changed(&dest, out.as_bytes());
 
     sdk_server_dist(&manifest);
     agent_templates(&manifest);
@@ -75,11 +82,11 @@ fn no_bash() {
 fn shell_cli() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let script = manifest.join("../../cli/k2");
-    println!("cargo:rerun-if-changed={}", script.display());
+    println!("cargo:rerun-if-changed=../../cli/k2");
     let bytes = std::fs::read(&script).unwrap_or_else(|e| panic!("{}: {e} (build it with scripts/build-cli.sh)", script.display()));
     let bytes = k2_brand::bridge::shell_for_this_brand(&bytes).unwrap_or_else(|e| panic!("{e}"));
     let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("cli-k2");
-    std::fs::write(&dest, bytes).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+    write_if_changed(&dest, &bytes);
 }
 
 /// The migrations as `MIGRATIONS: &[(name, SQL)]`, in the order of
@@ -89,8 +96,8 @@ fn shell_cli() {
 fn migrations_list(manifest: &std::path::Path) {
     let dir = manifest.join("drizzle_sql");
     let order_path = dir.join("ORDER");
-    println!("cargo:rerun-if-changed={}", order_path.display());
-    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rerun-if-changed=drizzle_sql/ORDER");
+    println!("cargo:rerun-if-changed=drizzle_sql");
 
     let order = std::fs::read_to_string(&order_path).unwrap_or_else(|e| panic!("{}: {e}", order_path.display()));
     let mut sql_files: Vec<String> = std::fs::read_dir(&dir)
@@ -118,7 +125,7 @@ fn migrations_list(manifest: &std::path::Path) {
     }
     out.push_str("];\n");
     let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("migrations_list.rs");
-    std::fs::write(&dest, out).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+    write_if_changed(&dest, out.as_bytes());
 }
 
 /// Read ORDER (one migration name per line; blank lines and `#` lines are
@@ -178,7 +185,7 @@ fn is_migration_name(name: &str) -> bool {
 /// refuses a symlink, which a template may never hold (AT4).
 fn agent_templates(manifest: &std::path::Path) {
     let dir = manifest.join("agent-templates");
-    println!("cargo:rerun-if-changed={}", dir.display());
+    println!("cargo:rerun-if-changed=agent-templates");
     let mut ids: Vec<(String, PathBuf)> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.unwrap_or_else(|e| panic!("{}: {e}", dir.display())).path())
@@ -221,7 +228,7 @@ fn agent_templates(manifest: &std::path::Path) {
     )
     .expect("write to String");
     let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("agent_templates.rs");
-    std::fs::write(&dest, out).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+    write_if_changed(&dest, out.as_bytes());
 }
 
 fn walk_no_links(dir: &std::path::Path, base: &std::path::Path, acc: &mut Vec<(String, PathBuf)>) {
@@ -230,7 +237,11 @@ fn walk_no_links(dir: &std::path::Path, base: &std::path::Path, acc: &mut Vec<(S
         let meta = std::fs::symlink_metadata(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         assert!(!meta.file_type().is_symlink(), "{}: an agent template may not hold a symlink", p.display());
         if meta.is_dir() {
-            println!("cargo:rerun-if-changed={}", p.display());
+            let rel = p.strip_prefix(base).expect("under the template");
+            let rerun = Path::new("agent-templates")
+                .join(base.file_name().expect("template dir name"))
+                .join(rel);
+            println!("cargo:rerun-if-changed={}", rerun.display());
             walk_no_links(&p, base, acc);
         } else {
             let rel = p.strip_prefix(base).expect("under the template").components().map(|c| c.as_os_str().to_str().expect("UTF-8")).collect::<Vec<_>>().join("/");
@@ -245,7 +256,7 @@ fn walk_no_links(dir: &std::path::Path, base: &std::path::Path, acc: &mut Vec<(S
 /// them at its own version (`app_sdk::k2_server`). No node at build time.
 fn sdk_server_dist(manifest: &std::path::Path) {
     let dist = manifest.join("../../sdk/server/dist");
-    println!("cargo:rerun-if-changed={}", dist.display());
+    println!("cargo:rerun-if-changed=../../sdk/server/dist");
     let mut files: Vec<(String, PathBuf)> = Vec::new();
     walk(&dist, &dist, &mut files);
     files.sort();
@@ -268,14 +279,16 @@ fn sdk_server_dist(manifest: &std::path::Path) {
     }
     out.push_str("];\n");
     let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("sdk_server_dist.rs");
-    std::fs::write(&dest, out).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+    write_if_changed(&dest, out.as_bytes());
 }
 
 fn walk(dir: &std::path::Path, base: &std::path::Path, acc: &mut Vec<(String, PathBuf)>) {
     for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}; run `node scripts/sdk-server-dist.mjs`", dir.display())) {
         let p = e.unwrap_or_else(|e| panic!("{}: {e}", dir.display())).path();
         if p.is_dir() {
-            println!("cargo:rerun-if-changed={}", p.display());
+            let rel = p.strip_prefix(base).expect("under dist");
+            let rerun = Path::new("../../sdk/server/dist").join(rel);
+            println!("cargo:rerun-if-changed={}", rerun.display());
             walk(&p, base, acc);
         } else {
             let rel = p.strip_prefix(base).expect("under dist").components().map(|c| c.as_os_str().to_str().expect("UTF-8")).collect::<Vec<_>>().join("/");

@@ -58,7 +58,7 @@ PY
 
 rc=0
 for brand in k5 k2; do
-    export K2_BRAND_DIR="$ROOT/brand/$brand"
+    export K2_BRAND_DIR="brand/$brand"
     for what in check clippy; do
         log="$work/$what-$brand.log"
         echo "takeover-mac-check: brand $brand: cargo $what (k2, k2-client, k2-daemon; lib + tests)"
@@ -82,7 +82,7 @@ done
 [ "$rc" = 0 ] || exit 1
 echo "takeover-mac-check: check and clippy clean on the lane's lines (brands k5, k2)"
 
-export K2_BRAND_DIR="$ROOT/brand/k5"
+export K2_BRAND_DIR="brand/k5"
 echo "takeover-mac-check: desktop tests (brand k5): connect_hosts"
 set +e
 cargo test -p k2 --locked --lib -- connect_hosts > "$work/test.log" 2>&1

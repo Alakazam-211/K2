@@ -44,8 +44,19 @@ fn print_linux_gui_binary() {
         Some(d) if !d.is_empty() => root.join(d).join("brand.toml"),
         _ => default.clone(),
     };
-    println!("cargo:rerun-if-changed={}", file.display());
-    println!("cargo:rerun-if-changed={}", default.display());
+    let rerun = file
+        .strip_prefix(root)
+        .ok()
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| {
+            let c_file = file.canonicalize().ok()?;
+            let c_root = root.canonicalize().ok()?;
+            c_file.strip_prefix(&c_root).ok().map(std::path::Path::to_path_buf)
+        })
+        .map(|rel| std::path::Path::new("..").join(rel))
+        .unwrap_or_else(|| file.clone());
+    println!("cargo:rerun-if-changed={}", rerun.display());
+    println!("cargo:rerun-if-changed=../brand/k2/brand.toml");
     let name = if k2_brand::BRAND_ID == "k2" {
         "k2".to_string()
     } else {

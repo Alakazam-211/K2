@@ -2,7 +2,7 @@
 # K5 Handover.app's brand mark: the test, then its bite. The bite takes
 # `k2_brand::mark::keep();` out of the helper's main, runs the mark tests
 # and expects them to FAIL; then the file is put back. Run on a compute
-# node from a clean checkout (brand k5: K2_BRAND_DIR=$PWD/brand/k5):
+# node from a clean checkout (brand k5: K2_BRAND_DIR=brand/k5):
 #   bash scripts/test/k5-handover-mark-bite.sh
 # It reports whether the built binary still carried the mark without the
 # call (the linker may keep it through another reference): the source

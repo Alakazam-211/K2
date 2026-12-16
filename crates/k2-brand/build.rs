@@ -13,7 +13,7 @@
 //! true.
 
 use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::{env, process};
 
 #[path = "src/brand_file.rs"]
 mod brand_file;
@@ -27,15 +27,17 @@ fn main() {
         .and_then(Path::parent)
         .expect("k2-brand lives at crates/k2-brand in the workspace");
     let default = root.join("brand").join("k2").join("brand.toml");
-    let dir = match env::var_os("K2_BRAND_DIR") {
-        Some(d) if !d.is_empty() => root.join(d),
-        _ => root.join("brand").join("k2"),
-    };
+    let raw_brand_dir = env::var_os("K2_BRAND_DIR");
+    let dir = brand_file::resolve_brand_dir(raw_brand_dir.as_deref(), root);
     let file = dir.join("brand.toml");
-    println!("cargo:rerun-if-changed={}", file.display());
-    println!("cargo:rerun-if-changed={}", default.display());
+    let rerun = |p: &Path| {
+        let rel = brand_file::rerun_if_changed_path(p, &manifest, root);
+        println!("cargo:rerun-if-changed={}", rel.display());
+    };
+    rerun(&file);
+    rerun(&default);
     // The shared reserved labels (the reader includes this file).
-    println!("cargo:rerun-if-changed={}", manifest.join("data").join("names-vectors.json").display());
+    rerun(&manifest.join("data").join("names-vectors.json"));
     let brand = match brand_file::load(&file, &default) {
         Ok(b) => b,
         Err(e) => {
@@ -56,7 +58,7 @@ fn main() {
     // look.icons, else resources/tray-icon.png. Checked here, so a brand
     // never builds with K2's tray icon by accident.
     let tray = brand_file::tray_file::tray_icon_file(&brand, &dir, root);
-    println!("cargo:rerun-if-changed={}", tray.display());
+    rerun(&tray);
     if let Some(why) = brand_file::tray_file::tray_icon_problem(&tray) {
         eprintln!("brand file {}: {why}", file.display());
         process::exit(1);
@@ -69,7 +71,8 @@ fn main() {
         }
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("brand.rs");
-    if let Err(e) = fs::write(&out, format!("{}\n{tray_module}", brand_file::render(&brand))) {
+    let rendered = format!("{}\n{tray_module}", brand_file::render(&brand));
+    if let Err(e) = brand_file::write_if_changed(&out, rendered.as_bytes()) {
         eprintln!("can't write {}: {e}", out.display());
         process::exit(1);
     }

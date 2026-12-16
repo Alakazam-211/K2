@@ -417,12 +417,12 @@ grep -q "K2_BRAND_DIR" "$tmp/calls-ok" && fail "the default brand sends no K2_BR
 rc="$(gates_only brand K2_BRAND_DIR=brand/k5)"
 [ "$rc" = 0 ] && pass "brand k5: exit 0" || fail "brand k5 rc=$rc" "$(cat "$tmp/out-brand")"
 for g in cargo-linux cargo-macos $SHARDS typecheck-web vite-build-web ratchet; do
-    [[ "$(runs brand "$g")" == *'export K2_BRAND_DIR="$PWD"/brand/k5; set -euo pipefail'* ]] && pass "brand k5: $g's command exports K2_BRAND_DIR=\$PWD/brand/k5 first" || fail "brand k5: $g" "$(runs brand "$g")"
+    [[ "$(runs brand "$g")" == *'export K2_BRAND_DIR=brand/k5; set -euo pipefail'* ]] && pass "brand k5: $g's command exports relative K2_BRAND_DIR=brand/k5 first" || fail "brand k5: $g" "$(runs brand "$g")"
 done
 [[ "$(runs brand cargo-linux)" == *"--cache k2-release-gate-linux-k5"* && "$(runs brand cargo-macos)" == *"--cache k2-release-gate-macos-k5"* ]] \
     && pass "brand k5: the cargo gates keep their own caches" || fail "brand k5 caches" "$(runs brand cargo-linux) $(runs brand cargo-macos)"
 rc="$(gates_only brandabs "K2_BRAND_DIR=$co/brand/k5")"
-[[ "$(runs brandabs cargo-linux)" == *'export K2_BRAND_DIR="$PWD"/brand/k5;'* ]] && pass "an absolute K2_BRAND_DIR inside the checkout goes as repo-relative" || fail "absolute brand dir" "$(runs brandabs cargo-linux) $(cat "$tmp/out-brandabs")"
+[[ "$(runs brandabs cargo-linux)" == *'export K2_BRAND_DIR=brand/k5;'* ]] && pass "an absolute K2_BRAND_DIR inside the checkout goes as repo-relative" || fail "absolute brand dir" "$(runs brandabs cargo-linux) $(cat "$tmp/out-brandabs")"
 rc="$(gates_only brandout K2_BRAND_DIR=/nonexistent/brand/k5)"
 [ "$rc" != 0 ] && grep -q "outside this checkout" "$tmp/out-brandout" && pass "a K2_BRAND_DIR outside the checkout refuses" || fail "outside brand dir rc=$rc" "$(cat "$tmp/out-brandout")"
 grep -qE "^k2 (compute run|compute nodes|compute get|compute logs|compute wait|compute --help)" "$tmp/calls-ok" && ! grep -qE "^k2 (msg|thread|release)" "$tmp/calls-ok" \
@@ -653,8 +653,8 @@ rc="$(step_run s-clean STUB_INFRA=vitest-2of4,cargo-linux K2_BRAND_DIR=brand/k5)
 coP="$(cd "$co" && pwd -P)"
 wt_vitest="$(grep '^LOCALAT vitest-2of4 ' "$tmp/calls-s-clean" | cut -d' ' -f3 || true)"
 [ "$rc" = 0 ] && [ -n "$wt_vitest" ] && [ "$wt_vitest" != "$coP" ] \
-    && grep -qx "LOCALAT vitest-2of4 $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target jobs=none untracked=no" "$tmp/calls-s-clean" \
-    && grep -qx "LOCALAT cargo-linux $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target jobs=none untracked=no" "$tmp/calls-s-clean" \
+    && grep -qx "LOCALAT vitest-2of4 $wt_vitest $SHA dirty=0 brand=brand/k5 target=$wt_vitest/target jobs=none untracked=no" "$tmp/calls-s-clean" \
+    && grep -qx "LOCALAT cargo-linux $wt_vitest $SHA dirty=0 brand=brand/k5 target=$wt_vitest/target jobs=none untracked=no" "$tmp/calls-s-clean" \
     && grep -qx "BUN install --frozen-lockfile in $wt_vitest" "$tmp/calls-s-clean" \
     && pass "a rerun here (a vitest shard, cargo-linux) runs at the gates' commit in a clean worktree: its brand dir, its own target/, bun install" \
     || fail "s-clean rc=$rc" "$(grep -E '^(LOCAL|BUN)' "$tmp/calls-s-clean"; tail -5 "$tmp/out-s-clean")"
@@ -730,7 +730,7 @@ grep -qx "LOCALAT cargo-macos $mwt $SHA dirty=0 brand=none target=$coP/target/re
 printf '# uncommitted\n' >> "$co/rust-toolchain.toml"
 printf 'x\n' > "$co/notes-untracked.txt"
 rc="$(step_run m-dirty K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_CHECK_BG_JOBS=3)"
-grep -qx "LOCALAT cargo-macos $mwt $SHA dirty=1 brand=$mwt/brand/k5 target=$coP/target/release-mac-check/rust-1.98.7/target jobs=3 untracked=yes" "$tmp/calls-m-dirty" \
+grep -qx "LOCALAT cargo-macos $mwt $SHA dirty=1 brand=brand/k5 target=$coP/target/release-mac-check/rust-1.98.7/target jobs=3 untracked=yes" "$tmp/calls-m-dirty" \
     && [ "$(git -C "$co" worktree list | grep -c '/target/release-mac-check/checkout ')" = 1 ] \
     && pass "uncommitted and untracked files, the brand and K2_RELEASE_MAC_CHECK_BG_JOBS reach it; its checkout is reused" \
     || fail "m-dirty rc=$rc" "$(grep -E '^LOCALAT' "$tmp/calls-m-dirty"; git -C "$co" worktree list)"

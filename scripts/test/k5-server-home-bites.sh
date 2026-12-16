@@ -3,7 +3,7 @@
 # takes away one rule, runs the tests that pin it, and expects them to
 # FAIL; then the file is put back from its copy and checked by hash. Run on
 # a Linux compute node from a clean checkout of the branch, brand k5:
-#   K2_BRAND_DIR=$PWD/brand/k5 bash scripts/test/k5-server-home-bites.sh
+#   K2_BRAND_DIR=brand/k5 bash scripts/test/k5-server-home-bites.sh
 #   (BITES='<words>|<words>': only the bites whose names hold one of them)
 set -uo pipefail
 cd "$(dirname "$0")/../.."

@@ -1973,3 +1973,79 @@ fn a_brand_with_no_control_table_has_our_six_addresses() {
         )
     );
 }
+
+#[test]
+fn resolve_brand_dir_normalizes_relative_and_absolute_spellings() {
+    use std::ffi::OsStr;
+    let root = repo("");
+    let want_k2 = resolve_brand_dir(None, &root);
+    assert_eq!(resolve_brand_dir(Some(OsStr::new("")), &root), want_k2);
+    assert_eq!(resolve_brand_dir(Some(OsStr::new("brand/k2")), &root), want_k2);
+
+    let want_k5 = resolve_brand_dir(Some(OsStr::new("brand/k5")), &root);
+    assert_eq!(resolve_brand_dir(Some(OsStr::new("./brand/k5/")), &root), want_k5);
+    assert_eq!(
+        resolve_brand_dir(Some(root.join("brand/k5").as_os_str()), &root),
+        want_k5
+    );
+    let canon_k5 = root.join("brand/k5").canonicalize().expect("brand/k5 exists");
+    assert_eq!(resolve_brand_dir(Some(canon_k5.as_os_str()), &root), want_k5);
+
+    let outside = TempBrand::new("outside-dir", None);
+    let outside_dir = outside.file().parent().expect("parent").to_path_buf();
+    let resolved_outside = resolve_brand_dir(Some(outside_dir.as_os_str()), &root);
+    assert_eq!(resolved_outside, outside_dir);
+}
+
+#[test]
+fn rerun_if_changed_path_is_manifest_relative_inside_workspace() {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest
+        .parent()
+        .and_then(Path::parent)
+        .expect("crates/k2-brand");
+
+    assert_eq!(
+        rerun_if_changed_path(&manifest.join("data/names-vectors.json"), &manifest, root),
+        PathBuf::from("data/names-vectors.json")
+    );
+    assert_eq!(
+        rerun_if_changed_path(&root.join("brand/k5/brand.toml"), &manifest, root),
+        PathBuf::from("../../brand/k5/brand.toml")
+    );
+    assert_eq!(
+        rerun_if_changed_path(&root.join("resources/tray-icon.png"), &manifest, root),
+        PathBuf::from("../../resources/tray-icon.png")
+    );
+
+    let outside = TempBrand::new("outside-rerun", Some("schema = 1\n"));
+    let outside_file = outside.file();
+    assert_eq!(
+        rerun_if_changed_path(&outside_file, &manifest, root),
+        outside_file
+    );
+}
+
+#[test]
+fn write_if_changed_skips_identical_rewrites() {
+    let t = TempBrand::new("idempotent-write", None);
+    let out = t.file().with_file_name("brand.rs");
+    assert!(write_if_changed(&out, b"pub const X: &str = \"a\";\n").expect("first write"));
+    let mtime_first = std::fs::metadata(&out)
+        .expect("meta after first write")
+        .modified()
+        .expect("mtime");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(!write_if_changed(&out, b"pub const X: &str = \"a\";\n").expect("second write"));
+    let mtime_second = std::fs::metadata(&out)
+        .expect("meta after second write")
+        .modified()
+        .expect("mtime");
+    assert_eq!(mtime_first, mtime_second, "identical bytes must not bump mtime");
+
+    assert!(write_if_changed(&out, b"pub const X: &str = \"b\";\n").expect("changed write"));
+    assert_eq!(
+        std::fs::read(&out).expect("read updated"),
+        b"pub const X: &str = \"b\";\n"
+    );
+}

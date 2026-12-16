@@ -3,7 +3,7 @@
 # receiver-review rules. Each one takes away one rule, runs the test that
 # pins it, and expects it to FAIL; then the file is put back. Run on a
 # compute node from a clean checkout of the branch, brand k5:
-#   K2_BRAND_DIR=$PWD/brand/k5 bash scripts/test/k5-takeover-bites.sh
+#   K2_BRAND_DIR=brand/k5 bash scripts/test/k5-takeover-bites.sh
 #   (BITES='<words>|<words>': only the bites whose names hold one of them)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -115,7 +115,7 @@ bite "go: the boot doesn't check the move" crates/k2-daemon/src/daemon_main.rs \
     k2-daemon --lib -- the_boot_stops_after_a_go_whose_move_didnt_land
 # Brand k2's pin (rule 6): the home-move call carries its own receive gate
 # on the line above it. Brand k2 only, so this bite runs under brand k2.
-K2_BRAND_DIR="$PWD/brand/k2" bite "gate: the move call's own receive gate changed" crates/k2-daemon/src/daemon_main.rs \
+K2_BRAND_DIR=brand/k2 bite "gate: the move call's own receive gate changed" crates/k2-daemon/src/daemon_main.rs \
     "    #[cfg(k2_bridge_receive)]
     let k5_moved = k2_core::home_rewrite::at_boot(" "    #[cfg(any(k2_bridge_receive, k2_never))]
     let k5_moved = k2_core::home_rewrite::at_boot(" \
@@ -226,17 +226,17 @@ bite "1205: K5's cleanup says nothing when it couldn't" "$R1205/import_record.rs
         return None;" "    if true {
         return None;" \
     k2-client --lib -- the_cleanup_asks_nobody_and_says_plainly
-K2_BRAND_DIR="$PWD/brand/k2" bite "1205: K2's daemon asks before the cleanup" crates/k2-daemon/src/k5_handover/retire_mode.rs \
+K2_BRAND_DIR=brand/k2 bite "1205: K2's daemon asks before the cleanup" crates/k2-daemon/src/k5_handover/retire_mode.rs \
     "    if confirm_here {
         return run_vault(&ctx, &Probe, &Proof::ArrivalChecked);" "    if confirm_here {
         let _ = crate::vault::local_auth::confirm(\"x\");
         return run_vault(&ctx, &Probe, &Proof::ArrivalChecked);" \
     k2-client --lib -- the_cleanup_asks_nobody
-K2_BRAND_DIR="$PWD/brand/k2" bite "1205: the automatic cleanup skips the vault check" "$R1205/retire.rs" \
+K2_BRAND_DIR=brand/k2 bite "1205: the automatic cleanup skips the vault check" "$R1205/retire.rs" \
     "    check_marker(ctx, home)?;
     check_vault(ctx, probe, home)?;" "    check_marker(ctx, home)?;" \
     k2-client --lib -- t43b_the_automatic_cleanup_deletes_nothing_until_arrival_is_confirmed
-K2_BRAND_DIR="$PWD/brand/k2" bite "1205: Windows' prompt drops the password" crates/k2-daemon/src/vault/windows_presence.rs \
+K2_BRAND_DIR=brand/k2 bite "1205: Windows' prompt drops the password" crates/k2-daemon/src/vault/windows_presence.rs \
     "                WindowsStep::AskPassword => credentials(reason)," "                WindowsStep::AskPassword => Answer::Declined(\"no\".into())," \
     k2-daemon --lib -- confirm_the_switch_is_the_one_prompt
 

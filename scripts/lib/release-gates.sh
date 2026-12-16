@@ -458,7 +458,7 @@ _k2rg_submit() {
     local brand
     brand="$(_k2rg_brand_dir)" || return 1
     if [ -n "$brand" ]; then
-        cmd="export K2_BRAND_DIR=\"\$PWD\"/$(printf '%q' "$brand"); $cmd"
+        cmd="export K2_BRAND_DIR=$(printf '%q' "$brand"); $cmd"
     fi
     args+=(--queue-timeout 1h --retries 1 ${pre[@]+"${pre[@]}"})
     local out job
@@ -800,7 +800,7 @@ k2rg_local_clean() {
     (
         cd "$K2RG_CLEAN_WT" || exit 1
         wt="$(pwd -P)" || exit 1
-        if [ -n "$brand" ]; then export K2_BRAND_DIR="$wt/$brand"; else unset K2_BRAND_DIR; fi
+        if [ -n "$brand" ]; then export K2_BRAND_DIR="$brand"; else unset K2_BRAND_DIR; fi
         export CARGO_TARGET_DIR="$wt/target"
         case "$g" in
             vitest|vitest-*|typecheck-web|vite-build-web) bun install --frozen-lockfile >/dev/null || exit 1 ;;
@@ -999,7 +999,7 @@ k2rg_mac_check_bg_start() {
             # Every step checked by hand: this may run where set -e is off
             # (release.sh calls k2rg_mac_check_bg_start with a fallback).
             cd "$wt" || exit 1
-            if [ -n "$brand" ]; then export K2_BRAND_DIR="$wt/$brand"; else unset K2_BRAND_DIR; fi
+            if [ -n "$brand" ]; then export K2_BRAND_DIR="$brand"; else unset K2_BRAND_DIR; fi
             export CARGO_TARGET_DIR="$tgt"
             # Step 2 builds beside it: the cmake clean-up below must never
             # reach Step 2's tauri target dir.

@@ -83,6 +83,8 @@ fn main() {
     let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
     std::io::Write::write_all(&mut z, &cli).expect("deflate cli/k2");
     let packed = z.finish().expect("deflate cli/k2");
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    fs::write(out.join("k2-cli.deflate"), &packed).expect("write k2-cli.deflate");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("k2-cli.deflate");
+    if fs::read(&out).ok().as_deref() != Some(packed.as_slice()) {
+        fs::write(&out, &packed).expect("write k2-cli.deflate");
+    }
 }

@@ -85,6 +85,11 @@ function useClearOfClusters(ref: React.RefObject<HTMLDivElement | null>): void {
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(run)
     ro.observe(bar)
+    // The left cluster itself too: a piece that mounts after this ran (the
+    // people, when someone arrives) widens it, and nothing else here would
+    // see the new piece. One more box in the same observer: it reports only
+    // when the cluster's size changes, never every frame.
+    if (bar.firstElementChild) ro.observe(bar.firstElementChild)
     for (const c of Array.from(bar.firstElementChild?.children ?? [])) ro.observe(c)
     return () => ro.disconnect()
   })

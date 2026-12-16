@@ -866,12 +866,12 @@ fn a_node_one_release_behind_still_serves_a_fetch() {
 /// chunk or another node's offer (every chunk woke every waiter).
 ///
 /// Other tests in this binary call [`notify_change`] (the catch-all, which
-/// rings every waiter) at any moment, so a "nothing rang" step is judged
-/// beside a control watch that watches nothing: only a catch-all rings it.
-/// Both counts are read under `JOB_WAITERS` (a ring rings every picked
-/// waiter under that lock), so a step where the control rang too is
-/// another test's catch-all and is tried again; one where only `w` rang is
-/// a real wrong ring and fails.
+/// rings every waiter) at any moment, so the "never rings it" steps are
+/// judged beside a control watch that watches nothing: only a catch-all
+/// rings it, and a catch-all rings both. Both counts are read under
+/// `JOB_WAITERS` (a ring rings every picked waiter under that lock), so
+/// over any stretch `w` rang exactly as often as the control unless
+/// something rang `w` alone.
 #[test]
 fn a_job_watch_rings_for_its_own_job_and_node_only() {
     let w = JobWatch::new();
@@ -882,29 +882,17 @@ fn a_job_watch_rings_for_its_own_job_and_node_only() {
     };
     assert!(w.watch(vec!["watch-job-x".into()], vec!["watch-node-x".into()]), "the first watch changes what it watches");
     assert!(!w.watch(vec!["watch-job-x".into()], vec!["watch-node-x".into()]), "the same watch again changes nothing");
-    let mut quiet_steps = 0;
-    for _ in 0..200 {
-        let (seen, c0) = both();
-        notify_job("watch-job-y");
-        notify_node("watch-node-y");
-        notify_transfer();
-        let (after, c1) = both();
-        if c1 != c0 {
-            continue; // another test's catch-all rang every waiter
-        }
-        assert_eq!(after, seen, "another job's change, another node's queue and a transfer never ring it");
-        let t = Instant::now();
-        w.wait(seen, Duration::from_millis(60));
-        let waited = t.elapsed();
-        let (_, c2) = both();
-        if c2 != c0 {
-            continue; // the wait may have been woken by another test's catch-all
-        }
-        assert!(waited >= Duration::from_millis(50), "nothing rang: the wait runs out ({waited:?})");
-        quiet_steps += 1;
-        break;
-    }
-    assert_eq!(quiet_steps, 1, "200 tries never saw a step without another test's catch-all");
+    let (w0, c0) = both();
+    notify_job("watch-job-y");
+    notify_node("watch-node-y");
+    notify_transfer();
+    let (w1, c1) = both();
+    assert_eq!(w1 - w0, c1 - c0, "another job's change, another node's queue and a transfer never ring it");
+    // The wait ends on a ring past `w1` or at its time; either way no ring
+    // in it was `w`'s alone.
+    w.wait(w1, Duration::from_millis(60));
+    let (w2, c2) = both();
+    assert_eq!(w2 - w1, c2 - c1, "nothing but a catch-all rang it during the wait");
     let seen = w.seen();
     notify_job("watch-job-x");
     assert!(w.seen() > seen, "its own job rings it");

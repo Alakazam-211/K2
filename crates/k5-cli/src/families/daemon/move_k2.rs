@@ -2550,6 +2550,6 @@ mod tests {
         let back = &src[src.find("fn back_to_k2(").expect("back")..src.find("#[cfg(test)]\nmod tests").expect("tests")];
         let at = |n: &str| back.find(n).unwrap_or_else(|| panic!("no {n:?} in back_to_k2"));
         assert!(at("kernel_checks::unload(") < at("root_replace(&dst, &s.bytes, 0o755)"), "unload after the helper is replaced");
-        assert!(at("commands::is_back(&ctx, &user, b)") < at("systemctl(&ctx, &[\"restart\", unit_name.as_str()])"), "the commands checked after the restart");
+        assert!(at("isn't as the backup has it after putting it back") < at("systemctl(&ctx, &[\"restart\", unit_name.as_str()])"), "the commands checked after the restart");
     }
 }

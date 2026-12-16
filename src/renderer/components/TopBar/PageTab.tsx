@@ -17,7 +17,9 @@ export function badgeText(badge: number | '?' | undefined): string | null {
 /** Where a tab badge starts: its start edge stays where a one-digit badge's
  *  sits (2px past the tab's end, less the badge's 14px), so 1–9 and "?" sit
  *  as they always have and "12" or "99+" grow outwards, away from the icon.
- *  A logical inset, so a right-to-left page mirrors it. */
+ *  A logical inset, so a right-to-left page mirrors it. The badge is lifted
+ *  one step (z-[1]; the tab itself sets none) so the next tab's hover fill
+ *  never paints over the part of a "99+" that reaches it. */
 export const PAGE_TAB_BADGE_START = 'start-[calc(100%_+_2px_-_14px)]'
 
 /** Extra button props (a ref, `disabled`, `tabIndex`, keys, data-*) pass
@@ -86,7 +88,7 @@ export function PageTab({
           data-testid="page-tab-badge"
           data-stale={badgeStale ? 'true' : 'false'}
           title={tip(badgeTitle)}
-          className={`absolute -top-0.5 ${PAGE_TAB_BADGE_START} min-w-[14px] h-[14px] flex items-center justify-center text-[8px] font-bold text-[var(--color-on-accent)] rounded-[var(--radius-badge)] px-0.5 ${badgeClass ?? 'bg-[var(--color-accent)]'}${badgeStale ? ' opacity-50' : ''}`}
+          className={`absolute z-[1] -top-0.5 ${PAGE_TAB_BADGE_START} min-w-[14px] h-[14px] flex items-center justify-center text-[8px] font-bold text-[var(--color-on-accent)] rounded-[var(--radius-badge)] px-0.5 ${badgeClass ?? 'bg-[var(--color-accent)]'}${badgeStale ? ' opacity-50' : ''}`}
         >
           {text}
         </span>

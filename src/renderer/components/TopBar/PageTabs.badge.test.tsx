@@ -98,6 +98,17 @@ describe('where the badge sits', () => {
     }
   })
 
+  it('guard: the badge sits one step above the tabs, so the next tab\'s hover fill never covers it', () => {
+    render(
+      <PageTab selected={false} onSelect={vi.fn()} badge={120} title="Tickets">
+        Tickets
+      </PageTab>,
+    )
+    expect(screen.getByTestId('page-tab-badge').className.split(/\s+/)).toContain('z-[1]')
+    // The tab sets no stacking of its own, so the lift reaches its neighbours.
+    expect(screen.getByRole('button').className.split(/\s+/).filter((c) => /^-?z-/.test(c))).toEqual([])
+  })
+
   it('guard: what the badge says is unchanged', () => {
     expect(badgeText(undefined)).toBeNull()
     expect(badgeText(0)).toBeNull()

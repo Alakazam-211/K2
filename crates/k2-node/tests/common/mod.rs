@@ -407,6 +407,45 @@ pub fn options(layout: Layout) -> NodeOptions {
     o
 }
 
+/// The stall watch's CPU facts, set by the test (`NodeOptions::rss`):
+/// while busy, every reading of a job's group adds a whole second of CPU
+/// to it, so the job reads busy at any reading pace and any host load (a
+/// real spin loop on a loaded host can get almost no CPU between two
+/// readings a quarter second apart). Not busy: the real reader answers.
+pub struct ScriptedCpu {
+    busy: std::sync::atomic::AtomicBool,
+    reads: Mutex<HashMap<i32, u64>>,
+}
+
+impl ScriptedCpu {
+    pub fn new(busy: bool) -> Arc<Self> {
+        Arc::new(Self { busy: busy.into(), reads: Mutex::new(HashMap::new()) })
+    }
+
+    pub fn set_busy(&self, busy: bool) {
+        self.busy.store(busy, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl k2_node::runner::RssSampler for ScriptedCpu {
+    fn group_rss(&self, pgid: i32) -> Option<u64> {
+        if self.busy.load(std::sync::atomic::Ordering::SeqCst) {
+            return Some(1 << 20);
+        }
+        k2_node::runner::RssSampler::group_rss(&k2_node::runner::PsSampler, pgid)
+    }
+
+    fn group_procs(&self, pgid: i32) -> Option<Vec<k2_node::jobstat::ProcUse>> {
+        if !self.busy.load(std::sync::atomic::Ordering::SeqCst) {
+            return k2_node::runner::RssSampler::group_procs(&k2_node::runner::PsSampler, pgid);
+        }
+        let mut reads = self.reads.lock().unwrap();
+        let n = reads.entry(pgid).or_insert(0);
+        *n += 1;
+        Some(vec![k2_node::jobstat::ProcUse { pid: pgid, rss_bytes: 1 << 20, cpu_ms: *n * 1000 }])
+    }
+}
+
 /// A node already enrolled and active at `fake`.
 pub async fn start_node(fake: &Fake, tag: &str, policy_extra: &str, tweak: impl FnOnce(&mut NodeOptions)) -> TestNode {
     start_node_in(fake, k2_node::util::temp_dir(tag), policy_extra, tweak).await

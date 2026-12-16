@@ -405,6 +405,12 @@ pub struct ResWatch {
     prev: Option<(u64, u64)>,
     /// When the job last used at least 1% of one CPU (ms since start).
     pub last_busy_ms: u64,
+    /// When the last CPU reading was folded (ms since start): idleness is
+    /// what the readings saw, never the time since one (a reader or node
+    /// that lags under load doesn't make a busy job idle).
+    pub last_read_ms: u64,
+    /// Readings folded so far (with or without CPU in them).
+    reads: u32,
     /// CPU of the last interval, in tenths of a percent of one CPU.
     pub last_rate_permille: u64,
     /// Two CPU readings arrived: the stall rule may use CPU.
@@ -437,6 +443,8 @@ impl ResWatch {
             per_pid: HashMap::new(),
             prev: None,
             last_busy_ms: 0,
+            last_read_ms: 0,
+            reads: 0,
             last_rate_permille: 0,
             cpu_known: false,
             series: Vec::new(),
@@ -461,6 +469,7 @@ impl ResWatch {
     /// Fold one reading taken `at_ms` after the job started. Returns the
     /// memory in use now (the macOS soft cap compares it).
     pub fn fold(&mut self, at_ms: u64, r: &Reading) -> Option<u64> {
+        self.reads = self.reads.saturating_add(1);
         self.cgroup |= r.cgroup;
         if let Some(p) = r.mem_peak {
             self.peak_kernel = Some(self.peak_kernel.map_or(p, |k| k.max(p)));
@@ -492,6 +501,7 @@ impl ResWatch {
                     self.last_busy_ms = at_ms;
                 }
                 self.cpu_known = true;
+                self.last_read_ms = at_ms;
             }
             self.prev = Some((total, at_ms));
         }
@@ -563,10 +573,24 @@ impl ResWatch {
         )
     }
 
+    /// How long the job has been idle, for the stall rule and its warning.
+    /// CPU known: from its last busy reading to the last reading (a stretch
+    /// no reading covered counts as nothing). Not known yet while a CPU
+    /// source hasn't had its two readings: 0 (the watch waits for them).
+    /// Unreadable: `quiet_ms` (silence alone).
+    pub fn idle_ms(&self, quiet_ms: u64) -> u64 {
+        if self.cpu_known {
+            self.last_read_ms.saturating_sub(self.last_busy_ms)
+        } else if self.source != Source::None && self.reads < 2 {
+            0
+        } else {
+            quiet_ms
+        }
+    }
+
     /// Stalled: silent for `stall_ms` and (when CPU is known) idle as long.
-    pub fn stalled(&self, quiet_ms: u64, now_ms: u64, stall_ms: u64) -> bool {
-        let idle = if self.cpu_known { now_ms.saturating_sub(self.last_busy_ms) } else { u64::MAX };
-        silent_and_idle(quiet_ms, idle, stall_ms)
+    pub fn stalled(&self, quiet_ms: u64, stall_ms: u64) -> bool {
+        silent_and_idle(quiet_ms, self.idle_ms(quiet_ms), stall_ms)
     }
 
     /// The job's resources (CE-14).
@@ -1080,22 +1104,70 @@ mod tests {
     #[test]
     fn the_stall_rule_needs_silence_and_idleness() {
         let mut w = ResWatch::new(Source::Cgroup("/x".into()));
-        assert!(w.stalled(5_000, 5_000, 1_000), "no CPU readings yet: output-only");
+        assert!(!w.stalled(5_000, 1_000), "a CPU source not read twice yet: the watch waits for it");
         // Busy: 900 ms of CPU per second.
         w.fold(0, &cg(0, 10, None));
+        assert!(!w.stalled(5_000, 1_000), "one reading is only the baseline");
         w.fold(1_000, &cg(900_000, 10, None));
         w.fold(2_000, &cg(1_800_000, 10, None));
         assert!(w.cpu_known);
         assert_eq!(w.last_busy_ms, 2_000);
         assert_eq!(w.last_rate_permille, 900);
-        assert!(!w.stalled(2_000, 2_000, 1_000), "busy within the window");
+        assert!(!w.stalled(2_000, 1_000), "busy within the window");
         // Idle from here: 0.5% of a CPU is under the 1% bar.
         w.fold(3_000, &cg(1_805_000, 10, None));
         w.fold(4_000, &cg(1_810_000, 10, None));
         assert_eq!(w.last_busy_ms, 2_000);
-        assert!(w.stalled(4_000, 4_000, 2_000), "silent and idle for the window");
-        assert!(!w.stalled(1_500, 4_000, 2_000), "it printed recently");
+        assert!(w.stalled(4_000, 2_000), "silent and idle for the window");
+        assert!(!w.stalled(1_500, 2_000), "it printed recently");
         assert!(silent_and_idle(30, 30, 30) && !silent_and_idle(29, 30, 30) && !silent_and_idle(30, 29, 30));
+        // A source that never says the CPU: silence alone (the old rule).
+        let mut blind = ResWatch::new(Source::Group(10));
+        assert!(!blind.stalled(5_000, 1_000));
+        blind.fold(0, &Reading { mem_now: Some(1), ..Default::default() });
+        blind.fold(250, &Reading { mem_now: Some(1), ..Default::default() });
+        assert!(!blind.cpu_known && blind.stalled(5_000, 1_000) && blind.idle_ms(5_000) == 5_000);
+        assert!(ResWatch::new(Source::None).stalled(5_000, 1_000), "nothing to read: silence alone");
+    }
+
+    /// A busy job on a loaded host is never stalled by the CPU rule:
+    /// readings are cumulative counters, so CPU a slow or missed reading
+    /// didn't see lands in the next one; idleness is what the readings saw,
+    /// so a reader (or node) that lags longer than the window makes no job
+    /// idle; and one busy reading anywhere in the window resets it.
+    #[test]
+    fn a_starved_but_busy_job_is_not_stalled() {
+        let stall = 30 * 60 * 1000;
+        // Starved: 15 ms of CPU every 10 min, readings every second, for 2 h.
+        let mut w = ResWatch::new(Source::Cgroup("/x".into()));
+        let mut cpu = 0u64;
+        for s in 0..=7_200u64 {
+            if s % 600 == 0 {
+                cpu += 15_000;
+            }
+            w.fold(s * 1000, &cg(cpu, 10, None));
+            assert!(!w.stalled(s * 1000, stall), "busy once every 10 min is not idle for 30: at {s} s");
+        }
+        // The reader lags 40 min between two readings: the CPU it missed
+        // is in the next reading, and the gap itself is not idleness.
+        let mut lag = ResWatch::new(Source::Group(10));
+        let ps = |ms: u64| Reading { procs: Some(vec![ProcUse { pid: 10, rss_bytes: 1, cpu_ms: ms }]), ..Default::default() };
+        lag.fold(0, &ps(0));
+        lag.fold(1_000, &ps(1_000));
+        assert!(!lag.stalled(2_400_000, stall), "no reading for 40 min: nothing seen idle");
+        lag.fold(2_401_000, &ps(2_000_000));
+        assert!(!lag.stalled(2_401_000, stall), "the late reading has the CPU of the gap");
+        // A failed reading (no CPU in it) keeps the total: what the job
+        // used meanwhile counts at the next good reading.
+        lag.fold(2_402_000, &Reading::default());
+        lag.fold(2_403_000, &ps(2_000_100));
+        assert_eq!(lag.last_busy_ms, 2_403_000);
+        // Idle for real: stalled once the readings span the window.
+        let mut hung = ResWatch::new(Source::Cgroup("/x".into()));
+        for s in 0..=1_800u64 {
+            hung.fold(s * 1000, &cg(5_000, 10, None));
+        }
+        assert!(hung.stalled(1_800_000, stall), "{}", hung.idle_ms(1_800_000));
     }
 
     /// CE-14: the kernel's peak wins; else the highest sample, named by

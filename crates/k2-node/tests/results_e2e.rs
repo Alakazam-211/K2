@@ -149,10 +149,13 @@ async fn a_silent_job_stalls_out_and_a_chatty_one_does_not() {
 /// CE-10 (D4, `stall-cpu`): a job that prints nothing but burns CPU isn't
 /// stalled; it runs to its wall clock (`timeout`, not `stalled`), and the
 /// log says it's quiet but busy. Its CPU time is in the result (CE-14).
+/// The CPU it reads is the test's ([`ScriptedCpu`]): busy whatever the
+/// host's load.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_silent_busy_job_is_not_stalled() {
     let mut fake = Fake::start().await;
-    let n = start_node(&fake, "e2e-busy", "", |_| {}).await;
+    let cpu = ScriptedCpu::new(true);
+    let n = start_node(&fake, "e2e-busy", "", |o| o.rss = cpu.clone()).await;
     let mut c = fake.next_conn().await;
     let offer = c.until(|f| matches!(f, Frame::Offer(_))).await;
     let Some(Frame::Offer(o)) = offer.last() else { unreachable!() };
@@ -267,12 +270,14 @@ fn stall_warnings(frames: &[Frame], job: &str) -> Vec<k2_node_proto::stall::Stal
 /// frame, the node offers the feature and sends one `stall_warning` for a
 /// job that is silent and idle, before the stall guard ends it; a silent
 /// job that burns CPU gets none, past its warning point and past its stall
-/// window.
+/// window. The idle job's CPU is read for real; the busy one's is the
+/// test's ([`ScriptedCpu`]), busy whatever the host's load.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_node_sends_the_stall_warning_only_for_a_silent_idle_job() {
     let mut fake = Fake::start().await;
     *fake.welcome_features.lock().unwrap() = vec![k2_node_proto::frames::FEATURE_STALL_ALERT.to_string()];
-    let n = start_node(&fake, "e2e-stall-alert", "", |_| {}).await;
+    let cpu = ScriptedCpu::new(false);
+    let n = start_node(&fake, "e2e-stall-alert", "", |o| o.rss = cpu.clone()).await;
     let mut c = fake.next_conn().await;
     let offer = c.until(|f| matches!(f, Frame::Offer(_))).await;
     let Some(Frame::Offer(o)) = offer.last() else { unreachable!() };
@@ -292,6 +297,7 @@ async fn the_node_sends_the_stall_warning_only_for_a_silent_idle_job() {
     let ended_at = fr.iter().position(|f| matches!(f, Frame::State(s) if s.job_id == "q1" && s.state == JobState::Timeout)).expect("the end");
     assert!(warned_at < ended_at, "the warning comes before the end");
 
+    cpu.set_busy(true);
     let mut p = plan("q2", &["/bin/sh", "-c", "while :; do :; done"]);
     p.stall_secs = Some(1);
     p.limits.max_secs = 4;

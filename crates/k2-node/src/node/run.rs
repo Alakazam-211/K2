@@ -1639,7 +1639,7 @@ impl Node {
                     let quiet = now_ms.saturating_sub(last_out.load(Ordering::Relaxed));
                     let m = stall_ms.unwrap_or(u64::MAX);
                     // An older server's job keeps the output-only rule.
-                    if if easy { usage.stalled(quiet, now_ms, m) } else { quiet >= m } {
+                    if if easy { usage.stalled(quiet, m) } else { quiet >= m } {
                         use k2_node_proto::stall::StallRule;
                         let rule = if !easy {
                             StallRule::NoOutput
@@ -1653,7 +1653,7 @@ impl Node {
                         break;
                     }
                     let warn_at = stall_warn_at(m);
-                    let idle = if usage.cpu_known { now_ms.saturating_sub(usage.last_busy_ms) } else { quiet };
+                    let idle = usage.idle_ms(quiet);
                     if !easy || quiet < warn_at || idle < warn_at {
                         stall_warned = false;
                         stall_alert.reset();

@@ -33,7 +33,7 @@ type MergeStep = 'preview' | 'merging' | 'success' | 'conflicts'
 
 import { create } from 'zustand'
 import { primaryScope } from '@/kessel/server-scope'
-import { WORKING_DIALOG_Z } from '@/lib/overlay-layers'
+import { useWorkingLayer } from '@/components/ui/working-layer'
 
 interface MergeDialogStore {
   open: boolean
@@ -160,6 +160,8 @@ export default function MergeDialog(): React.JSX.Element | null {
   // only Abort Merge or Resolve Later answer it.
   const cancelHeld = step === 'merging' || step === 'conflicts'
   const cancel = useDialogCancel(open ? (step === 'success' ? handleDone : close) : undefined, open && cancelHeld)
+  // Above every page until the merge starts; then a page opened after that covers it (working-layer.ts).
+  const layer = useWorkingLayer(open && step !== 'preview')
 
   if (!open) return null
 
@@ -167,7 +169,7 @@ export default function MergeDialog(): React.JSX.Element | null {
   const totalDeletions = diffs.reduce((sum, d) => sum + d.deletions, 0)
 
   return (
-    <DialogScrim zIndex={step === 'preview' ? undefined : WORKING_DIALOG_Z} className="flex items-center justify-center">
+    <DialogScrim zIndex={layer.zIndex} {...layer.marks} className="flex items-center justify-center">
       <div
         {...floatMaterial('dialog')} className="bg-[var(--color-bg-surface)] border border-[var(--color-border)] w-[520px] max-h-[calc(var(--k2-vh)*0.8)] flex flex-col shadow-2xl"
         {...cancel}

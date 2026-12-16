@@ -12,7 +12,8 @@ vi.mock('@/stores/projects', () => ({
 import CloneToDialog from './CloneToDialog'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import { normalizePreview } from '../../lib/clone-options'
-import { noteAsked } from '@/lib/dialog-keys'
+import { commandHeld, noteAsked } from '@/lib/dialog-keys'
+import { watchCoveredRoom } from '@/lib/covered-room-focus'
 import { usePageViewStore } from '@/stores/page-view'
 import { SETTINGS_OVERLAY_Z, WORKING_DIALOG_Z } from '@/lib/overlay-layers'
 
@@ -65,18 +66,34 @@ describe('guard: CloneToDialog Enter on Cancel', () => {
   })
 })
 
-it('guard: Enter with the cursor on nothing starts the clone, above every page; at work it lies under them', async () => {
-  await open()
-  render(<CloneToDialog />)
-  const confirm = vi.fn(async () => {})
-  act(() => useCloneToDialogStore.setState({ confirm }))
-  const layers = (): number[] => [...document.querySelectorAll<HTMLElement>('[data-testid="clone-dialog-scrim"], [data-dialog-box]')].map((e) => Number((e.style.zIndex ? e : e.closest<HTMLElement>('[style*="z-index"]'))!.style.zIndex))
-  expect(Math.min(...layers())).toBeGreaterThan(SETTINGS_OVERLAY_Z)
-  act(() => usePageViewStore.setState({ page: 'projects' }))
-  fireEvent.keyDown(document.body, { key: 'Enter' })
-  expect(confirm).toHaveBeenCalledTimes(1)
-  for (const stage of ['uploading', 'done', 'error'] as const) {
-    act(() => useCloneToDialogStore.setState({ phase: 'running', stage }))
-    expect(layers(), stage).toEqual([WORKING_DIALOG_Z, WORKING_DIALOG_Z])
+it('guard: started over a page, the clone stays above it with its progress and result; a page opened after that covers it, and nothing waits on it there', async () => {
+  const stop = watchCoveredRoom()
+  try {
+    await open()
+    render(<CloneToDialog />)
+    const confirm = vi.fn(async () => {})
+    act(() => useCloneToDialogStore.setState({ confirm }))
+    const layers = (): number[] => [...document.querySelectorAll<HTMLElement>('[data-testid="clone-dialog-scrim"], [data-dialog-box]')].map((e) => Number((e.style.zIndex ? e : e.closest<HTMLElement>('[style*="z-index"]'))!.style.zIndex))
+    expect(Math.min(...layers())).toBeGreaterThan(SETTINGS_OVERLAY_Z)
+    act(() => usePageViewStore.setState({ page: 'projects' }))
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    // The page it started on stays under it: progress, then the result, in sight.
+    for (const stage of ['uploading', 'done', 'error'] as const) {
+      act(() => useCloneToDialogStore.setState({ phase: 'running', stage }))
+      expect([stage, Math.min(...layers()) > SETTINGS_OVERLAY_Z]).toEqual([stage, true])
+    }
+    expect(commandHeld()).toBe(true)
+    // Another page opens over it: it lies under the pages, dim and box, and nothing waits on it there.
+    act(() => usePageViewStore.setState({ page: 'wiki' }))
+    expect(layers()).toEqual([WORKING_DIALOG_Z, WORKING_DIALOG_Z])
+    expect(commandHeld()).toBe(false)
+    // Back on the workspace it is on top again, and its result is asked about first.
+    act(() => usePageViewStore.setState({ page: 'agents' }))
+    expect(Math.min(...layers())).toBeGreaterThan(SETTINGS_OVERLAY_Z)
+    expect(commandHeld()).toBe(true)
+  } finally {
+    stop()
+    act(() => usePageViewStore.setState({ page: 'agents' }))
   }
 })

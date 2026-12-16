@@ -95,9 +95,22 @@ export const inDialogOnTop = (el: Element): boolean => open.some((o) => inSight(
 
 /** The page over the workspace, null for none (lib/covered-room-focus.ts says). */
 let pageOver: string | null = null
+const pageWatchers = new Set<() => void>()
 export function notePageOver(page: string | null): void {
+  if (page === pageOver) return
   pageOver = page
+  for (const watch of pageWatchers) watch()
 }
+/** The page over the workspace now (null: none), and a way to hear it change
+ *  (components/ui/working-layer.ts). */
+export const currentPageOver = (): string | null => pageOver
+export function onPageOver(watch: () => void): () => void {
+  pageWatchers.add(watch)
+  return () => pageWatchers.delete(watch)
+}
+/** Set on a dialog at work, and its dim, while a page opened after the work
+ *  started covers it (components/ui/working-layer.ts): it is out of sight. */
+export const COVERED_BY_PAGE_ATTR = 'data-covered-by-page'
 
 /** Another page has opened over the one this opened on: it waits there, as it
  *  is, and nothing done on the page answers it. Only a dialog on a layer below
@@ -178,8 +191,9 @@ export function commandHeld(e?: KeyboardEvent, command: 'open' | 'close' | 'togg
 }
 
 function isHidden(el: HTMLElement): boolean {
-  // The room under a page is covered, not hidden (App marks it `inert`).
-  return el.closest('[inert]') !== null || offScreen(el)
+  // The room under a page is covered, not hidden (App marks it `inert`); so is
+  // a dialog at work that a page opened over.
+  return el.closest(`[inert], [${COVERED_BY_PAGE_ATTR}]`) !== null || offScreen(el)
 }
 
 function offScreen(el: HTMLElement): boolean {

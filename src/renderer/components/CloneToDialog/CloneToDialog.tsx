@@ -4,7 +4,7 @@ import { Button, Callout, DialogFrame, DialogScrim } from '@/components/ui'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import type { CloneStage } from '../../lib/clone-to'
 import { answerKey, enterRunsPrimary } from '../../lib/dialog-enter'
-import { WORKING_DIALOG_Z } from '../../lib/overlay-layers'
+import { useWorkingLayer } from '../ui/working-layer'
 import {
   cloneButtonLabel,
   doneCountsLine,
@@ -76,6 +76,8 @@ export default function CloneToDialog(): React.JSX.Element | null {
   // and once the run is terminal — never mid-flight (closing wouldn't cancel
   // the in-progress daemon work, so we don't pretend it does).
   const isClosable = isOptions || isTerminal
+  // Above every page until the clone starts; then a page opened after that covers it (working-layer.ts).
+  const layer = useWorkingLayer(isOpen && !isOptions)
 
   // Esc, the × and a press outside close on the options panel or once
   // terminal (DialogFrame onCancel; held mid-run). Enter on the options
@@ -105,14 +107,14 @@ export default function CloneToDialog(): React.JSX.Element | null {
   const activeIdx = steps.findIndex((s) => s.stage === stage)
 
   return (
-    <>
+    <div className="contents" {...layer.marks}>
       <DialogScrim
-        zIndex={isOptions ? undefined : WORKING_DIALOG_Z}
+        zIndex={layer.zIndex}
         className="no-drag"
         data-testid="clone-dialog-scrim"
       />
       <DialogFrame
-        zIndex={isOptions ? undefined : WORKING_DIALOG_Z}
+        zIndex={layer.zIndex}
         onCancel={close}
         cancelHeld={!isClosable}
         cancelHeldReason="Can’t close while the workspace clones"
@@ -339,6 +341,6 @@ export default function CloneToDialog(): React.JSX.Element | null {
           )}
         </div>
       </DialogFrame>
-    </>
+    </div>
   )
 }

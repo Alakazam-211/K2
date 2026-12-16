@@ -738,6 +738,16 @@ html[data-style="glass"][data-palette="veil"] [data-drawer-tab]:not([data-select
   color: var(--color-text-secondary);
 }
 
+/* Light Glass: the top bar's buttons (a page tab, Usage, the right cluster's
+   icons, the avatar) hover with the elevated fill, #f7f7f8 on a #fafafa bar:
+   about 1.03:1, so a hover barely shows. On Veil's bar they take the list
+   rows' hover (--color-row-hover, 1.24:1 on the bar) instead. Every other
+   look keeps the elevated fill. The server picker is a frost pill with its
+   own hover, and Gardens keep theirs. */
+html[data-style="glass"][data-palette="veil"] [data-chrome="bar"] :is(.hover\:bg-\[var\(--color-bg-elevated\)\], .enabled\:hover\:bg-\[var\(--color-bg-elevated\)\]):not([data-nav-picker], [data-zen-root] *):hover:not(:disabled) {
+  background-color: var(--color-row-hover);
+}
+
 /* Thread file links (components/common/file-links.tsx): a path the daemon
    says is in this workspace. Link colour from the Style (inside a Thread
    bubble the shield points --color-accent at a readable colour per side);

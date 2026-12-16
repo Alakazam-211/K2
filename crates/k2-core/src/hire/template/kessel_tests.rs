@@ -876,3 +876,49 @@ fn an_owed_line_stays_owed_while_its_note_can_t_be_looked_at() {
     let l = lock::read(&path).unwrap().unwrap();
     assert!(l.index_owed.iter().any(|o| o == "Backups.md"), "{:?}", l.index_owed);
 }
+
+/// The index write fails part way (a full disk): the person's index is
+/// left whole and reported, the lines stay owed, and a later pass adds
+/// each template link exactly once.
+#[test]
+fn a_failed_index_write_keeps_the_person_s_index_and_a_retry_adds_each_link_once() {
+    let mine = "# _Index\n\n- [[My own note]] my own words\n";
+    let (_home, path) = older_kessel(Some(mine.as_bytes()));
+    let idx = Path::new(&path).join(".k2/wiki/_Index.md");
+    {
+        let _fail = crate::confined_fs::FailStagedWrite::after(3);
+        let rep = upgrade(&path, None, "test", false, false).expect("the upgrade still runs");
+        let row = index_row(&rep).unwrap_or_else(|| panic!("no index row: {:?}", rep.rows));
+        assert!(row.reason.as_deref().is_some_and(|r| r.starts_with("left as it is: ")), "{row:?}");
+    }
+    assert_eq!(std::fs::read_to_string(&idx).unwrap(), mine, "the person's index was cut");
+    let l = lock::read(&path).unwrap().unwrap();
+    assert!(l.index_owed.iter().any(|n| n == "Backups.md"), "{:?}", l.index_owed);
+    upgrade_at_start(&path).expect("start pass").expect("has a template");
+    let line = format!("- [[Backups]] (from the {} template)\n", crate::brand::SERVER_AGENT_NAME);
+    let now = std::fs::read_to_string(&idx).unwrap();
+    assert_eq!(now, format!("{mine}{line}"));
+    assert_eq!(now.matches("[[Backups]]").count(), 1);
+    let again = upgrade_at_start(&path).expect("again").expect("has a template");
+    assert!(!again.changed, "{:?}", again.rows);
+    assert_eq!(std::fs::read_to_string(&idx).unwrap(), now);
+}
+
+/// A note too big to be one of ours is not read whole: the wiki reports
+/// it instead of loading it.
+#[test]
+fn the_template_wiki_reads_no_note_past_the_size_cap() {
+    let home = crate::test_env::TempHome::new();
+    let ws = home.path().join("agents").join(format!("cap-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]));
+    std::fs::create_dir_all(ws.join(".k2/wiki")).unwrap();
+    let big = vec![b'x'; crate::wiki::MAX_NOTE_BYTES as usize + 1];
+    std::fs::write(ws.join(".k2/wiki/Big.md"), &big).unwrap();
+    std::fs::write(ws.join(".k2/wiki/Small.md"), b"# small\n").unwrap();
+    let w = crate::wiki::TemplateWiki::of(&ws).expect("the wiki");
+    assert!(matches!(w.entry("Small.md"), crate::wiki::TemplateEntry::File(b) if b == b"# small\n"));
+    match w.entry("Big.md") {
+        crate::wiki::TemplateEntry::Other(why) => assert!(why.contains("too big"), "{why}"),
+        crate::wiki::TemplateEntry::File(b) => panic!("read {} bytes past the cap", b.len()),
+        crate::wiki::TemplateEntry::Missing => panic!("a file that is there reads as missing"),
+    }
+}

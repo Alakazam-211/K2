@@ -923,36 +923,56 @@ impl TemplateWiki {
         Ok(self.place.prefix.join(id))
     }
 
-    /// What is at `id`, each part of the path looked at without following
-    /// a link.
-    pub(crate) fn entry(&self, id: &str) -> TemplateEntry {
-        let rel = match self.rel(id) {
-            Ok(r) => r,
-            Err(e) => return TemplateEntry::Other(e),
-        };
+    /// Look along the path to `id` without following a link: `Ok(rel)` when
+    /// a regular file is there, else what is there instead.
+    fn look(&self, id: &str) -> Result<PathBuf, TemplateEntry> {
+        let rel = self.rel(id).map_err(TemplateEntry::Other)?;
         let mut at = self.place.base.clone();
         let parts: Vec<_> = rel.components().collect();
         for (i, part) in parts.iter().enumerate() {
             at.push(part);
             let m = match fs::symlink_metadata(&at) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return TemplateEntry::Missing,
-                Err(e) => return TemplateEntry::Other(format!("it can't be looked at ({e})")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(TemplateEntry::Missing),
+                Err(e) => return Err(TemplateEntry::Other(format!("it can't be looked at ({e})"))),
                 Ok(m) => m,
             };
             if location::is_link(&m) {
-                return TemplateEntry::Other("it is a link".into());
+                return Err(TemplateEntry::Other("it is a link".into()));
             }
             let last = i + 1 == parts.len();
             if !last && !m.is_dir() {
-                return TemplateEntry::Other("a folder on its path isn't a folder".into());
+                return Err(TemplateEntry::Other("a folder on its path isn't a folder".into()));
             }
             if last && !m.is_file() {
-                return TemplateEntry::Other("it isn't a regular file".into());
+                return Err(TemplateEntry::Other("it isn't a regular file".into()));
             }
         }
-        match fs::read(&at) {
-            Ok(b) => TemplateEntry::File(b),
+        Ok(rel)
+    }
+
+    /// What is at `id`: its bytes read through a confined open (never
+    /// through a link), at most [`MAX_NOTE_BYTES`].
+    pub(crate) fn entry(&self, id: &str) -> TemplateEntry {
+        let rel = match self.look(id) {
+            Ok(rel) => rel,
+            Err(e) => return e,
+        };
+        match crate::confined_fs::read_file(&self.place.base, &rel, MAX_NOTE_BYTES) {
+            Ok(Some(b)) => TemplateEntry::File(b),
+            Ok(None) => TemplateEntry::Missing,
             Err(e) => TemplateEntry::Other(format!("it can't be read ({e})")),
+        }
+    }
+
+    /// Whether a regular file is at `id`, without reading it: `Ok(false)`
+    /// only for a confirmed NotFound; anything else that isn't a regular
+    /// file is `Err` (why).
+    pub(crate) fn has(&self, id: &str) -> Result<bool, String> {
+        match self.look(id) {
+            Ok(_) => Ok(true),
+            Err(TemplateEntry::Missing) => Ok(false),
+            Err(TemplateEntry::Other(why)) => Err(why),
+            Err(TemplateEntry::File(_)) => Ok(true),
         }
     }
 

@@ -799,7 +799,6 @@ pub(super) fn with_index_lines(text: &str, name: &str, notes: &[String]) -> Opti
 /// `version`: this pass is a version's (its writes are the report's).
 /// `Ok(true)`: the index was written.
 fn index_lines(pass: &mut Pass<'_>, name: &str, version: bool) -> R<bool> {
-    use crate::wiki::TemplateEntry;
     if pass.lock.index_owed.is_empty() {
         return Ok(false);
     }
@@ -816,11 +815,11 @@ fn index_lines(pass: &mut Pass<'_>, name: &str, version: bool) -> R<bool> {
     let mut ready = Vec::new();
     let mut waiting = Vec::new();
     for n in &pass.lock.index_owed {
-        match w.entry(n) {
-            TemplateEntry::File(_) => ready.push(n.clone()),
-            TemplateEntry::Missing if planned(n) => ready.push(n.clone()),
-            TemplateEntry::Missing => {}
-            TemplateEntry::Other(_) => waiting.push(n.clone()),
+        match w.has(n) {
+            Ok(true) => ready.push(n.clone()),
+            Ok(false) if planned(n) => ready.push(n.clone()),
+            Ok(false) => {}
+            Err(_) => waiting.push(n.clone()),
         }
     }
     if ready.is_empty() {

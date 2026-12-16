@@ -61,7 +61,7 @@ fn linked(rel: &Path) -> io::Error {
 /// link at any part of `rel`.
 pub fn create_dir_all(root: &Path, rel: &Path) -> io::Result<()> {
     check_rel(rel)?;
-    imp::open_dirs(root, rel, rel.components().count()).map(|_| ())
+    imp::open_dirs(root, rel, rel.components().count(), true).map(|_| ())
 }
 
 /// Create or replace the file `<root>/<rel>` with `bytes` (its parents are
@@ -88,12 +88,145 @@ pub fn write_new_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<bool>
     }
 }
 
+/// Read the regular file `<root>/<rel>` the way the writes open it: the
+/// folders walked from `root` and the file opened from the last one's
+/// handle, never through a link (`O_NOFOLLOW|O_NONBLOCK`), then
+/// [`check_opened`], then at most `max` bytes. `Ok(None)` when nothing is
+/// there (no folder is made); an error when it is bigger, a link, not a
+/// regular file or a file with a second name.
+pub fn read_file(root: &Path, rel: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    check_rel(rel)?;
+    let Some(f) = imp::open_read(root, rel)? else { return Ok(None) };
+    check_opened(&f, rel)?;
+    let mut out = Vec::new();
+    (&f).take(max + 1).read_to_end(&mut out)?;
+    if out.len() as u64 > max {
+        return Err(io::Error::other(format!("{}: too big (over {max} bytes)", rel.display())));
+    }
+    Ok(Some(out))
+}
+
 /// Replace the file `<root>/<rel>` (or make it) with `bytes` atomically:
 /// a reader sees the old bytes or the new, never a cut-off file. An
 /// existing target must be a regular file with one name (not a link).
 pub fn replace_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<()> {
     check_rel(rel)?;
     imp::replace_file(root, rel, bytes)
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_STAGED_AFTER: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Makes every staged write on this test thread fail after `n` bytes,
+/// until it is dropped (also when the test panics).
+#[cfg(test)]
+pub(crate) struct FailStagedWrite;
+
+#[cfg(test)]
+impl FailStagedWrite {
+    pub(crate) fn after(n: usize) -> FailStagedWrite {
+        FAIL_STAGED_AFTER.with(|c| c.set(Some(n)));
+        FailStagedWrite
+    }
+}
+
+#[cfg(test)]
+impl Drop for FailStagedWrite {
+    fn drop(&mut self) {
+        FAIL_STAGED_AFTER.with(|c| c.set(None));
+    }
+}
+
+/// The write of a replace's new bytes: the one place a test can make it
+/// fail part way ([`FailStagedWrite`]).
+fn write_staged(f: &mut File, bytes: &[u8]) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(n) = FAIL_STAGED_AFTER.with(|c| c.get()) {
+        f.write_all(&bytes[..n.min(bytes.len())])?;
+        return Err(io::Error::other("a staged write failed part way (test)"));
+    }
+    f.write_all(bytes)
+}
+
+/// The replace for a platform with no `renameat` (Windows), by path below
+/// a folder `open_dirs` checked; built in tests on every platform. The new
+/// bytes go to a temp file beside the target (`create_new`, never through a
+/// link), synced and closed, then renamed over the target (Windows:
+/// `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`, which replaces a link
+/// itself, never what it points to). An existing target must be a regular
+/// file with one name, not a link. The temp is removed when anything fails,
+/// so the old file stays whole.
+#[cfg(any(windows, test))]
+mod by_path {
+    use std::ffi::OsStr;
+    use std::fs::{Metadata, OpenOptions};
+    use std::io;
+    use std::path::Path;
+
+    fn is_link(m: &Metadata) -> bool {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if m.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return true;
+            }
+        }
+        m.file_type().is_symlink()
+    }
+
+    /// Opening that never goes through a link.
+    fn no_follow() -> OpenOptions {
+        let mut o = OpenOptions::new();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            o.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        o
+    }
+
+    pub(super) fn replace(dir: &Path, name: &OsStr, rel: &Path, bytes: &[u8]) -> io::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let target = dir.join(name);
+        let perms = match std::fs::symlink_metadata(&target) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+            Ok(m) if is_link(&m) => return Err(super::linked(rel)),
+            Ok(_) => {
+                let old = no_follow().read(true).open(&target)?;
+                if is_link(&old.metadata()?) {
+                    return Err(super::linked(rel));
+                }
+                super::check_opened(&old, rel)?;
+                Some(old.metadata()?.permissions())
+            }
+        };
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".{}.{}.{n}.tmp", name.to_string_lossy(), std::process::id()));
+        let done = (|| {
+            let mut t = no_follow().write(true).create_new(true).open(&tmp)?;
+            super::write_staged(&mut t, bytes)?;
+            if let Some(p) = perms {
+                t.set_permissions(p)?;
+            }
+            t.sync_all()?;
+            drop(t);
+            std::fs::rename(&tmp, &target)
+        })();
+        if done.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        done
+    }
 }
 
 fn set_mode(f: &File, mode: Option<u32>) -> io::Result<()> {
@@ -115,7 +248,7 @@ fn check_opened(f: &File, rel: &Path) -> io::Result<()> {
     }
     if crate::private_fs::link_count(f)? > 1 {
         return Err(io::Error::other(format!(
-            "{}: the file has another name (a hard link); not written",
+            "{}: the file has another name (a hard link); not used",
             rel.display()
         )));
     }
@@ -158,8 +291,8 @@ mod imp {
     }
 
     /// Open `root` (followed: the caller trusts it), then the first `n`
-    /// parts of `rel` as folders, making missing ones.
-    pub(super) fn open_dirs(root: &Path, rel: &Path, n: usize) -> io::Result<OwnedFd> {
+    /// parts of `rel` as folders, making missing ones when `make`.
+    pub(super) fn open_dirs(root: &Path, rel: &Path, n: usize, make: bool) -> io::Result<OwnedFd> {
         let root_dir = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
@@ -169,6 +302,7 @@ mod imp {
             let name = cname(part.as_os_str())?;
             cur = match open_dir_at(&cur, &name) {
                 Ok(fd) => fd,
+                Err(e) if e.raw_os_error() == Some(libc::ENOENT) && !make => return Err(e),
                 Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {
                     // SAFETY: a live fd we own and a NUL-terminated name.
                     let r = unsafe { libc::mkdirat(cur.as_raw_fd(), name.as_ptr(), 0o777 as libc::mode_t) };
@@ -193,10 +327,9 @@ mod imp {
     /// `O_NOFOLLOW` first and must pass [`check_opened`]; its mode carries
     /// over. The temp is removed when anything fails.
     pub(super) fn replace_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<()> {
-        use std::io::Write;
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = open_dirs(root, rel, rel.components().count() - 1)?;
+        let dir = open_dirs(root, rel, rel.components().count() - 1, true)?;
         let last = rel.components().next_back().expect("check_rel: at least one part").as_os_str();
         let name = cname(last)?;
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
@@ -219,17 +352,20 @@ mod imp {
         let tmp_name = format!(".{}.{}.{n}.tmp", last.to_string_lossy(), std::process::id());
         let tmp = cname(OsStr::new(&tmp_name))?;
         let tflags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // Private while it is written; the old file's mode (or 0o644) is
+        // set on the handle before the rename.
         // SAFETY: a live fd we own and a NUL-terminated name.
-        let tfd = unsafe { libc::openat(dir.as_raw_fd(), tmp.as_ptr(), tflags, 0o666 as libc::c_uint) };
+        let tfd = unsafe { libc::openat(dir.as_raw_fd(), tmp.as_ptr(), tflags, 0o600 as libc::c_uint) };
         if tfd < 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: openat just returned this fd to us.
         let mut t = File::from(unsafe { OwnedFd::from_raw_fd(tfd) });
         let done = (|| {
-            t.write_all(bytes)?;
-            if let Some(p) = mode {
-                t.set_permissions(p)?;
+            super::write_staged(&mut t, bytes)?;
+            {
+                use std::os::unix::fs::PermissionsExt;
+                t.set_permissions(mode.unwrap_or_else(|| std::fs::Permissions::from_mode(0o644)))?;
             }
             t.sync_all()?;
             // SAFETY: live fds we own and NUL-terminated names.
@@ -245,11 +381,35 @@ mod imp {
         done
     }
 
+    /// Open the file at `<root>/<rel>` to read, never through a link and
+    /// making no folder: `Ok(None)` when it (or a folder above it) isn't there.
+    pub(super) fn open_read(root: &Path, rel: &Path) -> io::Result<Option<File>> {
+        let dir = match open_dirs(root, rel, rel.components().count() - 1, false) {
+            Ok(d) => d,
+            Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let name = cname(rel.components().next_back().expect("check_rel: at least one part").as_os_str())?;
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+        // SAFETY: a live fd we own and a NUL-terminated name.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            let e = io::Error::last_os_error();
+            return match e.raw_os_error() {
+                Some(libc::ENOENT) => Ok(None),
+                _ if is_link_refusal(&e) => Err(linked(rel)),
+                _ => Err(e),
+            };
+        }
+        // SAFETY: openat just returned this fd to us.
+        Ok(Some(File::from(unsafe { OwnedFd::from_raw_fd(fd) })))
+    }
+
     /// Open the file at `<root>/<rel>` for writing, never through a link.
     /// `create_new`: `Ok(None)` when anything is already there.
     pub(super) fn open_file(root: &Path, rel: &Path, create_new: bool) -> io::Result<Option<File>> {
         let n = rel.components().count();
-        let dir = open_dirs(root, rel, n - 1)?;
+        let dir = open_dirs(root, rel, n - 1, true)?;
         let name = cname(rel.components().next_back().expect("check_rel: at least one part").as_os_str())?;
         let mut flags = libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
         if create_new {
@@ -287,7 +447,7 @@ mod imp {
         m.file_type().is_symlink() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
 
-    pub(super) fn open_dirs(root: &Path, rel: &Path, n: usize) -> io::Result<PathBuf> {
+    pub(super) fn open_dirs(root: &Path, rel: &Path, n: usize, make: bool) -> io::Result<PathBuf> {
         if !std::fs::metadata(root)?.is_dir() {
             return Err(io::Error::other(format!("{}: not a folder", root.display())));
         }
@@ -297,6 +457,7 @@ mod imp {
             match std::fs::symlink_metadata(&cur) {
                 Ok(m) if is_link(&m) || !m.is_dir() => return Err(linked(rel)),
                 Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound && !make => return Err(e),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => match std::fs::create_dir(&cur) {
                     Ok(()) => {}
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -313,15 +474,39 @@ mod imp {
         Ok(cur)
     }
 
-    /// No `renameat` on Windows: the file is replaced in place
-    /// ([`super::write_file`], never through a link), not atomically.
+    /// No `renameat` on Windows: the staged replace by path
+    /// ([`super::by_path`]) in the folder `open_dirs` checked.
     pub(super) fn replace_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<()> {
-        super::write_file(root, rel, bytes, None)
+        let dir = open_dirs(root, rel, rel.components().count() - 1, true)?;
+        let name = rel.components().next_back().expect("check_rel: at least one part").as_os_str();
+        super::by_path::replace(&dir, name, rel, bytes)
+    }
+
+    /// Open the file at `<root>/<rel>` to read, never through a link and
+    /// making no folder: `Ok(None)` when it (or a folder above it) isn't there.
+    pub(super) fn open_read(root: &Path, rel: &Path) -> io::Result<Option<File>> {
+        let dir = match open_dirs(root, rel, rel.components().count() - 1, false) {
+            Ok(d) => d,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let path = dir.join(rel.components().next_back().expect("check_rel: at least one part"));
+        match std::fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+            Ok(m) if is_link(&m) => return Err(linked(rel)),
+            Ok(_) => {}
+        }
+        let f = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(&path)?;
+        if is_link(&f.metadata()?) {
+            return Err(linked(rel));
+        }
+        Ok(Some(f))
     }
 
     pub(super) fn open_file(root: &Path, rel: &Path, create_new: bool) -> io::Result<Option<File>> {
         let n = rel.components().count();
-        let dir = open_dirs(root, rel, n - 1)?;
+        let dir = open_dirs(root, rel, n - 1, true)?;
         let path = dir.join(rel.components().next_back().expect("check_rel: at least one part"));
         match std::fs::symlink_metadata(&path) {
             Ok(_) if create_new => return Ok(None),
@@ -408,6 +593,43 @@ mod tests {
         assert!(!outside.join("x.txt").exists() && !outside.join("sub").exists());
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    /// A replace whose write fails part way (a full disk) leaves the old
+    /// file whole and no temp file, on the path Windows runs and on this
+    /// platform's; a retry then writes the new bytes.
+    #[test]
+    fn a_replace_that_fails_part_way_leaves_the_old_file_whole_and_no_temp() {
+        let root = temp("confined-stage-fail");
+        fs::create_dir_all(root.join("w")).expect("mkdir");
+        let old: &[u8] = b"# mine\n- my own line\n";
+        let new: &[u8] = b"# mine\n- my own line\n- [[Backups]]\n";
+        let rel = Path::new("w/_Index.md");
+        let names = || -> Vec<String> {
+            fs::read_dir(root.join("w")).expect("ls").map(|e| e.expect("entry").file_name().to_string_lossy().into_owned()).collect()
+        };
+        for platform in [false, true] {
+            fs::write(root.join(rel), old).expect("old");
+            {
+                let _fail = FailStagedWrite::after(4);
+                let r = if platform {
+                    replace_file(&root, rel, new)
+                } else {
+                    by_path::replace(&root.join("w"), std::ffi::OsStr::new("_Index.md"), rel, new)
+                };
+                assert!(r.is_err(), "platform {platform}: the write was made to fail");
+            }
+            assert_eq!(fs::read(root.join(rel)).expect("read"), old, "platform {platform}: the old file was cut");
+            assert_eq!(names(), vec!["_Index.md".to_string()], "platform {platform}: a temp file was left");
+            if platform {
+                replace_file(&root, rel, new).expect("retry");
+            } else {
+                by_path::replace(&root.join("w"), std::ffi::OsStr::new("_Index.md"), rel, new).expect("retry");
+            }
+            assert_eq!(fs::read(root.join(rel)).expect("read"), new);
+            assert_eq!(names(), vec!["_Index.md".to_string()]);
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// The replace swaps in a whole new file (a new inode, so no reader

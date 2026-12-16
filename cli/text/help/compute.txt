@@ -7,8 +7,8 @@ Agents:
                  "reboot pending" ends the row when a kernel update waits.
                  --json: a host object per node (distro, distroVersion,
                  pkgManager, kernel, libc, gpu, rebootRequired, line).
-                 --workspace WS: each node's grant for that workspace (a
-                 person; an agent always sees its own)
+                 --workspace WS: each node's grant for that workspace (an
+                 unknown one: workspace_not_found; an agent names only its own)
   k2 compute status [--json]                 every node at a glance: state, waits
                  (foreign locks), run/queue and the jobs, free CPU/mem, load,
                  disk free vs floor; plus this controller (disk, Time Machine

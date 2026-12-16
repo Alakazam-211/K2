@@ -39,6 +39,8 @@ check() { if eval "$1"; then pass "$2"; else fail "$2" "${3:-}"; fi; }
 for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/k2-release-hold-test.XXXXXX")"
 tmp="$(cd "$tmp" && pwd -P)"
+# The steps it runs call `shasum -a 256` (a Mac has it; Arch keeps it off PATH).
+. "$ROOT/tests/packaging/_shasum.sh"; need_shasum "$tmp"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 mkdir -p "$HOME"

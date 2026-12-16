@@ -53,6 +53,54 @@ describe('summarizeTunnel', () => {
     expect(s.hint).toContain('frpc')
   })
 
+  // 0.47.6: the advice follows the SERVER's OS (this window may be viewing
+  // a remote server). Windows Security quarantines frpc.exe; Homebrew is
+  // macOS only.
+  describe('a missing helper, by the server\'s OS', () => {
+    const missing = (os: string | null, frpcExpected: string | null = null) =>
+      summarizeTunnel({ ...base, frpcInstalled: false, os, frpcExpected })
+
+    it('windows: Windows Security removed frpc.exe; allow or restore it; names where it belongs', () => {
+      const at = 'C:\\Users\\a\\AppData\\Local\\K5\\frpc.exe'
+      const s = missing('windows', at)
+      expect(s).toMatchObject({ state: 'missing-helper', tone: 'error', action: 'check-again', link: null })
+      expect(s.hint).toContain('Windows Security probably removed frpc.exe')
+      expect(s.hint).toContain('Virus & threat protection → Protection history')
+      expect(s.hint).toContain('Allow on device (or Restore)')
+      expect(s.hint).toContain(at)
+      expect(missing('windows').hint).not.toContain('looks for it at')
+    })
+
+    it('macos: Homebrew or the frp releases page, as before', () => {
+      const s = missing('macos')
+      expect(s.hint).toContain('Homebrew')
+      expect(s.link).toEqual({ href: 'https://github.com/fatedier/frp/releases', label: 'Open the frp releases page' })
+    })
+
+    it('linux: reinstall or the package manager', () => {
+      const s = missing('linux')
+      expect(s.hint).toContain('Reinstall')
+      expect(s.hint).toContain('package manager')
+      expect(s.link).toBeNull()
+    })
+
+    it('an older server that does not say its OS gets neutral advice', () => {
+      const s = missing(null)
+      expect(s.state).toBe('missing-helper')
+      expect(s.hint).toContain('frpc')
+      expect(s.hint).toContain('frp releases page')
+      expect(s.link?.href).toBe('https://github.com/fatedier/frp/releases')
+    })
+
+    it('never says Homebrew outside macOS', () => {
+      for (const os of ['windows', 'linux', null, 'freebsd']) {
+        const s = missing(os, 'C:\\x\\frpc.exe')
+        expect(s.hint, String(os)).not.toMatch(/homebrew|brew/i)
+        expect(s.link?.label ?? '', String(os)).not.toMatch(/homebrew|brew/i)
+      }
+    })
+  })
+
   it('not set up points at the next step for each account state', () => {
     const fresh = { ...base, tokenSet: false, subdomain: '' }
     expect(summarizeTunnel({ ...fresh, signedIn: false }).hint).toContain('Sign in')

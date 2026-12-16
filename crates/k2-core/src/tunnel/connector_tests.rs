@@ -23,7 +23,9 @@ fn stray_frpc_pattern_matches_only_our_config() {
 
 /// `pkill -f`'s match, for the characters these patterns hold: an extended
 /// regex found anywhere in the command line, where `.` is any character
-/// and every other character is itself.
+/// and every other character is itself. Unix only: `pkill` is the unix
+/// reap (Windows reaps through `frpc_proc`), and its paths hold `/`.
+#[cfg(unix)]
 fn pkill_finds(pattern: &str, cmdline: &str) -> bool {
     let (p, c) = (pattern.as_bytes(), cmdline.as_bytes());
     assert!(
@@ -37,6 +39,8 @@ fn pkill_finds(pattern: &str, cmdline: &str) -> bool {
 /// Two brands with their own homes run their tunnels from their own
 /// runtime dirs, and each one's stray-frpc reap matches only its own frpc:
 /// a preview's stop never kills K2's tunnel, nor K2's the preview's.
+/// Unix only, like the `pkill` reap it checks.
+#[cfg(unix)]
 #[test]
 fn the_stray_frpc_reap_never_matches_another_brands_frpc() {
     let tmp = Path::new("/var/folders/ab/xyz/T");
@@ -86,6 +90,55 @@ fn resolve_frpc_auto_missing_surfaces_install_hint() {
             "install hint should point at the frp project, got: {err}"
         );
     });
+}
+
+/// 0.47.6: the status says which OS the daemon runs on (the client may be
+/// viewing a remote server and picks its advice by the SERVER's OS) and
+/// where the bundled frpc is looked for: beside the daemon's own binary.
+#[test]
+fn status_carries_the_servers_os_and_the_frpc_it_expects_beside_the_daemon() {
+    with_temp_home(|| {
+        let st = status();
+        assert_eq!(st.os, std::env::consts::OS);
+        let exe = std::env::current_exe().expect("the test binary's path");
+        let dir = crate::daemon_lifecycle::bundle_sidecar_dir(&exe).expect("a sidecar dir");
+        let want = dir.join(if cfg!(windows) { "frpc.exe" } else { "frpc" });
+        assert_eq!(st.frpc_expected.as_deref(), Some(want.display().to_string().as_str()));
+        // On the wire: both always present, snake_case like frpc_installed.
+        let v = serde_json::to_value(&st).expect("status serializes");
+        assert_eq!(v["os"], serde_json::json!(std::env::consts::OS));
+        assert_eq!(v["frpc_expected"], serde_json::json!(want.display().to_string()));
+        assert!(v.get("frpc_installed").is_some(), "the old field stays");
+    });
+}
+
+/// Each OS gets its own fix: Homebrew only on macOS; on Windows the
+/// Defender quarantine and the bundled path; Linux the package manager;
+/// any other OS neutral. Every one keeps the lead existing callers match.
+#[test]
+fn the_frpc_missing_error_advice_follows_the_os() {
+    let at = Path::new(r"C:\Users\a\AppData\Local\K5\frpc.exe");
+    let win = frpc_missing_error_for("windows", Some(at));
+    assert!(win.contains("Windows Security"), "{win}");
+    assert!(win.contains("Protection history"), "{win}");
+    assert!(win.contains("Allow on device"), "{win}");
+    assert!(win.contains(&at.display().to_string()), "names the expected path: {win}");
+    let mac = frpc_missing_error_for("macos", None);
+    assert!(mac.contains("brew install frpc"), "{mac}");
+    let linux = frpc_missing_error_for("linux", None);
+    assert!(linux.contains("package manager"), "{linux}");
+    let other = frpc_missing_error_for("freebsd", None);
+    for (os, text) in [("windows", &win), ("linux", &linux), ("freebsd", &other)] {
+        assert!(!text.to_lowercase().contains("brew"), "{os} must not say Homebrew: {text}");
+    }
+    for text in [&win, &mac, &linux, &other] {
+        assert!(text.starts_with("frpc not installed: "), "{text}");
+        assert!(text.contains("fatedier/frp"), "{text}");
+    }
+    // Without a known path the Windows text still reads whole.
+    let win_bare = frpc_missing_error_for("windows", None);
+    assert!(!win_bare.contains("belongs at"), "{win_bare}");
+    assert!(win_bare.contains("Allow on device"), "{win_bare}");
 }
 
 #[test]

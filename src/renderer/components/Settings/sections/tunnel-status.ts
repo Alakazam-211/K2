@@ -35,6 +35,12 @@ export interface TunnelFacts {
   /** This computer gave up its address. */
   released?: boolean
   frpcInstalled: boolean
+  /** The SERVER's OS (`macos` / `windows` / `linux`, from the daemon's
+   *  status; this window may be viewing a remote server). Absent from
+   *  daemons before 0.47.6: the advice is then neutral. */
+  os?: string | null
+  /** Where the server looks for its bundled frpc (0.47.6+). */
+  frpcExpected?: string | null
   /** A token is saved, so there is something to turn on. */
   tokenSet: boolean
   /** The address label (`alex` for alex.k2.dev), '' when none. */
@@ -60,6 +66,44 @@ export interface TunnelSummary {
   action: TunnelAction
   /** The server's own reason, shown quietly after the hint. */
   detail: string | null
+  /** A page that helps with the next step (null = none). */
+  link?: { href: string; label: string } | null
+}
+
+export const FRP_RELEASES_URL = 'https://github.com/fatedier/frp/releases'
+
+/** What to do when the server's frpc is missing, by the server's OS:
+ *  Windows Security quarantines frpc.exe as a false positive, Homebrew is
+ *  macOS only, Linux has a package manager. An unknown OS (a daemon from
+ *  before 0.47.6) gets advice that fits any of them. */
+export function missingHelperAdvice(
+  os: string | null | undefined,
+  frpcExpected: string | null | undefined,
+): { hint: string; link: TunnelSummary['link'] } {
+  switch (os) {
+    case 'windows':
+      return {
+        hint:
+          'Windows Security probably removed frpc.exe, the tunnel\'s helper. Open Windows Security → Virus & threat protection → Protection history, choose Allow on device (or Restore) for frpc.exe, then Check again.' +
+          (frpcExpected ? ` ${PRODUCT_NAME} looks for it at ${frpcExpected}.` : ''),
+        link: null,
+      }
+    case 'macos':
+      return {
+        hint: "The tunnel needs a helper program called frpc, and it isn't on this computer. Install it with Homebrew or from the frp releases page, then check again.",
+        link: { href: FRP_RELEASES_URL, label: 'Open the frp releases page' },
+      }
+    case 'linux':
+      return {
+        hint: `The tunnel needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or install frpc with the package manager, then check again.`,
+        link: null,
+      }
+    default:
+      return {
+        hint: `The tunnel needs a helper program called frpc, and it isn't on this computer. Reinstall ${PRODUCT_NAME} or get frpc from the frp releases page, then check again.`,
+        link: { href: FRP_RELEASES_URL, label: 'Open the frp releases page' },
+      }
+  }
 }
 
 export const hostOf = (sub: string): string => boxHost(sub)
@@ -103,13 +147,15 @@ export function summarizeTunnel(f: TunnelFacts): TunnelSummary {
     }
   }
   if (!f.frpcInstalled) {
+    const advice = missingHelperAdvice(f.os, f.frpcExpected)
     return {
       ...base,
       state: 'missing-helper',
       tone: 'error',
       word: "Can't turn on",
-      hint: "The tunnel needs a helper program called frpc, and it isn't on this computer. Install it with Homebrew or from the frp releases page, then check again.",
+      hint: advice.hint,
       action: 'check-again',
+      link: advice.link,
     }
   }
   if (f.startError) {

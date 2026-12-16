@@ -102,6 +102,80 @@ fn common_frpc_locations() -> Vec<PathBuf> {
     v
 }
 
+/// Where the bundled `frpc` would be: beside the running daemon (the host
+/// app's `Contents/MacOS` on macOS, the install folder's `frpc.exe` on
+/// Windows). Pure path logic: `None` only when the exe path is unknown.
+pub fn bundled_frpc_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = crate::daemon_lifecycle::bundle_sidecar_dir(&exe)?;
+    Some(dir.join(frpc_basenames()[0]))
+}
+
+/// The start of every "frpc not installed" error, on every OS.
+const FRPC_MISSING_LEAD: &str = concat!(
+    "frpc not installed: the ",
+    login_name!(),
+    " tunnel requires the `frpc` client binary (fatedier/frp v0.61+). "
+);
+
+/// The "frpc not installed" error for the OS this daemon runs on: the
+/// advice differs (Homebrew is macOS only; on Windows the usual cause is
+/// Windows Security quarantining `frpc.exe` as a false positive).
+/// `expected` = [`bundled_frpc_path`], named on Windows.
+pub(crate) fn frpc_missing_error(expected: Option<&Path>) -> String {
+    frpc_missing_error_for(std::env::consts::OS, expected)
+}
+
+/// [`frpc_missing_error`] for a given OS name (`std::env::consts::OS`), so
+/// each OS's text is tested on every OS.
+pub(crate) fn frpc_missing_error_for(os: &str, expected: Option<&Path>) -> String {
+    let rest = match os {
+        "windows" => {
+            let at = expected
+                .map(|p| format!(" It belongs at {}.", p.display()))
+                .unwrap_or_default();
+            format!(
+                concat!(
+                    "Windows Security probably removed frpc.exe (it flags frp as a hack tool, a \
+                     false positive).{at} Open Windows Security → Virus & threat protection → \
+                     Protection history, choose Allow on device (or Restore) for frpc.exe, \
+                     then try again; or reinstall ",
+                    product_name!(),
+                    "."
+                ),
+                at = at
+            )
+        }
+        "macos" => concat!(
+            "Desktop installs of ",
+            product_name!(),
+            " ship it next to the app and stage it under ~/.k2/bin — reinstall or update ",
+            product_name!(),
+            " if this is missing. Otherwise install it with Homebrew (`brew install frpc`) or \
+             download a release from https://github.com/fatedier/frp/releases and place it on \
+             your PATH."
+        )
+        .to_string(),
+        "linux" => concat!(
+            product_name!(),
+            " ships it next to the daemon — reinstall or update ",
+            product_name!(),
+            " if this is missing, or install frpc with your package manager and make sure it \
+             is on your PATH."
+        )
+        .to_string(),
+        _ => concat!(
+            product_name!(),
+            " ships it next to the daemon — reinstall or update ",
+            product_name!(),
+            " if this is missing. Otherwise download a release from \
+             https://github.com/fatedier/frp/releases and place it on your PATH."
+        )
+        .to_string(),
+    };
+    format!("{FRPC_MISSING_LEAD}{rest}")
+}
+
 /// Resolve the `frpc` executable, or a clear "not installed" error.
 /// Does NOT auto-download — the desktop app stages a bundled sidecar; this
 /// only *finds* it (or a user-installed copy).
@@ -125,15 +199,7 @@ pub fn resolve_frpc(bin: &FrpcBinary) -> Result<PathBuf, String> {
                     return Ok(cand);
                 }
             }
-            Err(
-                concat!("frpc not installed: the ", login_name!(), " tunnel requires the `frpc` \
-                 client binary (fatedier/frp v0.61+). Desktop installs of ", product_name!(), " ship \
-                 it next to the app and stage it under ~/.k2/bin — reinstall or \
-                 update ", product_name!(), " if this is missing. Otherwise install via your package \
-                 manager (e.g. `brew install frpc`) or download a release from \
-                 https://github.com/fatedier/frp/releases and place it on your PATH.")
-                    .to_string(),
-            )
+            Err(frpc_missing_error(bundled_frpc_path().as_deref()))
         }
     }
 }
@@ -1106,6 +1172,15 @@ pub struct TunnelStatus {
     /// (no skip) so the client never sees `undefined` and mis-renders the
     /// warning.
     pub frpc_installed: bool,
+    /// The OS this daemon runs on (`std::env::consts::OS`: `macos`,
+    /// `windows`, `linux`, ...). The client may be viewing a remote server,
+    /// so the "frpc missing" advice is picked by the SERVER's OS, not the
+    /// viewer's. Always emitted (0.47.6).
+    pub os: &'static str,
+    /// Where the bundled frpc is looked for beside the daemon
+    /// ([`bundled_frpc_path`]); `None` when the daemon's own path is
+    /// unknown. Always emitted (0.47.6), `null` then.
+    pub frpc_expected: Option<String>,
     /// The persisted PAUSE flag (PRD tunnel-disable-unpair §2A), read from
     /// disk: `false` = the user disabled the tunnel on this device and no
     /// frpc will spawn until re-enabled. Always emitted so the UI can show
@@ -1191,6 +1266,8 @@ impl TunnelStatus {
             local_port: None,
             server_addr: None,
             frpc_installed: resolve_frpc(&FrpcBinary::Auto).is_ok(),
+            os: std::env::consts::OS,
+            frpc_expected: bundled_frpc_path().map(|p| p.display().to_string()),
             enabled: cfg.enabled,
             released: super::unpair::released_state(&cfg),
             frpc_healthy: None,
@@ -1966,6 +2043,8 @@ fn status_from(st: &ConnectorState) -> TunnelStatus {
         local_port: Some(st.resolved_local_port.load(Ordering::SeqCst)),
         server_addr: Some(server_addr),
         frpc_installed: resolve_frpc(&FrpcBinary::Auto).is_ok(),
+        os: std::env::consts::OS,
+        frpc_expected: bundled_frpc_path().map(|p| p.display().to_string()),
         // A live connector implies the gate passed at spawn time.
         enabled: true,
         released: false,

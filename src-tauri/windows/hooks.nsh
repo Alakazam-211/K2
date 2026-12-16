@@ -12,6 +12,43 @@
 ; and loads, and Tauri signs only its own five plugins. An unsigned DLL in a signed
 ; installer is what Smart App Control blocks, and it fails our release gate.
 
+; frpc.exe out of the way before the new one is written (0.47.6). The name to
+; clear is pushed before the Call. Tries Delete a few times while a just-killed
+; frpc lets go. Still held: renames it aside to <name>.old-<n> (Windows lets a
+; running exe be renamed) so the new file can be written, and lets the aside
+; copy go at reboot under its own name. Never Delete /REBOOTOK the name itself:
+; that queued delete ran at the next reboot and removed the NEW frpc.exe.
+; Asides left by an earlier install go first. No plugins (see above).
+Function k2ClearFrpc
+  Exch $R0
+  Push $R1
+  Push $R2
+  Delete "$INSTDIR\$R0.old-*"
+  StrCpy $R1 0
+  k2cf_try:
+    IfFileExists "$INSTDIR\$R0" 0 k2cf_done
+    Delete "$INSTDIR\$R0"
+    IfFileExists "$INSTDIR\$R0" 0 k2cf_done
+    IntOp $R1 $R1 + 1
+    IntCmp $R1 5 k2cf_aside 0 k2cf_aside
+    Sleep 400
+    Goto k2cf_try
+  k2cf_aside:
+    StrCpy $R2 0
+  k2cf_pick:
+    IntOp $R2 $R2 + 1
+    IntCmp $R2 50 k2cf_done 0 k2cf_done
+    IfFileExists "$INSTDIR\$R0.old-$R2" k2cf_pick
+    ClearErrors
+    Rename "$INSTDIR\$R0" "$INSTDIR\$R0.old-$R2"
+    IfErrors k2cf_done
+    Delete /REBOOTOK "$INSTDIR\$R0.old-$R2"
+  k2cf_done:
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
 !macro NSIS_HOOK_PREINSTALL
   ExecShellWait "open" "taskkill.exe" "/F /IM k2.exe /T" SW_HIDE
   ExecShellWait "open" "taskkill.exe" "/F /IM k2-daemon.exe /T" SW_HIDE
@@ -24,7 +61,8 @@
   Sleep 800
   Delete /REBOOTOK "$INSTDIR\k2.exe"
   Delete /REBOOTOK "$INSTDIR\k2-daemon.exe"
-  Delete /REBOOTOK "$INSTDIR\frpc.exe"
+  Push "frpc.exe"
+  Call k2ClearFrpc
   Delete /REBOOTOK "$INSTDIR\k2-export.exe"
   Delete /REBOOTOK "$INSTDIR\k2-deckrender.exe"
   Delete /REBOOTOK "$INSTDIR\k2-scenerender.exe"
@@ -57,6 +95,8 @@
   ExecShellWait "open" "taskkill.exe" "/F /IM k2-deckrender.exe /T" SW_HIDE
   ExecShellWait "open" "taskkill.exe" "/F /IM k2-scenerender.exe /T" SW_HIDE
   Sleep 800
+  ; frpc.exe copies an update set aside (k2ClearFrpc), so the folder can go.
+  Delete "$INSTDIR\frpc.exe.old-*"
   ; The daemon's logon autostart (k2_client::win_autostart).
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "K2 Daemon"
 !macroend

@@ -169,6 +169,11 @@ interface TunnelStatus {
   running: boolean
   public_url: string | null
   frpc_installed: boolean
+  /** 0.47.6: the server's OS and where it looks for its bundled frpc, so
+   *  the "frpc missing" advice fits the server, not this window. Optional:
+   *  older daemons omit both. */
+  os?: string | null
+  frpc_expected?: string | null
   /** PRD tunnel-disable-unpair §2A — persisted pause flag (false = user
    *  disabled the tunnel on this device). Optional: pre-PRD daemons omit it. */
   enabled?: boolean
@@ -856,6 +861,8 @@ export function K2ConnectSection({
     enabled: status?.enabled,
     released: status?.released,
     frpcInstalled: status ? status.frpc_installed !== false : true,
+    os: status?.os ?? null,
+    frpcExpected: status?.frpc_expected ?? null,
     tokenSet,
     subdomain,
     signedIn: !!session,
@@ -987,14 +994,14 @@ export function K2ConnectSection({
                     The server said: {summary.detail.replace(/[.\s]+$/, '')}.
                   </span>
                 )}
-                {summary.state === 'missing-helper' && (
+                {summary.link && (
                   <a
-                    href="https://github.com/fatedier/frp/releases"
+                    href={summary.link.href}
                     target="_blank"
                     rel="noreferrer"
                     data-k2-focus="" className="relative block px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag"
                   >
-                    Open the frp releases page
+                    {summary.link.label}
                   </a>
                 )}
               </>

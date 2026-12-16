@@ -49,7 +49,7 @@
 2 cli crates/k2-node/src/node/disk.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 2 cli crates/k2-signer/src/provenance.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 2 cli crates/k2-vault/src/vault/agent_store.rs debt: the command name typed out; use CLI_NAME or cli_name!()
-2 cli crates/k5-cli/src/cli_status.rs debt: the command name typed out; the shell CLI's own lines, byte for byte (the k5 parity tests pin them); they go to cli_name!() with the bash CLI's; B4
+3 cli crates/k5-cli/src/cli_status.rs debt: the command name typed out; the shell CLI's own lines, byte for byte (the k5 parity tests pin them); they go to cli_name!() with the bash CLI's; B4. One keeper: the brand-k5 help names the Settings switch "Use the old k2 shell script" (the script's own file name, cli/k2, in every brand)
 1 cli crates/k2-core/src/zen/widget_runs.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/apps/grace.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/apps/handover.rs debt: the command name typed out; use CLI_NAME or cli_name!()

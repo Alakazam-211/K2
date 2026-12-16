@@ -386,6 +386,7 @@ mod tests {
             contact_email: CONTACT_EMAIL,
             repo: REPO_URL,
             downloads: RELEASE_DOWNLOAD_BASE,
+            k5_cli_default: k2_brand::bridge::K5_CLI_DEFAULT,
         }
     }
 
@@ -914,6 +915,7 @@ mod tests {
             contact_email: &default_value("links", "contact_email"),
             repo: &default_value("links", "repo"),
             downloads: &default_value("feeds", "downloads"),
+            k5_cli_default: false,
         };
         let our_repo_name = ours
             .repo
@@ -961,6 +963,7 @@ mod tests {
             contact_email: &contact,
             repo: &repo,
             downloads: &downloads,
+            k5_cli_default: mine.k5_cli_default,
         };
         let captured = captured_form(&["send-feedback", "help"])
             .and_then(|f| f.captured)

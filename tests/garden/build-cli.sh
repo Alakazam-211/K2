@@ -248,7 +248,7 @@ pass=$((pass + 3))
 run 0 "is current" --check
 before="$(cat "$T/cli/k2")"
 printf 'echo "{login}"\n' > "$S/z.sh"
-run 1 "the join still holds {login}: a slot is filled only in a cli/text page or a cli/src/schema entry"
+run 1 "the join still holds {login}: a slot is filled only in a cli/text page, a cli/src/schema entry or the manifest's head and tail"
 [ "$(cat "$T/cli/k2")" = "$before" ] || { echo "FAIL: a refused build changed cli/k2" >&2; exit 1; }
 pass=$((pass + 1))
 # The real cli/k2 holds no slot.

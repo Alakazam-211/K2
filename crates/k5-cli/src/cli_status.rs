@@ -326,8 +326,15 @@ pub fn shell_line() -> String {
     format!("{n} cli status is answered by the {n} CLI binary: run {n} cli status")
 }
 
-/// `k5 cli --help`.
-pub const HELP: &str = "\
+/// `k5 cli --help`: [`HELP_DEFAULT`] where the k5 program is how the
+/// commands work (brand k5, `k2_brand::bridge::K5_CLI_DEFAULT`), else
+/// [`HELP_BETA`] (brand k2: "New k5 command (Beta)", off by default).
+pub const HELP: &str = if k2_brand::bridge::K5_CLI_DEFAULT { HELP_DEFAULT } else { HELP_BETA };
+
+/// The help's first part, the same in every brand.
+macro_rules! cli_help_head {
+    () => {
+        "\
 Usage: k5 cli status [--json]
 
   status    Which command families the k5 binary answers itself (native),
@@ -337,13 +344,46 @@ Usage: k5 cli status [--json]
   --json    One JSON document instead of the table.
 
 Answered by the k5 binary only; the shell CLI's `cli` points here.
+"
+    };
+}
+
+/// [`HELP`] where the k5 program is off by default (brand k2).
+pub const HELP_BETA: &str = concat!(
+    cli_help_head!(),
+    "\
 New k5 command (Beta): off by default; the owner turns it on in Settings,
 General, Advanced, Early features. Not on Windows yet.
-";
+"
+);
+
+/// [`HELP`] where it is the default (brand k5, 0.47.6): the old shell
+/// script is the owner's fallback in Advanced.
+pub const HELP_DEFAULT: &str = concat!(
+    cli_help_head!(),
+    "\
+The k5 program is how the commands work on macOS and Linux. An owner who
+still needs the shell script turns on \"Use the old k2 shell script\" in
+Settings, General, Advanced. Not on Windows yet.
+"
+);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The help says what this brand's k5 program is: a Beta, off by
+    /// default, or how the commands work, with the shell script as the
+    /// fallback; the same rule the daemon's default follows.
+    #[test]
+    fn the_help_follows_the_k5_program_s_default() {
+        assert_eq!(k2_brand::bridge::K5_CLI_DEFAULT, k2_client::app_settings_view::K5_CLI_BETA_DEFAULT);
+        assert_eq!(HELP, if k2_brand::bridge::K5_CLI_DEFAULT { HELP_DEFAULT } else { HELP_BETA });
+        assert!(HELP_BETA.ends_with("New k5 command (Beta): off by default; the owner turns it on in Settings,\nGeneral, Advanced, Early features. Not on Windows yet.\n"));
+        assert!(HELP_DEFAULT.contains("\"Use the old k2 shell script\""));
+        assert!(!HELP_DEFAULT.to_lowercase().contains("beta") && !HELP_DEFAULT.contains("Early features"));
+        assert!(HELP_BETA.starts_with("Usage: k5 cli status [--json]\n") && HELP_DEFAULT.starts_with("Usage: k5 cli status [--json]\n"));
+    }
     use crate::route::{hand_back, Verb, TABLE};
     use crate::transport::Channel;
 

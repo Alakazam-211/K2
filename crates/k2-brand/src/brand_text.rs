@@ -364,8 +364,58 @@ pub const REPO_SLOT: &str = "{repo}";
 /// (`k2_client::brand::RELEASE_DOWNLOAD_BASE`).
 pub const DOWNLOADS_SLOT: &str = "{downloads}";
 
+/// The k5 program's switch in `help advanced`: what follows "The native
+/// `k2` program" on the `cli status` line, and the line under it
+/// ([`Values::k5_cli_default`] picks the words).
+pub const K5_CLI_HELP_SLOT: &str = "{k5_cli_help}";
+
+/// The same as a sentence, in the `--schema` manifest's `cli status` entry.
+pub const K5_CLI_SENTENCE_SLOT: &str = "{k5_cli_sentence}";
+
+/// The k5 slots' words where the k5 program is off by default (brand k2:
+/// "New k5 command (Beta)" in Advanced's Early features card): bash's own,
+/// `cli/k2` is filled with them. `[help, sentence]`.
+pub const K5_CLI_BETA_WORDS: [&str; 2] = [
+    " (Beta): what it answers itself\n                                                \
+     Off by default (Settings → General → Advanced → Early features); not on Windows yet",
+    "The binary is in Beta: off by default; the owner turns it on in Settings → General → Advanced → Early features. Not on Windows yet.",
+];
+
+/// The k5 slots' words where it is the default (brand k5, 0.47.6): the old
+/// shell script is the owner's fallback in Advanced. No `"` or `\\`, so the
+/// sentence goes in a JSON string as it is.
+pub const K5_CLI_DEFAULT_WORDS: [&str; 2] = [
+    ": what it answers itself\n                                                \
+     The default on macOS and Linux; the old shell script: Settings → General → Advanced → “Use the old k2 shell script”",
+    "The binary is how the commands work on macOS and Linux; an owner who still needs the shell script turns on “Use the old k2 shell script” in Settings → General → Advanced. Not on Windows yet.",
+];
+
+/// `text` filled with the Beta words (bash's join, `cli/k2`) with the k5
+/// program's switch said as a brand whose default it is (`default`) says
+/// it; the text itself otherwise. A brand's copy of the shell goes through
+/// it (`bridge::shell_for`; `scripts/brand/page_slots.py` `k5_words` for
+/// `build-cli.sh --brand`).
+pub fn k5_cli_words(text: &str, default: bool) -> String {
+    if !default {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    for (beta, own) in K5_CLI_BETA_WORDS.iter().zip(K5_CLI_DEFAULT_WORDS.iter()) {
+        out = out.replace(beta, own);
+    }
+    out
+}
+
 /// Every slot, in the order [`fill`] fills them.
-pub const SLOTS: [&str; 5] = [COMPANY_SLOT, LOGIN_SLOT, CONTACT_EMAIL_SLOT, REPO_SLOT, DOWNLOADS_SLOT];
+pub const SLOTS: [&str; 7] = [
+    COMPANY_SLOT,
+    LOGIN_SLOT,
+    CONTACT_EMAIL_SLOT,
+    REPO_SLOT,
+    DOWNLOADS_SLOT,
+    K5_CLI_HELP_SLOT,
+    K5_CLI_SENTENCE_SLOT,
+];
 
 /// What a build fills the slots with: its brand's values.
 #[derive(Clone, Copy, Debug)]
@@ -380,17 +430,26 @@ pub struct Values<'a> {
     pub repo: &'a str,
     /// For [`DOWNLOADS_SLOT`].
     pub downloads: &'a str,
+    /// For the k5 slots ([`K5_CLI_HELP_SLOT`], [`K5_CLI_SENTENCE_SLOT`]):
+    /// whether the k5 program is the default
+    /// ([`K5_CLI_DEFAULT_WORDS`]) or a Beta, off by default
+    /// ([`K5_CLI_BETA_WORDS`]). A build passes
+    /// `k2_brand::bridge::K5_CLI_DEFAULT`.
+    pub k5_cli_default: bool,
 }
 
 impl<'a> Values<'a> {
     /// Each slot of [`SLOTS`] with its value, in that order.
-    fn pairs(&self) -> [(&'static str, &'a str); 5] {
+    fn pairs(&self) -> [(&'static str, &'a str); 7] {
+        let k5 = if self.k5_cli_default { K5_CLI_DEFAULT_WORDS } else { K5_CLI_BETA_WORDS };
         [
             (COMPANY_SLOT, self.company),
             (LOGIN_SLOT, self.login),
             (CONTACT_EMAIL_SLOT, self.contact_email),
             (REPO_SLOT, self.repo),
             (DOWNLOADS_SLOT, self.downloads),
+            (K5_CLI_HELP_SLOT, k5[0]),
+            (K5_CLI_SENTENCE_SLOT, k5[1]),
         ]
     }
 }
@@ -1004,6 +1063,7 @@ mod tests {
         contact_email: "hello@acme.example",
         repo: "https://acme.example/source",
         downloads: "https://dl.acme.example/download",
+        k5_cli_default: false,
     };
 
     /// A program's run-time text (k2-node's): in our default brand the text
@@ -1040,6 +1100,30 @@ mod tests {
         assert!(SLOTS.iter().all(|s| !filled.contains(s)), "{filled}");
         assert_eq!(json_escaped(r#"Say "hi" \ bye"#), r#"Say \"hi\" \\ bye"#);
         assert_eq!(json_escaped("Globex Corporation"), "Globex Corporation");
+    }
+
+    /// The k5 slots: the Beta words where the k5 program is off by default,
+    /// the default's where it is on; a brand's copy of bash, filled with the
+    /// Beta words, says the default's after `k5_cli_words`; the sentence
+    /// needs no JSON escape (the manifest fills it as it is).
+    #[test]
+    fn the_k5_slots_follow_the_k5_program_s_default() {
+        let page = "  cli status [--json]                           The native `k2` program{k5_cli_help}\n";
+        let beta = fill(page, &ACME);
+        assert_eq!(
+            beta,
+            "  cli status [--json]                           The native `k2` program (Beta): what it answers itself\n                                                Off by default (Settings → General → Advanced → Early features); not on Windows yet\n"
+        );
+        let own = fill(page, &Values { k5_cli_default: true, ..ACME });
+        assert!(own.contains("program: what it answers itself\n"), "{own}");
+        assert!(own.contains("“Use the old k2 shell script”"), "{own}");
+        assert!(!own.to_lowercase().contains("beta") && !own.contains("Early features"), "{own}");
+        assert_eq!(k5_cli_words(&beta, true), own);
+        assert_eq!(k5_cli_words(&beta, false), beta);
+        let sentence = "{k5_cli_sentence}";
+        assert_eq!(k5_cli_words(&fill(sentence, &ACME), true), fill(sentence, &Values { k5_cli_default: true, ..ACME }));
+        assert_eq!(json_escaped(K5_CLI_BETA_WORDS[1]), K5_CLI_BETA_WORDS[1]);
+        assert_eq!(json_escaped(K5_CLI_DEFAULT_WORDS[1]), K5_CLI_DEFAULT_WORDS[1]);
     }
 
     fn known() -> BTreeSet<String> {

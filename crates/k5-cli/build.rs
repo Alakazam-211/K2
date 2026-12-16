@@ -116,6 +116,7 @@ impl Brand {
                 contact_email: k2_brand::links::CONTACT_EMAIL,
                 repo: k2_brand::links::REPO,
                 downloads: k2_brand::feeds::DOWNLOADS,
+                k5_cli_default: k2_brand::bridge::K5_CLI_DEFAULT,
             },
             rename: Rename::of_this_build(manifest),
             prose: brand_text::Prose::of_this_build(),
@@ -158,6 +159,7 @@ impl Brand {
             contact_email: &contact_email,
             repo: &repo,
             downloads: &downloads,
+            k5_cli_default: v.k5_cli_default,
         };
         let text = brand_text::rename_prose(&self.rewrite(text), &self.prose.escaped_for_json());
         filled(brand_text::fill(&text, &escaped), at)

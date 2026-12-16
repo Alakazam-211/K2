@@ -221,7 +221,8 @@ fi
 # on, then the line, then WORD), so the file prints exactly as written:
 # nothing in it expands.
 # A schema part goes in without its entries' spec keys (strip_spec_keys).
-# Both have their slots filled with our names (page_slots.py).
+# Both, and the manifest's head and tail (schema-head.sh, schema-tail.sh),
+# have their slots filled with our names (page_slots.py).
 # Exit 2 for a broken include or a file nobody includes, 1 for text that
 # can't sit in its heredoc or spec keys the join can't leave out. Writes
 # the join to $1.
@@ -282,6 +283,8 @@ for name in names:
                 continue
             raw = stripped.encode("utf-8")
         raw = filled(raw)
+    elif name in ("schema-head.sh", "schema-tail.sh"):
+        raw = filled(raw)
     lines = raw.split(b"\n")
     for i, raw in enumerate(lines):
         if not raw.startswith(b"%include"):
@@ -333,7 +336,7 @@ if broken or bad_text:
 joined = b"".join(pieces)
 left = slots.raw_slots(joined.decode("utf-8", "replace"))
 if left:
-    print("build-cli: the join still holds %s: a slot is filled only in a cli/text page or a cli/src/schema entry" % " and ".join(left), file=sys.stderr)
+    print("build-cli: the join still holds %s: a slot is filled only in a cli/text page, a cli/src/schema entry or the manifest's head and tail" % " and ".join(left), file=sys.stderr)
     sys.exit(1)
 with open(out, "wb") as f:
     f.write(joined)
@@ -351,13 +354,16 @@ if [ -n "$BRAND" ]; then
         BRAND_DIR="${K2_BRAND_DIR:-}"
         case "$BRAND_DIR" in /*) ;; *) BRAND_DIR="$ROOT/$BRAND_DIR" ;; esac
     fi
-    python3 - "$tmp" "$BRAND" "$BRAND_OUT" "$WORDS_PY" "$BRAND_DIR" <<'PY' || exit $?
+    python3 - "$tmp" "$BRAND" "$BRAND_OUT" "$WORDS_PY" "$BRAND_DIR" "$SLOTS_PY" <<'PY' || exit $?
 import importlib.util, sys
-src, brand, out, words_py, brand_dir = sys.argv[1:6]
+src, brand, out, words_py, brand_dir, slots_py = sys.argv[1:7]
 sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location("shell_words", words_py)
 words = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(words)
+_spec = importlib.util.spec_from_file_location("page_slots", slots_py)
+slots = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(slots)
 text = open(src, "rb").read().decode("utf-8")
 if brand != "k2":
     opening, closing = "\n# >>> k5-bridge", "\n# <<< k5-bridge\n"
@@ -368,6 +374,9 @@ if brand != "k2":
     if not stand_in:
         sys.exit("build-cli: the k5-bridge section names no stand-in")
     text = text[:a] + "\n" + "\n".join(stand_in) + "\n" + text[b + len(closing):]
+    # The k5 program's switch as the brand has it (page_slots.k5_words:
+    # brand k5 makes it the default; k2_brand::bridge::k5_cli_words).
+    text = slots.k5_words(text, slots.k5_cli_default(brand_dir))
     # Then the brand's words (shell_words.py): K2 its product, k2 its command.
     product, cli = words.brand_names(brand_dir)
     text = words.shell_words(text, product, cli)

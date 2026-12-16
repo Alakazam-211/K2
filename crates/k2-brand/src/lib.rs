@@ -143,6 +143,14 @@ pub mod bridge {
     pub const SERVE: bool = same(crate::BRAND_ID, SERVE_BRAND);
     /// This build receives it (the takeover, the receiver, the carry import).
     pub const RECEIVE: bool = same(crate::BRAND_ID, RECEIVE_BRAND) && crate::install::TAKEOVER;
+    /// The k5 program is how the `k2` and `k5` commands work by default
+    /// (brand k5, which still carries the shell script the owner can go back
+    /// to; 0.47.6 took it out of Beta there). Every other brand: off by
+    /// default, "New k5 command (Beta)". The same rule as
+    /// `k2_client::app_settings_view::K5_CLI_BETA_DEFAULT`, which the daemon
+    /// reads; the CLI's printed text follows this one (`brand_text`'s
+    /// `{k5_cli_*}` slots).
+    pub const K5_CLI_DEFAULT: bool = same(crate::BRAND_ID, RECEIVE_BRAND) && !crate::CLI_NO_BASH;
 
     /// For a build script: print the two `cfg`s this build gets (and the
     /// check-cfg lines for both, so `unexpected_cfgs` knows them).
@@ -196,6 +204,10 @@ pub mod bridge {
         pub prefix: &'a str,
         /// `zones::LABEL` (`k2.dev` in brand k2, `k5.dev` in brand k5).
         pub zone: &'a str,
+        /// [`K5_CLI_DEFAULT`]: the k5 program is the brand's default, so
+        /// its copy says the k5 program's switch that way
+        /// (`brand_text::k5_cli_words`; brand k5).
+        pub k5_cli_default: bool,
     }
 
     impl Shell<'static> {
@@ -205,6 +217,7 @@ pub mod bridge {
             cli: crate::CLI_NAME,
             prefix: crate::ids::PREFIX,
             zone: crate::zones::LABEL,
+            k5_cli_default: K5_CLI_DEFAULT,
         };
     }
 
@@ -228,6 +241,7 @@ pub mod bridge {
             return Err("the k5-bridge section names no stand-in".to_string());
         }
         let copy = format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]);
+        let copy = crate::brand_text::k5_cli_words(&copy, names.k5_cli_default);
         let words = shell_words(&copy, names.product, names.cli);
         Ok(shell_ids(&words, names.prefix, names.zone).into_bytes())
     }
@@ -371,6 +385,9 @@ pub mod bridge {
         ("", ": K2 issues"),
         ("", ": K2's own agent"),
         ("Default label ", "."),
+        // The k5 program's fallback, by its Settings label in brand k5 (the
+        // shell script's own name, cli/k2, in every brand).
+        ("the old ", " shell script"),
     ];
     /// A marker other programs write and the shell looks for (`GENERATED
     /// by K2`, AGENTS.md's banner): the text just before the `K2`, which
@@ -588,7 +605,7 @@ pub mod bridge {
 
         /// Words only: brand k2's machine names.
         fn n<'a>(product: &'a str, cli: &'a str) -> Shell<'a> {
-            Shell { product, cli, prefix: "dev.k2", zone: "k2.dev" }
+            Shell { product, cli, prefix: "dev.k2", zone: "k2.dev", k5_cli_default: false }
         }
 
         /// The move page in the shell (`_study_page_server_move`) keeps K2,

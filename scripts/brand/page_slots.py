@@ -15,6 +15,16 @@ by name:
                    (<this>/v<version>/<file>: the root helper's installer;
                    https://github.com/Alakazam-211/K2/releases/download in
                    ours, https://dl.k5.dev/k5/releases/download in brand k5)
+  {k5_cli_help}, {k5_cli_sentence}
+                   the k5 program's switch, as `help advanced` and the
+                   `cli status` schema entry say it: a Beta, off by default
+                   in Early features (brand k2), or the default with the
+                   shell script's way back (brand k5: the brand id k5 with a
+                   shell CLI, cli.no_bash false; k2_brand::bridge::
+                   K5_CLI_DEFAULT). The same words as crates/k2-brand/src/
+                   brand_text.rs K5_CLI_*_WORDS. bash is filled with the
+                   Beta words (ours); a brand's copy of the shell swaps them
+                   for its own (k5_words, build-cli.sh --brand).
 
 Each build fills them before the text reaches anyone: the k5 binary in
 crates/k5-cli/build.rs (brand_text::fill, with this build's brand), the
@@ -47,6 +57,29 @@ SLOTS = (
     ("{repo}", "links", "repo"),
     ("{downloads}", "feeds", "downloads"),
 )
+# The k5 slots and their words: [Beta (off by default), the default].
+# {k5_cli_help} follows "The native `k2` program" in help advanced: the
+# rest of that line and the line under it (48 spaces in, the column).
+K5_SLOTS = ("{k5_cli_help}", "{k5_cli_sentence}")
+_COLUMN = "\n" + " " * 48
+K5_WORDS = {
+    False: (
+        " (Beta): what it answers itself"
+        + _COLUMN
+        + "Off by default (Settings → General → Advanced → Early features); not on Windows yet",
+        "The binary is in Beta: off by default; the owner turns it on in Settings → General → Advanced → Early features. Not on Windows yet.",
+    ),
+    True: (
+        ": what it answers itself"
+        + _COLUMN
+        + "The default on macOS and Linux; the old shell script: Settings → General → Advanced → “Use the old k2 shell script”",
+        "The binary is how the commands work on macOS and Linux; an owner who still needs the shell script turns on “Use the old k2 shell script” in Settings → General → Advanced. Not on Windows yet.",
+    ),
+}
+# The brand that makes the k5 program the default (k2_brand::bridge::RECEIVE_BRAND).
+K5_DEFAULT_BRAND = "k5"
+_TOP_ID = re.compile(r'^\s*id\s*=\s*"([^"]*)"\s*(?:#.*)?$')
+_NO_BASH = re.compile(r'^\s*no_bash\s*=\s*(true|false)\s*(?:#.*)?$')
 _TABLE = re.compile(r"^\s*\[([^\]]*)\]\s*(?:#.*)?$")
 _KEY = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:#.*)?$')
 
@@ -69,6 +102,25 @@ def _tables(brand_dir):
     return out
 
 
+def k5_cli_default(brand_dir=OURS):
+    """Whether the brand makes the k5 program the default: its top-level
+    `id` is k5 and its `[cli] no_bash` is false (left out it is true)."""
+    brand_id, no_bash, table = None, True, None
+    with open(os.path.join(brand_dir, "brand.toml"), encoding="utf-8") as f:
+        for line in f:
+            t = _TABLE.match(line)
+            if t:
+                table = t.group(1).strip()
+                continue
+            if table is None and _TOP_ID.match(line):
+                brand_id = _TOP_ID.match(line).group(1)
+            elif table == "cli" and _NO_BASH.match(line):
+                no_bash = _NO_BASH.match(line).group(1) == "true"
+    if brand_id is None:
+        sys.exit(f"page_slots: {brand_dir}/brand.toml has no id")
+    return brand_id == K5_DEFAULT_BRAND and not no_bash
+
+
 def names(brand_dir=OURS):
     """{key: value} for each slot's key: the brand's, or the default
     brand's where the brand file leaves the key out."""
@@ -79,6 +131,7 @@ def names(brand_dir=OURS):
         if not value:
             sys.exit(f"page_slots: {OURS}/brand.toml has no [{table}] {key}")
         out[key] = value
+    out["k5_cli_default"] = k5_cli_default(brand_dir)
     return out
 
 
@@ -87,12 +140,25 @@ def fill(text, values=None):
     values = values or names()
     for slot, _, key in SLOTS:
         text = text.replace(slot, values[key])
+    for slot, words in zip(K5_SLOTS, K5_WORDS[values["k5_cli_default"]]):
+        text = text.replace(slot, words)
+    return text
+
+
+def k5_words(text, default):
+    """`text` (bash's join, filled with the Beta words) with the k5
+    program's switch said as a brand whose default it is (`default`) says
+    it; the text itself otherwise."""
+    if not default:
+        return text
+    for beta, own in zip(K5_WORDS[False], K5_WORDS[True]):
+        text = text.replace(beta, own)
     return text
 
 
 def raw_slots(text):
     """The slots `text` still holds."""
-    return [slot for slot, _, _ in SLOTS if slot in text]
+    return [slot for slot, _, _ in SLOTS if slot in text] + [slot for slot in K5_SLOTS if slot in text]
 
 
 def main(argv):

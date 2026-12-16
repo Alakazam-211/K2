@@ -264,6 +264,26 @@ fn host_routing_reads_the_real_host_only() {
     assert!(host_is_web_app(&req(&format!("Host: {app}\r\n"))));
 }
 
+/// NEON P1-4: a host in any zone a box's name may be under (k2.dev on a K5
+/// box that kept it, as much as the build's zone) is https-only, also when
+/// a local proxy this daemon trusts names it (`X-Forwarded-Host`) over a
+/// LAN `Host` with no https claim: a plain http Origin on it is never the
+/// same origin, while a LAN name over plain http still is.
+#[test]
+fn brand_rule_a_box_zone_host_takes_an_https_origin_only_in_every_zone() {
+    let none: &[IpAddr] = &[];
+    let proxy = Facts::new(Ingress::Loopback, lo(), none);
+    for z in k2_core::hosts::BOX_NAME_ZONES {
+        let host = format!("{SUB}.{z}");
+        let head = req(&format!("Host: box.lan:8080\r\nX-Forwarded-Host: {host}\r\n"));
+        assert_eq!(proxy.forwarded_host(&head).as_deref(), Some(host.as_str()), "the trusted proxy's host");
+        assert!(!origin_allowed(&format!("http://{host}"), &head, &proxy, Some(SUB)), "http://{host}");
+        assert!(origin_allowed(&format!("https://{host}"), &head, &proxy, Some(SUB)), "https://{host}");
+    }
+    let head = req("Host: box.lan:8080\r\n");
+    assert!(origin_allowed("http://box.lan:8080", &head, &proxy, Some(SUB)), "a LAN name keeps plain http");
+}
+
 /// The web path's markers in every zone a box's name may be under: a K5
 /// box that kept `<label>.k2.dev` is reached through `<label>.app.k2.dev`,
 /// so that Host (or a forwarded one) counts as the web client and never

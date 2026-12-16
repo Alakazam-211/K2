@@ -906,7 +906,7 @@ pub(crate) fn origin_allowed(
             continue;
         }
         let bare = host_no_port(host).to_string();
-        let k2_dev_host = bare.ends_with(k2_core::hosts::ZONE_SUFFIX);
+        let k2_dev_host = k2_core::hosts::box_zone_suffix_of(&bare).is_some();
         // 1. Same origin (default ports folded with the Origin's scheme).
         if origin_authority == fold_default_port(&scheme, host)
             && (scheme == "https" || (!https_only && !k2_dev_host))

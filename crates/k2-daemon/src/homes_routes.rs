@@ -391,18 +391,20 @@ pub fn server_map() -> serde_json::Map<String, Value> {
     out
 }
 
-/// A pinned peer's Home host key: a Connect subdomain → `<sub>.k2.dev`; a
-/// saved `host:port` stays as is; else the base URL's host (`:port` unless
-/// https on 443).
+/// A pinned peer's Home host key: a Connect subdomain → `<sub>.<zone>`, the
+/// zone a bare peer label means on this box (`federation::dial::
+/// peer_label_zone`: k2.dev on a K5 box that kept its k2.dev name, as the
+/// dialer reads it); a saved `host:port` stays as is; else the base URL's
+/// host (`:port` unless https on 443).
 pub fn peer_host_key(subdomain: &str, base_url: &str) -> Option<String> {
     let sub = subdomain.trim().to_ascii_lowercase();
     if !sub.is_empty() {
         if sub.contains(':') || sub.contains('.') {
             return Some(sub);
         }
-        // A peer's name, not this box's: built until stored names are full
-        // names (A10/A13), never from this box's names seam.
-        return Some(format!("{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
+        // A peer's name, not this box's: the zone the dialer reads a bare
+        // peer label in, until stored names are full names (A10/A13).
+        return Some(format!("{sub}.{}", k2_core::federation::dial::peer_label_zone()));
     }
     let base = base_url.trim().to_ascii_lowercase();
     let (scheme, rest) = base.split_once("://")?;
@@ -483,12 +485,23 @@ mod tests {
 
     #[test]
     fn peer_host_keys() {
-        assert_eq!(peer_host_key("rosita", ""), Some(format!("rosita.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)));
+        assert_eq!(peer_host_key("rosita", ""), Some(format!("rosita.{}", k2_core::federation::dial::peer_label_zone())));
         assert_eq!(peer_host_key("192.168.1.50:38471", ""), Some("192.168.1.50:38471".into()));
         assert_eq!(peer_host_key("", "https://box.example.com"), Some("box.example.com".into()));
         assert_eq!(peer_host_key("", "https://box.example.com:443/x"), Some("box.example.com".into()));
         assert_eq!(peer_host_key("", "http://box.lan"), Some("box.lan:80".into()));
         assert_eq!(peer_host_key("", "http://10.0.0.2:38471"), Some("10.0.0.2:38471".into()));
         assert_eq!(peer_host_key("", ""), None);
+    }
+
+    /// NEON P1-4: a bare peer label is keyed in the zone the dialer reads
+    /// it in: k2.dev on a K5 box that kept its k2.dev names (a K2 peer saved
+    /// as `rosita` is `rosita.k2.dev`), never the build's zone by itself.
+    #[test]
+    fn brand_rule_a_bare_peer_is_keyed_in_the_zone_the_dialer_reads() {
+        let _held = k2_core::federation::dial::hold_k2_dev_names_for_test();
+        let want = if k2_core::brand::IS_OURS { "k2.dev".to_string() } else { k2_core::hosts::ZONE.to_string() };
+        assert_eq!(k2_core::federation::dial::peer_label_zone(), want);
+        assert_eq!(peer_host_key("rosita", ""), Some(format!("rosita.{want}")));
     }
 }

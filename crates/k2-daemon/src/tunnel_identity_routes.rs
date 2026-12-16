@@ -26,12 +26,7 @@ pub fn emit_identity_events(report: &IdentityChangeReport) {
     let _ = emit(SessionEvent::TunnelIdentityChanged {
         previous_subdomain: report.previous_subdomain.clone(),
         subdomain: report.subdomain.clone(),
-        public_url: report
-            .subdomain
-            .as_deref()
-            // Built, not from the names seam: the list for the new token is
-            // not fetched yet when a move reports. Until A10/A13.
-            .map(|s| format!("https://{s}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)),
+        public_url: report.subdomain.as_deref().and_then(identity_public_url),
         running: report.status.running,
         ok: report.ok,
     });
@@ -40,6 +35,14 @@ pub fn emit_identity_events(report: &IdentityChangeReport) {
     if report.ok && report.subdomain.is_some() {
         crate::federation_address::kick();
     }
+}
+
+/// The public URL a move reports for the new subdomain `sub`: under the
+/// zone this box is served in (`tunnel::own_names`: the held list's, so a
+/// K5 box that kept k2.dev says `https://<sub>.k2.dev`, as
+/// `tunnel_status_changed` beside it does), else the build's.
+fn identity_public_url(sub: &str) -> Option<String> {
+    k2_core::tunnel::own_names::primary(sub).map(|h| format!("https://{h}"))
 }
 
 /// 409 with the named code when the move was refused because this box's
@@ -230,5 +233,25 @@ pub fn release_mode(params: &std::collections::HashMap<String, String>) -> Relea
     match params.get("mode").map(|s| s.trim().to_ascii_lowercase()) {
         Some(m) if m == "forget" || m == "local" => ReleaseMode::ForgetLocal,
         _ => ReleaseMode::Release,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// NEON P1-4: the URL `tunnel_identity_changed` carries is in the zone
+    /// the box is served in, the same one `tunnel_status_changed` beside it
+    /// carries (k2.dev on a K5 box that kept its k2.dev name).
+    #[test]
+    fn brand_rule_the_identity_event_url_is_in_the_zone_the_box_is_served_in() {
+        let held = crate::held_names_tests::HeldBox::paired("moved");
+        assert_eq!(identity_public_url("moved"), Some(format!("https://{}", k2_core::hosts::box_host("moved"))), "no list: the build's");
+        assert_eq!(identity_public_url(""), None, "no subdomain, no URL");
+        let Some(kept) = crate::held_names_tests::other_zone() else {
+            return; // a partner: no list in our zones is its
+        };
+        held.hold("moved", &[kept], 1);
+        assert_eq!(identity_public_url("moved").as_deref(), Some(format!("https://moved.{kept}").as_str()));
     }
 }

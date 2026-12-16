@@ -40,7 +40,8 @@ pub const EVENT_EVERY_SECS: u64 = 60;
 /// The daemon syncs this from the settings at boot, before any route is
 /// served. It starts at the default (on) so nothing reads the old path by
 /// accident before then. Tests read off unless they pin (`pin`): the
-/// old-path tests were written without one.
+/// old-path tests were written without one. Unit tests never read it
+/// ([`single_record_on`]).
 static SETTING: AtomicBool = AtomicBool::new(!cfg!(test));
 
 #[cfg(test)]
@@ -68,12 +69,22 @@ pub fn boot_switch() {
 }
 
 /// The one gate. On = the single-record path everywhere; off = today's.
+///
+/// Unit tests read only their thread's pin (off without one). `SETTING` is
+/// one process-wide value that any test's settings update, settings reset
+/// or boot call syncs to the default (on), and nothing puts back: read
+/// here, it turned the old path's tests over to the new path for every
+/// test after it (nightly soak, shuffled k2-daemon seeds 1–3, 12-14/12-15:
+/// llm_auto_next's cooldown, the pin test).
 pub fn single_record_on() -> bool {
     #[cfg(test)]
-    if let Some(on) = PIN.with(|p| p.get()) {
-        return on;
+    {
+        PIN.with(|p| p.get()).unwrap_or(false)
     }
-    SETTING.load(Ordering::Relaxed)
+    #[cfg(not(test))]
+    {
+        SETTING.load(Ordering::Relaxed)
+    }
 }
 
 /// Test pin for this thread: the single-record switch reads `on` until

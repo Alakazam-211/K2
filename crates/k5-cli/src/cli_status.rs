@@ -327,9 +327,12 @@ pub fn shell_line() -> String {
 }
 
 /// `k5 cli --help`: [`HELP_DEFAULT`] where the k5 program is how the
-/// commands work (brand k5, `k2_brand::bridge::K5_CLI_DEFAULT`), else
-/// [`HELP_BETA`] (brand k2: "New k5 command (Beta)", off by default).
-pub const HELP: &str = if k2_brand::bridge::K5_CLI_DEFAULT { HELP_DEFAULT } else { HELP_BETA };
+/// commands work (brand k5: `k2_client::app_settings_view::K5_CLI_BETA_DEFAULT`,
+/// the daemon's default, the same rule as `k2_brand::bridge::K5_CLI_DEFAULT`
+/// that fills the pages), else [`HELP_BETA`] (brand k2: "New k5 command
+/// (Beta)", off by default).
+pub const HELP: &str =
+    if k2_client::app_settings_view::K5_CLI_BETA_DEFAULT { HELP_DEFAULT } else { HELP_BETA };
 
 /// The help's first part, the same in every brand.
 macro_rules! cli_help_head {

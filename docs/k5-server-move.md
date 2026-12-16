@@ -140,7 +140,11 @@ In order, with nothing changed until every check passes:
    by default) for `/boot-status` to say ready, K5, the release's version,
    and checks that each gateway runs again from the daemon now at ExecStart
    (K5 starts it from its `published_services` row). The site's guests sign
-   in again. `--back-to-k2` does the same the other way.
+   in again. The gateways stopped are scanned right before the stop, and
+   each pid is checked again (its argv and binary) just before each signal.
+   `--back-to-k2` does the same the other way, for the gateways running
+   right before it: an App `move.json` records that was stopped or removed
+   on K5 since is said, not waited for.
 6. **The home was kept.** `keep-k2-home.json` is there, `~/.k2` is the same
    folder (device and inode) and no `~/.k5` exists.
 
@@ -187,10 +191,11 @@ rename nothing an older K2 reads, and K2's migration runner skips names it
 doesn't know (newer K2s also log them).
 A command the move changed (`/usr/local/bin/k2`, `/usr/local/bin/k5`,
 `~/.local/bin/k2`) that someone changed again after the move is left as it
-is, and the move back says so. K5 turns on the new `k5` command in the
-settings K2 keeps (`~/.k2`), and it stays on after going back: K2 may then
+is, and the move back says so. K5 turns on the new `k5` command in
+K2's kept settings (`~/.k2`), and it stays on after going back: K2 may then
 link `~/.local/bin/k2` to its own `k5-cli`. `k2` still works and reports
-K2's version. The database copies stay in `<backup>/db/` (root's); restoring them (daemon
+K2's version.
+The database copies stay in `<backup>/db/` (root's); restoring them (daemon
 stopped, then owned by the daemon user again) gives back the data as it was
 before the move, without what K5 wrote since.
 

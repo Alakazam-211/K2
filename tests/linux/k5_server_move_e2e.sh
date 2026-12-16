@@ -403,6 +403,10 @@ ok "a stray install flag beside --from-k2 is a usage error (exit 2)"
 k5 study server-move
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "study server-move" && printf '%s' "$out" | grep -qF "daemon install --from-k2 F" \
     || fail "study page: rc $rc out: $out err: $err"
+# The line about K2's own k5-cli after going back names no command the
+# brand renames (a "k2 --version" there would print as "k5 --version").
+printf '%s' "$out" | grep -qF "running it with --version still answers with K2's version." || fail "study page: the going-back version line: $out"
+printf '%s' "$out" | grep -qF -- "k5 --version still answers" && fail "study page: the going-back line names k5 --version: $out"
 ok "k5 study server-move prints the page"
 
 echo "== refusals: each changes nothing =="
@@ -654,10 +658,11 @@ check_commands "the move"
 # The installed shell CLI's move page names K2 and K5 as two products
 # (k2_brand::bridge::shell_words): never "from K5 to K5".
 v="$(env -i PATH="$ROOT/usr/local/bin:/usr/bin:/bin" HOME="$WORK/callerhome" "$ROOT/usr/local/bin/k5" study server-move 2>&1)" || fail "/usr/local/bin/k5 study server-move: $v"
-for want in "k5 study server-move — moving a headless Linux server from K2 to K5, in place" "K5 keeps K2's ~/.k2 as its home" "A K2 RUN BY A USER UNIT" "Keep the server on K2 (K2's own" "remove nothing K2 reads" "Full flags: k5 daemon install --from-k2 --help"; do
+for want in "k5 study server-move — moving a headless Linux server from K2 to K5, in place" "K5 keeps K2's ~/.k2 as its home" "A K2 RUN BY A USER UNIT" "Keep the server on K2 (K2's own" "remove nothing K2 reads" "running it with --version still answers with K2's version." "Full flags: k5 daemon install --from-k2 --help"; do
     printf '%s' "$v" | grep -qF -- "$want" || fail "/usr/local/bin/k5 study server-move lacks '$want':
 $v"
 done
+printf '%s' "$v" | grep -qF -- "k5 --version still answers" && fail "/usr/local/bin/k5 study server-move names k5 --version on the going-back line: $v"
 ok "/usr/local/bin/k5 study server-move (the installed shell CLI) names K2 and K5 as two products, the command as k5"
 ok "commands: /usr/local/bin/k5 is K5 $VER's CLI (0755, the daemon user's, as K2's k2 was); /usr/local/bin/k2 -> k5; ~/.local/bin/k2 -> /usr/local/bin/k5; k2 and k5 resolve to it and k2 --version says $VER in the unit's PATH and a login shell's"
 B="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
@@ -682,6 +687,9 @@ for f in tunnel-cert.pem tunnel-key.pem; do
     cmp -s "$B/tunnel/$f" "$WORK/$f.orig" || fail "the backup's tunnel/$f isn't the one from before the move"
 done
 [ "$(stat -c '%a %u' "$B/tunnel")" = "700 $(id -u)" ] || fail "tunnel/ isn't handed back to root (here: the test's uid)"
+for f in tunnel-cert.pem tunnel-key.pem; do
+    [ "$(stat -c '%a %u' "$B/tunnel/$f")" = "600 $(id -u)" ] || fail "tunnel/$f isn't root's 0600 (here: the test's uid): $(stat -c '%a %u' "$B/tunnel/$f")"
+done
 for db in notes.db apps%a1%app.sqlite; do
     [ "$(python3 -c "import sqlite3; c=sqlite3.connect('$B/db/$db'); print(c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from t').fetchone()[0])")" = "ok 500" ] \
         || fail "backup of $db"
@@ -701,6 +709,16 @@ refused "--back-to-k2 on a root folder with no move.json" "not-a-backup/move.jso
 rmdir "$ROOT/var/not-a-backup"
 
 echo "== back to K2 =="
+# An App whose skin gateway ran at the move and was stopped or removed on
+# K5: move.json records it, nothing runs it now, and K2 has none to start.
+# The move back waits only for the gateways running right before it.
+python3 - "$B/move.json" "$H/.local/bin/k2-daemon" <<'PY'
+import json, sys
+p, exe = sys.argv[1], sys.argv[2]
+j = json.load(open(p))
+j["skinGateways"] = [{"app": "u-gone-on-k5", "listen": "127.0.0.1:1", "pid": 1, "argv": [exe, "--skin-gateway", "--app", "u-gone-on-k5"]}]
+open(p, "w").write(json.dumps(j))
+PY
 k5 daemon install --back-to-k2 "$B" --dry-run
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "DRY RUN" || fail "back dry run: $rc $err"
 k5 daemon install --back-to-k2 "$B" --wait 60
@@ -712,6 +730,8 @@ $err"; }
 # refuses, and the move back says so and goes on).
 printf '%s' "$out" | grep -qF "kernel checks for agents off first" || fail "back: no kernel-checks line before the older root helper: $out"
 ok "back: the kernel checks come off (or the move back says why not) before an older root helper goes in"
+printf '%s' "$out" | grep -qF "The skin gateway for App u-gone-on-k5 ran before the move and wasn't running before going back" || fail "back: no line for the recorded App with no gateway now: $out"
+ok "back: an App move.json recorded with no gateway now is said, not waited for"
 [ "$(bs productName)" = K2 ] && [ "$(bs version)" = $K2V ] || fail "boot-status after going back: $(bs productName) $(bs version)"
 [ "$(rootside)" = "$ORIG" ] || fail "a root-side file isn't as the backup has it"
 [ "$(stat -c '%d:%i' "$H/.k2")" = "$k2_ino" ] && [ -f "$H/.local/state/dev.k5.app/keep-k2-home.json" ] || fail "home after going back"

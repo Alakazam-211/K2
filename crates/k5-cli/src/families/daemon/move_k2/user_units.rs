@@ -66,7 +66,7 @@ pub(super) fn find(ctx: &Ctx) -> Vec<PathBuf> {
 }
 
 /// Whether a user unit would run K2's daemon: enabled (an entry for it in
-/// a `*.wants` folder of the user's units: the user's manager starts it,
+/// a `*.wants` or `*.requires` folder of the user's units: the user's manager starts it,
 /// at login or with linger) or running now (a process in that unit under
 /// the user's manager). A file that is neither is stale: an old install's
 /// leftover, which the move leaves where it is.
@@ -84,7 +84,7 @@ impl UnitState {
 }
 
 /// The state of the user unit file `unit` under `home` (root looks at names
-/// only: the `*.wants` folders' entries, and every process's cgroup line in
+/// only: the `*.wants` and `*.requires` folders' entries, and every process's cgroup line in
 /// /proc, or the test stand-in's). `uid`: the user's, when known, so only
 /// that user's manager counts.
 pub(super) fn state(ctx: &Ctx, home: &Path, uid: Option<u32>, unit: &Path) -> UnitState {
@@ -93,7 +93,7 @@ pub(super) fn state(ctx: &Ctx, home: &Path, uid: Option<u32>, unit: &Path) -> Un
     if let Ok(dirs) = std::fs::read_dir(&units) {
         for d in dirs.flatten() {
             let wants = d.path();
-            if wants.extension().is_some_and(|e| e == "wants") && std::fs::symlink_metadata(wants.join(name)).is_ok() {
+            if wants.extension().is_some_and(|e| e == "wants" || e == "requires") && std::fs::symlink_metadata(wants.join(name)).is_ok() {
                 return UnitState::Live(format!("enabled ({})", wants.join(name).display()));
             }
         }
@@ -167,6 +167,11 @@ mod tests {
         std::os::unix::fs::symlink(&unit, units.join("default.target.wants/k2-daemon.service")).expect("link");
         assert!(matches!(state(&ctx, &home, Some(1001), &unit), UnitState::Live(w) if w.starts_with("enabled")));
         std::fs::remove_file(units.join("default.target.wants/k2-daemon.service")).expect("rm");
+        // Or a *.requires folder.
+        std::fs::create_dir_all(units.join("default.target.requires")).expect("mkdir");
+        std::os::unix::fs::symlink(&unit, units.join("default.target.requires/k2-daemon.service")).expect("link");
+        assert!(matches!(state(&ctx, &home, Some(1001), &unit), UnitState::Live(w) if w.starts_with("enabled")), "a *.requires entry");
+        std::fs::remove_file(units.join("default.target.requires/k2-daemon.service")).expect("rm");
         // Running: a process in the unit under that user's manager.
         std::fs::create_dir_all(d.join("proc/4242")).expect("mkdir");
         std::fs::write(d.join("proc/4242/cgroup"), b"0::/user.slice/user-1001.slice/user@1001.service/app.slice/k2-daemon.service\n").expect("write");

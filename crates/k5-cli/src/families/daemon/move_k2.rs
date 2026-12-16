@@ -1643,8 +1643,9 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let k5_there = std::fs::symlink_metadata(&k5_home).is_ok();
     check_homes(&k2_home, home_choice::k2_home_to_keep(&user.home), home_choice::decide(&user.home), k5_there, &k5_home)?;
     let cmds = commands::plan(&ctx, &user, &rel.version, &k5cli_path, helper_now.is_ok())?;
+    // The skin gateways now, for the plan; scanned again for move.json
+    // (after the database copies) and again right before they are stopped.
     let gws = gateways::find(&unit.exec, user.uid);
-    let gw_apps: Vec<String> = gws.iter().map(|g| g.app.clone()).collect();
     let k2_id = dev_ino(&k2_home);
     let helper_action = match &helper_now {
         Ok(m) if m.file_type().is_symlink() => "left alone (a link: your package manager owns it)",
@@ -1782,7 +1783,8 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let mut record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
     // More keys, before the closing brace: the stale user units left, and
     // the skin gateways the move stops and checks.
-    let mut extra = vec![format!("\"skinGateways\":{}", gateways::json(&gws))];
+    let gws_recorded = gateways::find(&unit.exec, user.uid);
+    let mut extra = vec![format!("\"skinGateways\":{}", gateways::json(&gws_recorded))];
     if !ignored_units.is_empty() {
         let list: Vec<String> = ignored_units.iter().map(|p| jstr(p)).collect();
         extra.push(format!("\"ignoredUserUnits\":[{}]", list.join(",")));
@@ -1819,7 +1821,14 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("Commands: {l}"));
     }
 
-    for l in gateways::stop(&ctx, &user, &gws).map_err(failed)? {
+    // Scanned again here: a gateway started (or one ended) while the
+    // databases were copied and the binaries put in place.
+    let gws_stop = gateways::find(&unit.exec, user.uid);
+    for g in gws_stop.iter().filter(|g| !gws_recorded.iter().any(|r| r.pid == g.pid)) {
+        say(&format!("The skin gateway for App {} (pid {}) started after {MOVE_JSON} was written: stopped too.", g.app, g.pid));
+    }
+    let gw_apps: Vec<String> = gws_stop.iter().map(|g| g.app.clone()).collect();
+    for l in gateways::stop(&ctx, &user, &unit.exec, &gws_stop).map_err(failed)? {
         say(&l);
     }
 
@@ -1956,7 +1965,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         }
     }
     let backs = commands::read_back(get(pairs, "commands"), &sys)?;
-    let gw_recorded = gateways::apps_in(get(pairs, "skinGateways"));
+    let gw_recorded = gateways::apps_in(get(pairs, "skinGateways")).map_err(|e| vec![e])?;
     let Some(old_daemon) = saved.iter().find(|s| s.what == "k2-daemon").map(|s| s.bytes.clone()) else {
         return Err(vec!["The backup has no saved k2-daemon. Nothing was changed.".to_string()]);
     };
@@ -2139,16 +2148,14 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     }
     // The skin gateways running now (K5's, or K2's old ones after a move that
     // stopped early): stopped, so K2 starts them again from its own binary.
+    // Only these are waited for after the restart: an App move.json
+    // recorded whose gateway doesn't run now was stopped or removed since
+    // the move, and K2 has none to start.
     let gws_now = gateways::find(&exec_s, user.uid);
-    for l in gateways::stop(&ctx, &user, &gws_now).map_err(|e| vec![e])? {
+    for l in gateways::stop(&ctx, &user, &exec_s, &gws_now).map_err(|e| vec![e])? {
         say(&l);
     }
-    let mut gw_apps = gw_recorded.clone();
-    for g in &gws_now {
-        if !gw_apps.contains(&g.app) {
-            gw_apps.push(g.app.clone());
-        }
-    }
+    let gw_apps: Vec<String> = gws_now.iter().map(|g| g.app.clone()).collect();
     say(&format!("Restarting {unit_name} ..."));
     let r = systemctl(&ctx, &["restart", unit_name.as_str()]);
     if !r.ok {
@@ -2157,6 +2164,9 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     wait_ready(&ctx, &unit_name, &user.home, false, &k2v, o.wait).map_err(|e| vec![format!("K2 didn't come back: {e}"), format!("Its log: journalctl -u {unit_name} -n 80")])?;
     let gw_lines = gateways::wait_back(&exec_s, user.uid, &gw_apps, 120).map_err(|e| vec![format!("{unit_name} runs {k2v} again, but {e}."), format!("Its log: journalctl -u {unit_name} -n 80")])?;
     for l in gw_lines {
+        say(&format!("  {l}"));
+    }
+    for l in gateways::not_waited(&gw_recorded, &gw_apps, &gateways::find(&exec_s, user.uid), &exec_s) {
         say(&format!("  {l}"));
     }
     // Every saved file is as the backup has it now.
@@ -2604,6 +2614,11 @@ mod tests {
             assert!(record < at(change), "{change} before move.json");
         }
         assert!(!body.contains("\"stop\""), "the move never stops the unit");
+        // The gateways stopped are a scan made after the swap, right before
+        // the stop: none started meanwhile is missed, no ended pid kept.
+        let stop = at("gateways::stop(");
+        let scan = body[..stop].rfind("gateways::find(").expect("a scan before the stop");
+        assert!(at("commands::apply(") < scan, "the gateways stopped were scanned before the swap");
         // The move back: the kernel checks come off before an older root
         // helper goes in, and the commands are checked before the restart.
         let back = &src[src.find("fn back_to_k2(").expect("back")..src.find("#[cfg(test)]\nmod tests").expect("tests")];

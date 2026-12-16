@@ -478,7 +478,10 @@ mod tests {
                 assert!(page.starts_with(&format!("{cli} study server-move — moving a headless Linux server from K2 to K5, in place")), "{page}");
                 assert!(page.contains("K5 keeps K2's ~/.k2 as its home"), "{page}");
                 assert!(page.contains("BEFORE (K2 0.46.18 or newer"), "{page}");
-                for wrong in ["from K5 to K5", "K5 keeps K5's", "~/.k5 as its home", "K2 keeps"] {
+                // After going back, K2's own k5-cli answers: no command the
+                // brand renames on that line.
+                assert!(page.contains("running it with --version still answers with K2's version."), "{page}");
+                for wrong in ["from K5 to K5", "K5 keeps K5's", "~/.k5 as its home", "K2 keeps", "k5 --version still answers"] {
                     assert!(!page.contains(wrong), "{wrong:?} in the move page:\n{page}");
                 }
             }

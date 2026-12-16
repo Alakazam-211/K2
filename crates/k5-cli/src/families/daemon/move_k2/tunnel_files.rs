@@ -39,5 +39,23 @@ pub(super) fn save(ctx: &Ctx, user: &User, k2_home: &Path, backup: &Path) -> Ste
     // SAFETY: getegid has no preconditions.
     let my_gid = unsafe { libc::getegid() };
     std::os::unix::fs::chown(&dir, Some(ctx.me), Some(my_gid)).map_err(|e| fail(format!("chown {} back to root: {e}", dir.display())))?;
+    // Each copy root's, 0600, through the file itself (never following a
+    // name the daemon user could have made a link while it wrote there).
+    for f in &done {
+        let p = dir.join(f);
+        own(&p, ctx.me, my_gid).map_err(|e| fail(format!("hand {} to root: {e}", p.display())))?;
+    }
     Ok(done)
+}
+
+/// Opens `p` without following a link at its name (nor blocking on a
+/// FIFO), checks it is a plain file, and makes it `uid:gid` 0600.
+fn own(p: &Path, uid: u32, gid: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY).open(p)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a plain file"));
+    }
+    std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))
 }

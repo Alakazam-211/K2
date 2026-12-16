@@ -129,9 +129,20 @@ fn setup() -> TestEnv {
          exec /bin/cat\n",
         log = shim_log.display()
     );
+    // agy runs each line typed into its terminal after recording its argv,
+    // so a test can make it hold a presence lock as agy does
+    // (`agy_hold_conversation`).
+    let agy_script = script.replace(
+        "exec /bin/cat\n",
+        "while IFS= read -r line; do eval \"$line\"; done\n",
+    );
     for name in HARNESS_SHIMS {
         let p = shim_dir.join(name);
-        let body = if *name == "cat" { "#!/bin/sh\nexec /bin/cat\n" } else { script.as_str() };
+        let body = match *name {
+            "cat" => "#!/bin/sh\nexec /bin/cat\n",
+            "agy" => agy_script.as_str(),
+            _ => script.as_str(),
+        };
         k2_core::test_env::write_executable(&p, body);
     }
     let env = TestEnv {
@@ -1498,7 +1509,7 @@ async fn antigravity_sidecar_model_brief_list_and_resume() {
 
     // agy pairing binds the conversation agy wrote (`agy_pairing::pair`
     // does exactly this for a tab row); the name follows it.
-    let cid = format!("agy-conv-{}", uuid::Uuid::new_v4());
+    let cid = uuid::Uuid::new_v4().to_string();
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1519,6 +1530,130 @@ async fn antigravity_sidecar_model_brief_list_and_resume() {
         "the pointer is not sent again on resume: {:?}",
         resumed.argv
     );
+}
+
+/// agy's store under the test HOME, with presence locks (as agy 1.5+ keeps).
+fn agy_cli_dir(env: &TestEnv) -> PathBuf {
+    let dir = env.home.join(".gemini").join("antigravity-cli");
+    std::fs::create_dir_all(dir.join("conversations")).expect("agy conversations dir");
+    std::fs::create_dir_all(dir.join("presence")).expect("agy presence dir");
+    dir
+}
+
+/// The live agy of `agent` writes conversation `id` and holds its presence
+/// lock, as agy does once it has a conversation.
+fn agy_hold_conversation(env: &TestEnv, agent: &str, id: &str) {
+    let dir = agy_cli_dir(env);
+    std::fs::write(dir.join("conversations").join(format!("{id}.db")), b"agy").expect("conversation file");
+    let lock = dir.join("presence").join(format!("{id}.lock"));
+    let session = k2_daemon::v2_session_map::lookup_by_agent_name(agent).expect("live agy");
+    session.write(format!("exec 9>'{}'\n", lock.display()).into_bytes());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !lock.exists() {
+        assert!(Instant::now() < deadline, "agy never took {}", lock.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// An agy sidecar stopped and archived before its conversation was paired
+/// left its name on the pane key: `new` on that name opens a fresh agy
+/// (there is no conversation to resume), never `--conversation <pane id>`,
+/// which agy can't find and which would keep its pairing from ever binding
+/// the real one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unpaired_agy_sidecar_reopened_after_archive_starts_fresh() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_ws(&env, &unique("ga"));
+    let before = runs(&env, "agy").len();
+    let v = ok_new(&new_sidecar(d.port, OWNER, &ws, "Notes", "antigravity", Some("# notes\n")));
+    let old_pg = v["paneGroupId"].as_str().expect("pg").to_string();
+    wait_run(&env, "agy", before);
+    let r = stop_sidecar(d.port, OWNER, &ws, "notes", true);
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = post(d.port, "/cli/sidecar/archive", OWNER, &serde_json::json!({ "workspace": ws.handle, "name": "notes" }));
+    assert_eq!(r.status, 200, "archive: {}", r.body);
+    assert!(tab_row(&ws, &old_pg).is_none(), "archive removes the tab row");
+
+    let before = runs(&env, "agy").len();
+    let v = ok_new(&new_sidecar(d.port, OWNER, &ws, "Notes", "antigravity", Some("# notes again\n")));
+    let run = wait_run(&env, "agy", before);
+    assert!(
+        !run.argv.iter().any(|a| a == "--conversation" || a.contains(&old_pg)),
+        "no conversation to resume: {:?}",
+        run.argv
+    );
+    assert!(v["conversationId"].is_null(), "{v}");
+    assert_eq!(v["resumed"], false, "{v}");
+    let pg = v["paneGroupId"].as_str().expect("pg").to_string();
+    assert_ne!(pg, old_pg);
+    assert_eq!(tab_row(&ws, &pg).expect("tab row").session_id, None, "agy pairing binds it later");
+    let at = run.argv.iter().position(|a| a == "--prompt-interactive").expect("--prompt-interactive");
+    assert!(run.argv[at + 1].contains(".k2/sidecars/notes/BRIEF.md"), "{:?}", run.argv);
+}
+
+/// `stop` takes the last look for an agy sidecar's conversation before
+/// the process goes away (as closing its tab does): stopped soon after agy
+/// made its conversation, inside the pairing's backoff, the sidecar still
+/// resumes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_an_agy_sidecar_pairs_its_conversation_first() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_ws(&env, &unique("gs"));
+    agy_cli_dir(&env);
+    let before = runs(&env, "agy").len();
+    let v = ok_new(&new_sidecar(d.port, OWNER, &ws, "Probe", "antigravity", None));
+    let pg = v["paneGroupId"].as_str().expect("pg").to_string();
+    wait_run(&env, "agy", before);
+    let cid = uuid::Uuid::new_v4().to_string();
+    agy_hold_conversation(&env, &format!("tab-{pg}"), &cid);
+    let r = stop_sidecar(d.port, OWNER, &ws, "probe", true);
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(tab_row(&ws, &pg).expect("tab row").session_id.as_deref(), Some(cid.as_str()));
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        assert_eq!(
+            k2_core::workspace_session_handles::resolve_handle(&conn, &ws.id, "probe").expect("handle"),
+            cid,
+            "the name follows the conversation"
+        );
+    }
+    let before = runs(&env, "agy").len();
+    ok_new(&new_sidecar(d.port, OWNER, &ws, "Probe", "antigravity", None));
+    let run = wait_run(&env, "agy", before);
+    assert!(has_pair(&run.argv, "--conversation", &cid), "{:?}", run.argv);
+}
+
+/// `--model` goes on the harness's command line, so it must be a model id
+/// (`valid_model_id`): a flag or anything else is refused before anything
+/// starts or is named.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sidecar_model_must_be_a_model_id() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_ws(&env, &unique("gm"));
+    let before = (runs(&env, "agy").len(), runs(&env, "claude").len());
+    for (harness, model) in [
+        ("antigravity", "--dangerously-skip-permissions"),
+        ("antigravity", "-x"),
+        ("claude", "--settings"),
+        ("claude", "opus extra"),
+        ("antigravity", "a;b"),
+    ] {
+        let body = serde_json::json!({ "workspace": ws.handle, "name": "Modelled", "harness": harness, "model": model });
+        let r = post(d.port, "/cli/sidecar/new", OWNER, &body);
+        assert_eq!((r.status, error_code(&r).as_str()), (400, "bad_request"), "{harness} {model:?}: {}", r.body);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!((runs(&env, "agy").len(), runs(&env, "claude").len()), before, "nothing started");
+    let l = json(&list_sidecars(d.port, OWNER, &ws).body);
+    assert_eq!(l["sidecars"].as_array().expect("sidecars").len(), 0, "{l}");
+    // A model id still goes through.
+    let body = serde_json::json!({ "workspace": ws.handle, "name": "Modelled", "harness": "antigravity", "model": "gemini-4-neon-low" });
+    let v = ok_new(&post(d.port, "/cli/sidecar/new", OWNER, &body));
+    assert_eq!(v["model"], "gemini-4-neon-low");
 }
 
 // ── agent gate (§7.3) ────────────────────────────────────────────────

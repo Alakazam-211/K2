@@ -405,6 +405,13 @@ fn sessions_new_and_stop_as_the_shell_does() {
             1,
         ),
         row(
+            "new: --cli agy (Antigravity)",
+            &["new", "helper", "--cli", "agy", "--model", "gemini-4-neon-high"],
+            vec![ok(made)],
+            0,
+            1,
+        ),
+        row(
             "new: --harness and --json",
             &["new", "helper", "--harness", "pi", "--json"],
             vec![ok(made)],

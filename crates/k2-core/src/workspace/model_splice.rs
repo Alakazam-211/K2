@@ -937,6 +937,11 @@ mod tests {
         assert!(args_look_like_dead_resume("claude", &s(&["--resume=x"])));
         assert!(args_look_like_dead_resume("codex", &s(&["resume", "x"])));
         assert!(args_look_like_dead_resume("pi", &s(&["--session", "x"])));
+        // Antigravity resumes by `--conversation <id>` (and its `-r` alias).
+        assert!(args_look_like_dead_resume("agy", &s(&["--dangerously-skip-permissions", "--conversation", "x"])));
+        assert!(args_look_like_dead_resume("/home/u/.local/bin/agy", &s(&["--conversation=x"])));
+        assert!(args_look_like_dead_resume("agy", &s(&["-r", "x"])));
+        assert!(!args_look_like_dead_resume("agy", &s(&["--model", "m"])));
         assert!(
             !args_look_like_dead_resume("claude", &s(&["--session-id", "x"])),
             "premint --session-id is not resume"

@@ -79,6 +79,10 @@ fn setup() -> TestEnv {
         log = shim_log.display()
     );
     k2_core::test_env::write_executable(&shim_dir.join("claude"), &script);
+    // agy runs each line typed into its terminal, so a test can make it
+    // hold a presence lock as agy does.
+    let agy = script.replace("exec /bin/cat\n", "while IFS= read -r line; do eval \"$line\"; done\n");
+    k2_core::test_env::write_executable(&shim_dir.join("agy"), &agy);
     let prev = ["HOME", "K2_TEST_AGENT_SHIM_DIR", "K2_SIDECAR_CAP", "K2_TEST_TRASH_DIR"]
         .into_iter()
         .map(|k| (k, std::env::var_os(k)))
@@ -516,6 +520,51 @@ async fn the_cap_and_no_moving_a_plain_sidecar_and_bad_input() {
         dunce::canonicalize(ws.path.join(".worktrees/k2-two")).expect("wt"),
         "resumed in its own worktree"
     );
+}
+
+/// `retire` takes the last look for an agy sidecar's conversation before
+/// it stops the process (as closing its tab does), so a retired agy
+/// sidecar's Thread and name stay with the conversation agy made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn retiring_an_agy_worktree_sidecar_pairs_its_conversation_first() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_repo(&env, &unique("ar"));
+    let store = env.home.join(".gemini").join("antigravity-cli");
+    std::fs::create_dir_all(store.join("conversations")).expect("agy conversations dir");
+    std::fs::create_dir_all(store.join("presence")).expect("agy presence dir");
+    let before = run_files(&env).len();
+    let v = ok(post(
+        d.port,
+        "/cli/sidecar/new",
+        OWNER,
+        &json!({ "workspace": ws.handle, "name": "probe", "harness": "antigravity", "worktree": true }),
+    ));
+    let pg = v["paneGroupId"].as_str().expect("pg").to_string();
+    next_run(&env, before);
+    // agy makes its conversation and holds its presence lock.
+    let cid = uuid::Uuid::new_v4().to_string();
+    std::fs::write(store.join("conversations").join(format!("{cid}.db")), b"agy").expect("conversation file");
+    let lock = store.join("presence").join(format!("{cid}.lock"));
+    let session = k2_daemon::v2_session_map::lookup_by_agent_name(&format!("tab-{pg}")).expect("live agy");
+    session.write(format!("exec 9>'{}'\n", lock.display()).into_bytes());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !lock.exists() {
+        assert!(Instant::now() < deadline, "agy never took {}", lock.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    ok(post(d.port, "/cli/sidecar/retire", OWNER, &json!({ "workspace": ws.handle, "name": "probe" })));
+    let sid: Option<String> = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.query_row(
+            "SELECT session_id FROM workspace_tab_sessions WHERE project_id = ?1 AND pane_group_id = ?2",
+            params![ws.id, pg],
+            |r| r.get(0),
+        )
+        .expect("the retired sidecar's tab row")
+    };
+    assert_eq!(sid.as_deref(), Some(cid.as_str()), "paired before the stop");
 }
 
 // ── agents and the HTTP shape ────────────────────────────────────────

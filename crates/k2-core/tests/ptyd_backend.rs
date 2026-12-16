@@ -1150,7 +1150,10 @@ fn a_child_that_stops_reading_bounds_the_daemons_input_and_says_busy() {
     assert!(busy > 0);
     // Each refusal as an I/O error, as the daemon's routes report it.
     use k2_core::terminal::daemon_pty::WriteRefused;
-    assert_eq!(std::io::Error::from(stuck.try_write(b"x".to_vec()).unwrap_err()).kind(), std::io::ErrorKind::WouldBlock);
+    // (A chunk at least as large as the ones refused: the budget has less
+    // room than that left, and nothing drains while the child doesn't read.)
+    let refused = stuck.try_write(vec![b'y'; 64 << 10]).expect_err("a full budget took 64 KiB");
+    assert_eq!(std::io::Error::from(refused).kind(), std::io::ErrorKind::WouldBlock);
     let t = Instant::now();
     stuck.kill();
     assert!(t.elapsed() < Duration::from_secs(5), "kill under input pressure took {:?}", t.elapsed());

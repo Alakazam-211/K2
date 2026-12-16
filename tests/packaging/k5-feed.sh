@@ -93,21 +93,41 @@ EOF
 cat >"$STUBS/curl" <<'EOF'
 #!/usr/bin/env bash
 # k2dl (PUT on $DL_API) and the public web ($WEB_ROOT/<host>/<path>).
-method=GET; out=""; url=""; data=""; hdrs=()
+# -D gets the response headers, -w the status (-f: exit 22 at >= 400).
+# THROTTLE_N > 0: the first THROTTLE_N requests (per method and URL) to a
+# URL matching THROTTLE_MATCH answer 429, with Retry-After: THROTTLE_RA when
+# set. TIME_LOG: one "<epoch seconds> <method> <url>" line per request.
+method=GET; out=""; url=""; data=""; hdrs=(); dump=""; wcode=0; failf=0
 while [ $# -gt 0 ]; do
     case "$1" in
         -X) method="$2"; shift 2 ;;
         -o) out="$2"; shift 2 ;;
-        -w) shift 2 ;;
+        -w) wcode=1; shift 2 ;;
+        -D) dump="$2"; shift 2 ;;
         --data-binary) data="${2#@}"; shift 2 ;;
         -H) hdrs+=("$2"); shift 2 ;;
         --proto|--proto-redir|--max-redirs|--connect-timeout) shift 2 ;;
-        -*) shift ;;
+        -*) case "$1" in --*) ;; *f*) failf=1 ;; esac; shift ;;
         *) url="$1"; shift ;;
     esac
 done
+[ -z "${TIME_LOG:-}" ] || echo "$(python3 -I -c 'import time; print("%.3f" % time.time())') $method $url" >>"$TIME_LOG"
 echo "curl $method $url" >>"$CALL_LOG"
 case "$url" in https://*) ;; *) exit 1 ;; esac
+status() { # status <code> [Retry-After]: the header dump and the -w code
+    [ -z "$dump" ] || { printf 'HTTP/1.1 %s X\r\n' "$1"; [ -z "${2:-}" ] || printf 'Retry-After: %s\r\n' "$2"; printf '\r\n'; } >"$dump"
+    [ "$wcode" -eq 0 ] || printf '%s' "$1"
+}
+if [ "${THROTTLE_N:-0}" -gt 0 ] && [[ "$url" == $THROTTLE_MATCH ]]; then
+    key="$THROTTLE_STATE/$method-$(printf '%s' "$url" | shasum | cut -c1-16)"
+    n="$(cat "$key" 2>/dev/null || echo 0)"
+    if [ "$n" -lt "$THROTTLE_N" ]; then
+        echo $((n + 1)) >"$key"
+        [ -z "$out" ] || printf '{"error":"rate_limited"}' >"$out"
+        if [ "$method" = GET ] && [ "$failf" -eq 1 ]; then exit 22; fi
+        status 429 "${THROTTLE_RA:-}"; exit 0
+    fi
+fi
 if [ "$method" = PUT ]; then
     auth=""; shaw=""
     for h in "${hdrs[@]}"; do
@@ -116,7 +136,7 @@ if [ "$method" = PUT ]; then
             X-Content-SHA256:*) shaw="${h#X-Content-SHA256: }" ;;
         esac
     done
-    reply() { printf '%s' "$2" >"$out"; printf '%s' "$1"; exit 0; }
+    reply() { printf '%s' "$2" >"$out"; status "$1"; exit 0; }
     [ "$auth" = "Authorization: Bearer $DL_TOKEN" ] || reply 401 '{"error":"unauthorized"}'
     [ "$(shasum -a 256 "$data" | awk '{print $1}')" = "$shaw" ] || reply 422 '{"error":"sha_mismatch"}'
     path="${url#"$DL_API"/}"
@@ -137,8 +157,12 @@ if [ "$method" = PUT ]; then
     reply 201 '{}'
 fi
 f="$WEB_ROOT/${url#https://}"
-[ -f "$f" ] || exit 22
+if [ ! -f "$f" ]; then
+    [ "$failf" -eq 0 ] || exit 22
+    printf 'not found' >"$out"; status 404; exit 0
+fi
 cp "$f" "$out"
+status 200
 EOF
 # K2's successor note (k2-successor.sh live, tested in k2-successor.sh):
 # live unless $NOTE_STATE names a file saying otherwise.
@@ -173,7 +197,7 @@ run() { # run [env...] -- args
     set +e
     OUT="$(env PATH="$STUBS:$PATH" CALL_LOG="$LOG" GH_FAKE="$FAKE" GH_WANT_REPO="$REPO" WEB_ROOT="$WEB" \
         DL_API="https://api.dl.test/feeds/k5" K5_DL_API="https://api.dl.test/feeds/k5" DL_TOKEN="tok-123" \
-        DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 \
+        DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 K5_DL_PACE_MS=0 \
         K2_UPDATER_SRC_ROOT="$KEYTREE" K5_FEED_SUCCESSOR_SCRIPT="$STUBS/successor" NOTE_STATE="$WORK/note.live" \
         ${envs[@]+"${envs[@]}"} bash "$R/scripts/k5-feed.sh" "$@" 2>&1)"
     RC=$?
@@ -276,7 +300,7 @@ run "${K5[@]}" K5_DL_TOKEN_FILE="$WORK/badtoken" -- dl "$V" --repo "$REPO"
 refused "a wrong token: 401, refused" "HTTP 401"
 touch "$WORK/dl.down"
 run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
-refused "dl.k5.dev busy: tried 3 times, then refused" "after 3 tries"
+refused "dl.k5.dev busy: tried 6 times, then refused" "after 6 tries"
 rm -f "$WORK/dl.down"
 # A file the public URL doesn't serve back fails the read-back.
 run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
@@ -611,7 +635,7 @@ set +e
 OUT="$(env PATH="$WORK/par-stubs:$PATH" REAL_STUB_CURL="$STUBS/curl" PAR_PUT="$WORK/par-put" PAR_GET="$WORK/par-get" V="$V" \
     CALL_LOG="$LOG" GH_FAKE="$FAKE" GH_WANT_REPO="$REPO" WEB_ROOT="$WEB" \
     DL_API="https://api.dl.test/feeds/k5" K5_DL_API="https://api.dl.test/feeds/k5" DL_TOKEN="tok-123" \
-    DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 \
+    DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 K5_DL_PACE_MS=0 \
     K2_UPDATER_SRC_ROOT="$KEYTREE" K5_FEED_SUCCESSOR_SCRIPT="$STUBS/successor" NOTE_STATE="$WORK/note.live" \
     K2_BRAND_DIR=brand/k5 K5_DL_TOKEN_FILE="$WORK/token" \
     bash "$R/scripts/k5-feed.sh" dl "$V" --repo "$REPO" 2>&1)"
@@ -619,6 +643,48 @@ RC=$?
 set -e
 [ "$RC" -eq 0 ] && ok "dl runs versioned PUTs and GET read-backs concurrently (rendezvous barrier passed) while pointers stay last" \
     || { bad "dl parallel rendezvous (exit $RC)"; show "$OUT"; }
+
+echo "== dl under k2dl's rate limit: 429 + Retry-After, and pacing =="
+# k2dl answers 429 (Retry-After) past its per-IP limits. Each of the app
+# archive's PUT and read-back GET is refused 3 times first: put and fetch
+# must try again (fetch used to fail at the first 429), and wait the
+# Retry-After (1 s; the backoff is 0 here, so only Retry-After can space them).
+mkdir -p "$WORK/throttle"
+rm -rf "$WEB"; mkdir -p "$WEB"; release "$V"
+: >"$WORK/times.log"
+run "${K5[@]}" "${TOK[@]}" THROTTLE_N=3 THROTTLE_RA=1 THROTTLE_STATE="$WORK/throttle" TIME_LOG="$WORK/times.log" \
+    'THROTTLE_MATCH=*/K5.app.tar.gz' -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "429 three times on a PUT and a GET: tried again, dl went through" || { bad "throttled dl: exit $RC"; show "$OUT"; }
+[ "$(grep -c '^curl PUT https://api.dl.test/feeds/k5/download/v0.47.0/K5.app.tar.gz$' "$LOG")" = 4 ] \
+    && [ "$(grep -c '^curl GET https://dl.k5.dev/k5/releases/download/v0.47.0/K5.app.tar.gz$' "$LOG")" -ge 4 ] \
+    && ok "  (the PUT and the GET each 3 x 429 then 200)" || { bad "throttled tries"; show "$(cat "$LOG")"; }
+python3 -I - "$WORK/times.log" <<'PY' && ok "  (each retry waited the Retry-After: >= 1 s apart)" || bad "Retry-After not honoured"
+import sys
+by = {}
+for line in open(sys.argv[1]):
+    t, m, u = line.split()
+    if u.endswith("/K5.app.tar.gz") and "/v0.47.0/" in u:
+        by.setdefault(m, []).append(float(t))
+assert set(by) == {"PUT", "GET"}, by
+for m, ts in by.items():
+    gaps = [b - a for a, b in zip(ts[:4], ts[1:4])]
+    assert len(gaps) == 3 and min(gaps) >= 0.95, (m, gaps)
+PY
+# Pacing: K5_DL_PACE_MS between the starts of all k2dl requests, PUTs and
+# read-backs together, across the parallel workers.
+rm -rf "$WEB"; mkdir -p "$WEB"; release "$V"
+: >"$WORK/times.log"
+run "${K5[@]}" "${TOK[@]}" K5_DL_PACE_MS=300 K5_DL_JOBS=4 TIME_LOG="$WORK/times.log" -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "paced dl: exit 0" || { bad "paced dl: exit $RC"; show "$OUT"; }
+python3 -I - "$WORK/times.log" <<'PY' && ok "  (every k2dl request started >= ~300 ms after the one before, PUT and GET)" || bad "not paced"
+import sys
+ts = sorted(float(l.split()[0]) for l in open(sys.argv[1]) if "dl.k5.dev/" in l or "api.dl.test/" in l)
+gaps = [b - a for a, b in zip(ts, ts[1:])]
+assert len(ts) >= 20, len(ts)
+assert min(gaps) >= 0.2, sorted(gaps)[:5]
+PY
+run "${K5[@]}" "${TOK[@]}" K5_DL_PACE_MS=fast -- dl "$V" --repo "$REPO"
+refused "a K5_DL_PACE_MS that isn't a number is refused" "K5_DL_PACE_MS must be"
 
 echo ""
 echo "k5-feed: $pass passed, $fail failed"

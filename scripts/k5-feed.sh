@@ -166,9 +166,64 @@ brand() {
         || die "the brand's feeds must end in latest.json and daemon-latest.json"
 }
 
+# k2dl limits each client IP (requests per minute, with a burst, and
+# concurrent downloads) and answers 429 with Retry-After past them. So every
+# k2dl request (put and fetch, across the parallel workers) is paced:
+# K5_DL_PACE_MS (default 700, 0 = off) between request starts, one shared
+# slot file in $WORK. A 429 or 5xx is tried again, up to 6 tries in all,
+# waiting the server's Retry-After (integer seconds, at most 60) when it
+# sends one, else try x K5_DL_BACKOFF seconds.
+DL_TRIES=6
+
+# dl_pace: wait for this request's start slot (K5_DL_PACE_MS after the last).
+dl_pace() {
+    local ms="${K5_DL_PACE_MS:-700}" s
+    [ "$ms" -gt 0 ] || return 0
+    s="$(python3 -I - "$WORK/dl-pace" "$ms" <<'PY'
+import fcntl, sys, time
+path, ms = sys.argv[1], int(sys.argv[2])
+with open(path, "a+") as f:
+    fcntl.flock(f, fcntl.LOCK_EX)
+    f.seek(0)
+    raw = f.read().strip()
+    now = time.time()
+    start = max(now, float(raw) if raw else 0.0)
+    f.seek(0); f.truncate(); f.write(repr(start + ms / 1000.0)); f.flush()
+    print("%.3f" % (start - now))
+PY
+)" || return 1
+    sleep "$s"
+}
+
+# retry_wait <header file> <try>: seconds to wait before the next try: the
+# last response's Retry-After (integer seconds, capped at 60), else
+# try x K5_DL_BACKOFF.
+retry_wait() {
+    local ra
+    ra="$(awk '/^HTTP\//{v=""} tolower($1)=="retry-after:"{v=$2} END{print v}' "$1" 2>/dev/null | tr -d '\r')"
+    case "$ra" in
+        ''|*[!0-9]*) echo $(($2 * ${K5_DL_BACKOFF:-5})) ;;
+        *) if [ "${#ra}" -gt 2 ] || [ "$ra" -gt 60 ]; then echo 60; else echo $((10#$ra)); fi ;;
+    esac
+}
+
 # fetch <url> <file>: a public URL, https only (redirects too), as clients do.
+# Paced; 429 and 5xx are tried again (above); anything else fails at once.
 fetch() {
-    curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 10 --connect-timeout 20 -o "$2" "$1"
+    local url="$1" out="$2" code try=1 hdr
+    hdr="$(mktemp "$WORK/hdr.XXXXXX")" || return 1
+    while :; do
+        dl_pace || { rm -f "$hdr"; return 1; }
+        code="$(curl -sSL --proto '=https' --proto-redir '=https' --max-redirs 10 --connect-timeout 20 \
+            -D "$hdr" -o "$out" -w '%{http_code}' "$url")" || code="000"
+        case "$code" in
+            2??) rm -f "$hdr"; return 0 ;;
+            429|5??)
+                [ "$try" -lt "$DL_TRIES" ] || { echo "  ✗ $url: HTTP $code after $try tries" >&2; rm -f "$hdr"; return 1; }
+                sleep "$(retry_wait "$hdr" "$try")"; try=$((try + 1)) ;;
+            *) rm -f "$hdr"; return 1 ;;
+        esac
+    done
 }
 
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
@@ -311,23 +366,26 @@ content_type() {
 
 # put <api path> <file>: one k2dl upload (PUT, sha256-checked by the host).
 # 200/201 ok (the same bytes again is 200); anything else is said and fails.
-# 429 and 5xx are tried again (3 times, backing off). Uses a per-call temp
-# body file so bounded parallel uploads never collide.
+# 429, 5xx and no answer are tried again (paced, up to 6 tries, waiting the
+# Retry-After: see dl_pace). Uses per-call temp body and header files so
+# bounded parallel uploads never collide.
 put() {
-    local path="$1" file="$2" code try=1 body
+    local path="$1" file="$2" code try=1 body hdr
     body="$(mktemp "$WORK/put.XXXXXX")" || return 1
+    hdr="$(mktemp "$WORK/hdr.XXXXXX")" || { rm -f "$body"; return 1; }
     while :; do
+        dl_pace || { rm -f "$body" "$hdr"; return 1; }
         code="$(curl -sS -X PUT --proto '=https' --data-binary @"$file" \
             -H @"$AUTH" -H "Content-Type: $(content_type "$file")" -H "X-Content-SHA256: $(sha "$file")" \
-            -o "$body" -w '%{http_code}' "$API/$path")" || code="000"
+            -D "$hdr" -o "$body" -w '%{http_code}' "$API/$path")" || code="000"
         case "$code" in
-            200|201) rm -f "$body"; return 0 ;;
+            200|201) rm -f "$body" "$hdr"; return 0 ;;
             429|5??|000)
-                [ "$try" -lt 3 ] || { echo "  ✗ $path: HTTP $code after $try tries" >&2; rm -f "$body"; return 1; }
-                sleep $((try * ${K5_DL_BACKOFF:-5})); try=$((try + 1)) ;;
+                [ "$try" -lt "$DL_TRIES" ] || { echo "  ✗ $path: HTTP $code after $try tries" >&2; rm -f "$body" "$hdr"; return 1; }
+                sleep "$(retry_wait "$hdr" "$try")"; try=$((try + 1)) ;;
             *)
                 echo "  ✗ $path: HTTP $code $(head -c 300 "$body" 2>/dev/null | tr '\n' ' ')" >&2
-                rm -f "$body"; return 1 ;;
+                rm -f "$body" "$hdr"; return 1 ;;
         esac
     done
 }
@@ -494,8 +552,10 @@ dl)
     AUTH="$WORK/auth.hdr"
     (umask 077; printf 'Authorization: Bearer %s\n' "$(tr -d ' \r\n' <"$K5_DL_TOKEN_FILE")" >"$AUTH")
     export WORK AUTH API DIR DOWNLOADS VERSION
-    export K5_DL_BACKOFF="${K5_DL_BACKOFF:-5}"
-    export -f content_type sha put fetch
+    export K5_DL_BACKOFF="${K5_DL_BACKOFF:-5}" K5_DL_PACE_MS="${K5_DL_PACE_MS:-700}" DL_TRIES
+    case "$K5_DL_PACE_MS" in ''|*[!0-9]*) die "K5_DL_PACE_MS must be a whole number of milliseconds (got '$K5_DL_PACE_MS')" ;; esac
+    case "$K5_DL_BACKOFF" in ''|*[!0-9]*) die "K5_DL_BACKOFF must be a whole number of seconds (got '$K5_DL_BACKOFF')" ;; esac
+    export -f content_type sha put fetch dl_pace retry_wait
     bad=0
     if ! printf '%s\n' "$files" | xargs -P "$DL_JOBS" -n 1 "${BASH:-bash}" -c '
         f="$1"

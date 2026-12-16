@@ -3,8 +3,8 @@
 // The Home | Server top bar is on by default (0.47.5): an unset switch is on,
 // '0' on this computer turns it off (the earlier bar), '1' is on. It still
 // never applies where Zen doesn't exist: the hosted web client, a Focus
-// window or a ticket window. Settings → General → This computer → "Home and
-// Server top bar" is the switch, shown only where the bar can apply.
+// window or a ticket window. Settings → General → Troubleshooting → "Home
+// and Server top bar" is the switch, shown only where the bar can apply.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'

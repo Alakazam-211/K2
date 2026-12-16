@@ -168,6 +168,10 @@ export function SendFeedbackRows(): React.JSX.Element | null {
   }, [cardOpen, scope, supported])
 
   if (!supported) return null
+  // No rows yet (loading), or none for this login (a Member on a server
+  // without agent reports or a remembered choice): the heading, its line and
+  // the button stay, with no empty card under them.
+  const hasRows = !!error || (!!s && (s.rememberDiagnostics !== null || s.canEdit || !!s.agentReports))
   return (
     <div data-settings-group="send-feedback" data-testid="general-send-feedback-group">
       <SettingsGroup
@@ -179,6 +183,7 @@ export function SendFeedbackRows(): React.JSX.Element | null {
           </Button>
         }
         card
+        state={hasRows ? undefined : <></>}
       >
       {s && s.rememberDiagnostics !== null ? (
         <Row
@@ -201,15 +206,10 @@ export function SendFeedbackRows(): React.JSX.Element | null {
       {s && s.agentReports ? (
         <AgentReportsRows r={s.agentReports} canEdit={s.canEdit} onSave={(a, ids) => void saveAnswer(a, ids)} />
       ) : null}
+      {/* An older daemon (no agent reports): its two agent switches, under
+          the one "Allow sending" row above. */}
       {s && s.canEdit && !s.agentReports ? (
         <>
-          <Row
-            id="enabled"
-            label={`Allow sending feedback to ${PRODUCT_NAME}`}
-            hint="Off: the button only offers Copy as text. Air-gap always turns it off."
-            checked={s.enabled}
-            onChange={(v) => void save({ enabled: v })}
-          />
           <Row
             id="agents"
             label={`Agents may send feedback to ${PRODUCT_NAME}`}

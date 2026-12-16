@@ -2,7 +2,8 @@
 # Offline stubbed tests for scripts/ci/test-sharded.sh.
 # Uses a stub compute CLI in a temp directory — submits zero real jobs.
 set -euo pipefail
-unset K2_COMPUTE_AVOID K2_BIN TEST_SHARDED_POLL_SLEEP K2_JOB_CPUS || true
+unset K2_COMPUTE_AVOID K2_BIN TEST_SHARDED_POLL_SLEEP K2_JOB_CPUS \
+      TEST_SHARDED_CANCEL_VERIFY_ATTEMPTS TEST_SHARDED_CANCEL_VERIFY_SLEEP || true
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -27,10 +28,7 @@ case "${2:-}" in
     run)
         n=$(( $(cat "$STUB_DIR/count" 2>/dev/null || echo 0) + 1 ))
         echo "$n" > "$STUB_DIR/count"
-        if [ "${STUB_SUBMIT_SLEEP_ON:-0}" = "$n" ]; then
-            touch "$STUB_DIR/submitting-$n"
-            sleep "${STUB_SUBMIT_SLEEP_SECS:-1}"
-        fi
+        job="$(printf 'job-%03d-shard' "$n")"
         if [ "${STUB_SUBMIT_FAIL_ON:-0}" = "$n" ]; then
             echo '{"error":"queue_full"}' >&2
             exit 3
@@ -43,9 +41,34 @@ case "${2:-}" in
             printf '{"job":null}\n'
             exit 0
         fi
-        job="$(printf 'job-%03d-shard' "$n")"
         printf '%s\n' "$*" > "$STUB_DIR/$job.args"
-        printf '{"job":"%s"}\n' "$job"
+        if [ "${STUB_SUBMIT_PRINT_THEN_SLEEP_ON:-0}" = "$n" ]; then
+            if [ "${STUB_SUBMIT_JSON:-0}" = "1" ]; then
+                printf '{"job":"%s"}\n' "$job"
+            else
+                printf '%s\n' "$job"
+            fi
+            touch "$STUB_DIR/submitting-$n"
+            sleep "${STUB_SUBMIT_SLEEP_SECS:-0.8}"
+            if [ "${STUB_SUBMIT_NONZERO_AFTER_PRINT:-0}" = "$n" ]; then
+                echo '{"error":"post_submit_get_failed"}' >&2
+                exit 3
+            fi
+            exit 0
+        fi
+        if [ "${STUB_SUBMIT_SLEEP_ON:-0}" = "$n" ]; then
+            touch "$STUB_DIR/submitting-$n"
+            sleep "${STUB_SUBMIT_SLEEP_SECS:-0.8}"
+        fi
+        if [ "${STUB_SUBMIT_JSON:-0}" = "1" ]; then
+            printf '{"job":"%s"}\n' "$job"
+        else
+            printf '%s\n' "$job"
+        fi
+        if [ "${STUB_SUBMIT_NONZERO_AFTER_PRINT:-0}" = "$n" ]; then
+            echo '{"error":"post_submit_get_failed"}' >&2
+            exit 3
+        fi
         ;;
     wait)
         wn=$(( $(cat "$STUB_DIR/wait_count" 2>/dev/null || echo 0) + 1 ))
@@ -65,8 +88,23 @@ case "${2:-}" in
         idx="${job#job-}"
         idx="${idx%%-*}"
         idx=$((10#$idx))
+        if [ -f "$STUB_DIR/$job.cancelled_state" ]; then
+            printf '{"job":"%s","node":"node-%d","state":"cancelled","exit":null,"durationSecs":5}\n' "$job" "$idx"
+            exit 0
+        fi
         if [ "${STUB_KEEP_RUNNING:-0}" = "1" ]; then
             printf '{"job":"%s","node":"node-1","state":"running","exit":null,"durationSecs":5}\n' "$job"
+            exit 0
+        fi
+        if [ "${STUB_PREPARING_ONCE_SHARD:-0}" = "$idx" ]; then
+            wn="$(cat "$STUB_DIR/wait_count" 2>/dev/null || echo 0)"
+            if [ "$wn" -lt 2 ]; then
+                printf '{"job":"%s","node":"node-%d","state":"preparing","exit":null,"durationSecs":3}\n' "$job" "$idx"
+                exit 0
+            fi
+        fi
+        if [ "${STUB_PREPARING_ALWAYS_SHARD:-0}" = "$idx" ]; then
+            printf '{"job":"%s","node":"node-%d","state":"preparing","exit":null,"durationSecs":3}\n' "$job" "$idx"
             exit 0
         fi
         if [ "${STUB_WAIT_FAIL_ONCE:-0}" = "1" ]; then
@@ -123,6 +161,11 @@ case "${2:-}" in
             exit 3
         fi
         echo "$job" >> "$STUB_DIR/cancelled"
+        # Deferred cancel: CLI exits 0 ("delivered when node reconnects") while
+        # job state stays running until the node reconnects.
+        if [ "${STUB_CANCEL_DEFERRED:-}" != "$job" ]; then
+            touch "$STUB_DIR/$job.cancelled_state"
+        fi
         echo '{"ok":true}'
         ;;
     *)
@@ -141,18 +184,21 @@ new_case() {
     mkdir -p "$CASE_DIR"
     export STUB_DIR="$CASE_DIR"
     export STUB_CALLS="$CASE_DIR/calls.log"
+    export TEST_SHARDED_CANCEL_VERIFY_SLEEP=0
     : > "$STUB_CALLS"
     unset STUB_SUBMIT_FAIL_ON STUB_SUBMIT_SLEEP_ON STUB_SUBMIT_SLEEP_SECS \
+          STUB_SUBMIT_PRINT_THEN_SLEEP_ON STUB_SUBMIT_NONZERO_AFTER_PRINT STUB_SUBMIT_JSON \
           STUB_SUBMIT_EMPTY_JOB STUB_SUBMIT_NULL_JOB \
           STUB_WAIT_SLEEP STUB_WAIT_FAIL_ONCE STUB_KEEP_RUNNING \
+          STUB_PREPARING_ONCE_SHARD STUB_PREPARING_ALWAYS_SHARD \
           STUB_FAIL_SHARD STUB_OPEN_OTHER_THAN STUB_UNKNOWN_STATE_SHARD \
           STUB_RUST_EMPTY STUB_RUST_ONLY_SHARD STUB_RUST_PASS_LOGS \
-          STUB_CANCEL_ALWAYS_FAIL TEST_SHARDED_POLL_SLEEP || true
+          STUB_CANCEL_ALWAYS_FAIL STUB_CANCEL_DEFERRED TEST_SHARDED_POLL_SLEEP || true
 }
 
 echo "test-sharded.sh (offline stubbed):"
 
-# 1. Vitest 4-shard happy path + K2_COMPUTE_AVOID + repeatable --avoid expansion & dedup
+# 1. Vitest 4-shard happy path + direct --detach (no --json) + --avoid dedup
 new_case vitest-ok
 rc=0
 K2_COMPUTE_AVOID="node-a,node-b node-c" bash "$WRAPPER" \
@@ -161,6 +207,8 @@ K2_COMPUTE_AVOID="node-a,node-b node-c" bash "$WRAPPER" \
     --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 || rc=$?
 if [ "$rc" = 0 ] \
     && [ "$(grep -c '^compute run ' "$STUB_CALLS")" = 4 ] \
+    && grep -q -- '--detach -- ' "$CASE_DIR/job-001-shard.args" \
+    && ! grep -q -- '--json' "$CASE_DIR/job-001-shard.args" \
     && grep -q -- '--shard=1/4 --minWorkers=1 --maxWorkers=4' "$CASE_DIR/job-001-shard.args" \
     && grep -q -- '--shard=2/4 --minWorkers=1 --maxWorkers=4' "$CASE_DIR/job-002-shard.args" \
     && grep -q -- '--shard=3/4 --minWorkers=1 --maxWorkers=4' "$CASE_DIR/job-003-shard.args" \
@@ -169,9 +217,20 @@ if [ "$rc" = 0 ] \
     && grep -q -- '--cpus 4 --mem 6G --needs node@22,bun' "$CASE_DIR/job-001-shard.args" \
     && ! grep -q -- '--cache' "$STUB_CALLS" \
     && grep -q 'PASS (4/4 shards passed' "$CASE_DIR/out.log"; then
-    ok "vitest 4 shards: exact --shard=I/4, --avoid dedup expansion, defaults, no --cache"
+    ok "vitest 4 shards: direct --detach (no --json), exact --shard=I/4, --avoid dedup, defaults, no --cache"
 else
     bad "vitest-ok" "rc=$rc calls=$(cat "$STUB_CALLS") out=$(cat "$CASE_DIR/out.log")"
+fi
+
+# 1b. JSON submit output compatibility ({"job":"..."})
+new_case submit-json-compat
+export STUB_SUBMIT_JSON=1
+rc=0
+bash "$WRAPPER" --suite vitest --shards 2 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 || rc=$?
+if [ "$rc" = 0 ] && grep -q 'PASS (2/2 shards passed' "$CASE_DIR/out.log"; then
+    ok "parses JSON {\"job\":\"...\"} submit output for compatibility"
+else
+    bad "submit-json-compat" "rc=$rc out=$(cat "$CASE_DIR/out.log")"
 fi
 
 # 2. Leading-zero numeric values refused loudly (zero jobs submitted)
@@ -294,8 +353,7 @@ touch "$CASE_DIR/cwd/node-alpha" "$CASE_DIR/cwd/node-beta"
 rc=0
 (cd "$CASE_DIR/cwd" && K2_COMPUTE_AVOID="node-*" bash "$WRAPPER" --suite vitest --shards 1 --sha "$SHA" --k2-bin "$STUB") \
     > "$CASE_DIR/out.log" 2>&1 || rc=$?
-if [ "$rc" = 0 ] && grep -q -- '--avoid node-\* ' "$CASE_DIR/job-001-shard.args" 2>/dev/null \
-    || { [ "$rc" = 0 ] && grep -Fq -- '--avoid node-* ' "$CASE_DIR/job-001-shard.args"; }; then
+if [ "$rc" = 0 ] && grep -Fq -- '--avoid node-* ' "$CASE_DIR/job-001-shard.args"; then
     ok "K2_COMPUTE_AVOID does not expand shell globs"
 else
     bad "avoid-noglob" "rc=$rc args=$(cat "$CASE_DIR/job-001-shard.args" 2>/dev/null || echo none)"
@@ -328,7 +386,36 @@ else
     bad "fail-agg" "rc=$rc out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 11. Unknown state with endedAt:null + tabs/newlines in reason treated as terminal error
+# 11. Authoritative open state 'preparing': shard 1 done, shard 2 preparing -> polls again and passes
+new_case preparing-polls-again
+export STUB_PREPARING_ONCE_SHARD=2
+export TEST_SHARDED_POLL_SLEEP=0.05
+rc=0
+bash "$WRAPPER" --suite vitest --shards 2 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 || rc=$?
+if [ "$rc" = 0 ] \
+    && [ "$(cat "$CASE_DIR/wait_count")" = 2 ] \
+    && grep -q 'PASS (2/2 shards passed' "$CASE_DIR/out.log"; then
+    ok "preparing is treated as open: shard 2 polls again and passes once done"
+else
+    bad "preparing-polls-again" "rc=$rc waits=$(cat "$CASE_DIR/wait_count" 2>/dev/null || echo 0) out=$(cat "$CASE_DIR/out.log")"
+fi
+
+# 12. --fail-fast with shard 1 failed and shard 2 in 'preparing': cancels shard 2
+new_case preparing-fail-fast
+export STUB_FAIL_SHARD=1
+export STUB_PREPARING_ALWAYS_SHARD=2
+rc=0
+bash "$WRAPPER" --suite vitest --shards 2 --sha "$SHA" --fail-fast --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 || rc=$?
+if [ "$rc" = 1 ] \
+    && [ -f "$CASE_DIR/cancelled" ] \
+    && grep -q 'job-002-shard' "$CASE_DIR/cancelled" \
+    && grep -q 'confirmed terminal state for 1 shard job(s)' "$CASE_DIR/out.log"; then
+    ok "--fail-fast cancels shard 2 when shard 2 is in preparing state"
+else
+    bad "preparing-fail-fast" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
+fi
+
+# 13. Unknown state with endedAt:null + tabs/newlines in reason treated as terminal error
 new_case unknown-state
 export STUB_UNKNOWN_STATE_SHARD=2
 rc=0
@@ -339,7 +426,7 @@ else
     bad "unknown-state" "rc=$rc out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 12. Early compute wait error backs off via TEST_SHARDED_POLL_SLEEP and completes cleanly
+# 14. Early compute wait error backs off via TEST_SHARDED_POLL_SLEEP and completes cleanly
 new_case wait-backoff
 export STUB_WAIT_FAIL_ONCE=1
 export TEST_SHARDED_POLL_SLEEP=0.1
@@ -351,7 +438,7 @@ else
     bad "wait-backoff" "rc=$rc waits=$(cat "$CASE_DIR/wait_count" 2>/dev/null || echo 0) out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 13. Cancels remaining jobs cleanly on SIGTERM
+# 15. Cancels remaining jobs cleanly on SIGTERM (requests + verifies terminal state)
 new_case sigterm-cancel
 export STUB_WAIT_SLEEP=30
 export STUB_KEEP_RUNNING=1
@@ -367,15 +454,40 @@ wait "$WPID" || rc=$?
 if [ "$rc" != 0 ] \
     && [ -f "$CASE_DIR/cancelled" ] \
     && [ "$(wc -l < "$CASE_DIR/cancelled" | tr -d ' ')" = 3 ] \
-    && grep -q 'job-001-shard' "$CASE_DIR/cancelled" \
-    && grep -q 'job-002-shard' "$CASE_DIR/cancelled" \
-    && grep -q 'job-003-shard' "$CASE_DIR/cancelled"; then
-    ok "SIGTERM cancels all 3 open shard jobs cleanly and exits non-zero ($rc)"
+    && grep -q 'requested cancel for 3 open shard job(s)' "$CASE_DIR/out.log" \
+    && grep -q 'confirmed terminal state for 3 shard job(s)' "$CASE_DIR/out.log"; then
+    ok "SIGTERM requests cancel and confirms terminal state for all 3 open shards ($rc)"
 else
     bad "sigterm-cancel" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 14. Failed cancel reports unresolved job ID loudly, never marks it cancelled, and retries on cleanup
+# 16. Deferred cancel (cancel exits 0, but compute get stays running):
+# reports requested vs unresolved with exact job ID, does NOT mark ended, retries on cleanup
+new_case deferred-cancel
+export STUB_WAIT_SLEEP=30
+export STUB_KEEP_RUNNING=1
+export STUB_CANCEL_DEFERRED="job-002-shard"
+bash "$WRAPPER" --suite vitest --shards 2 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 &
+WPID=$!
+for _ in $(seq 50); do
+    [ -f "$CASE_DIR/waiting" ] && break
+    sleep 0.1
+done
+kill -TERM "$WPID" 2>/dev/null || true
+rc=0
+wait "$WPID" || rc=$?
+attempts2="$(cat "$CASE_DIR/cancel_attempts.job-002-shard" 2>/dev/null || echo 0)"
+if [ "$rc" != 0 ] \
+    && grep -q 'requested cancel for 2 open shard job(s)' "$CASE_DIR/out.log" \
+    && grep -q 'confirmed terminal state for 1 shard job(s)' "$CASE_DIR/out.log" \
+    && grep -q 'WARNING: unresolved shard job job-002-shard (shard 2/2, state=running)' "$CASE_DIR/out.log" \
+    && [ "$attempts2" -ge 2 ]; then
+    ok "deferred cancel reports request vs unresolved job ID (state=running) and retries on cleanup ($attempts2 attempts)"
+else
+    bad "deferred-cancel" "rc=$rc attempts2=$attempts2 out=$(cat "$CASE_DIR/out.log")"
+fi
+
+# 17. Failed cancel reports unresolved job ID loudly, never marks it ended, and retries on cleanup
 new_case failed-cancel
 export STUB_WAIT_SLEEP=30
 export STUB_KEEP_RUNNING=1
@@ -391,7 +503,8 @@ rc=0
 wait "$WPID" || rc=$?
 attempts2="$(cat "$CASE_DIR/cancel_attempts.job-002-shard" 2>/dev/null || echo 0)"
 if [ "$rc" != 0 ] \
-    && grep -q 'WARNING: failed to cancel shard 2/2 job job-002-shard' "$CASE_DIR/out.log" \
+    && grep -q 'WARNING: cancel request failed for shard 2/2 job job-002-shard' "$CASE_DIR/out.log" \
+    && grep -q 'WARNING: unresolved shard job job-002-shard (shard 2/2, state=running)' "$CASE_DIR/out.log" \
     && grep -q 'job-001-shard' "$CASE_DIR/cancelled" \
     && ! grep -q 'job-002-shard' "$CASE_DIR/cancelled" \
     && [ "$attempts2" -ge 3 ]; then
@@ -400,18 +513,19 @@ else
     bad "failed-cancel" "rc=$rc attempts2=$attempts2 out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 15. Interrupted submit (SIGTERM arrives while shard 2 compute run is in flight):
-# defers signal until shard 2 is recorded in jobs.tsv, then cancels BOTH shard 1 and shard 2!
-new_case interrupted-submit
-export STUB_SUBMIT_SLEEP_ON=2
-export STUB_SUBMIT_SLEEP_SECS=0.8
-bash "$WRAPPER" --suite vitest --shards 3 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 &
+# 18. Process-group SIGTERM during shard 2 submit (normal exit after printing ID):
+# submit child is protected from group TERM, records shard 2, and cancels BOTH shards 1 and 2
+new_case pgid-sigterm-submit
+export STUB_SUBMIT_PRINT_THEN_SLEEP_ON=2
+export STUB_SUBMIT_SLEEP_SECS=0.5
+python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+    bash "$WRAPPER" --suite vitest --shards 3 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 &
 WPID=$!
-for _ in $(seq 50); do
+for _ in $(seq 60); do
     [ -f "$CASE_DIR/submitting-2" ] && break
     sleep 0.05
 done
-kill -TERM "$WPID" 2>/dev/null || true
+kill -TERM -- "-$WPID" 2>/dev/null || true
 rc=0
 wait "$WPID" || rc=$?
 if [ "$rc" = 143 ] \
@@ -420,12 +534,55 @@ if [ "$rc" = 143 ] \
     && grep -q 'job-001-shard' "$CASE_DIR/cancelled" \
     && grep -q 'job-002-shard' "$CASE_DIR/cancelled" \
     && [ ! -f "$CASE_DIR/job-003-shard.args" ]; then
-    ok "SIGTERM during shard 2 submit defers until shard 2 is recorded, then cancels shards 1-2 and skips shard 3"
+    ok "process-group SIGTERM during shard 2 submit protects child, records shard 2, and cancels shards 1-2"
 else
-    bad "interrupted-submit" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
+    bad "pgid-sigterm-submit" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 16. Cancels already-submitted shards on submit failure (shard 3 fails)
+# 19. Process-group SIGTERM + nonzero submit exit after printing shard 2 ID:
+# recovers issued job ID from stdout even on nonzero exit and cancels BOTH shards 1 and 2
+new_case pgid-sigterm-nonzero-submit
+export STUB_SUBMIT_PRINT_THEN_SLEEP_ON=2
+export STUB_SUBMIT_NONZERO_AFTER_PRINT=2
+export STUB_SUBMIT_SLEEP_SECS=0.5
+python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+    bash "$WRAPPER" --suite vitest --shards 3 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 &
+WPID=$!
+for _ in $(seq 60); do
+    [ -f "$CASE_DIR/submitting-2" ] && break
+    sleep 0.05
+done
+kill -TERM -- "-$WPID" 2>/dev/null || true
+rc=0
+wait "$WPID" || rc=$?
+if [ "$rc" = 143 ] \
+    && [ -f "$CASE_DIR/cancelled" ] \
+    && [ "$(wc -l < "$CASE_DIR/cancelled" | tr -d ' ')" = 2 ] \
+    && grep -q 'job-001-shard' "$CASE_DIR/cancelled" \
+    && grep -q 'job-002-shard' "$CASE_DIR/cancelled" \
+    && [ ! -f "$CASE_DIR/job-003-shard.args" ]; then
+    ok "process-group SIGTERM + nonzero exit after printing ID still recovers and cancels shards 1-2"
+else
+    bad "pgid-sigterm-nonzero-submit" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
+fi
+
+# 20. Standalone nonzero submit exit after printing shard 2 ID (no signal):
+# recovers issued shard 2 ID and cancels BOTH shards 1 and 2 on failure cleanup
+new_case nonzero-after-id-submit
+export STUB_SUBMIT_NONZERO_AFTER_PRINT=2
+rc=0
+bash "$WRAPPER" --suite vitest --shards 3 --sha "$SHA" --k2-bin "$STUB" > "$CASE_DIR/out.log" 2>&1 || rc=$?
+if [ "$rc" = 1 ] \
+    && [ -f "$CASE_DIR/cancelled" ] \
+    && [ "$(wc -l < "$CASE_DIR/cancelled" | tr -d ' ')" = 2 ] \
+    && grep -q 'job-001-shard' "$CASE_DIR/cancelled" \
+    && grep -q 'job-002-shard' "$CASE_DIR/cancelled"; then
+    ok "nonzero submit exit after printing shard 2 ID recovers and cancels shards 1-2"
+else
+    bad "nonzero-after-id-submit" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
+fi
+
+# 21. Cancels already-submitted shards on submit failure (shard 3 fails with no ID)
 new_case submit-fail-cancel
 export STUB_SUBMIT_FAIL_ON=3
 rc=0
@@ -440,7 +597,7 @@ else
     bad "submit-fail-cancel" "rc=$rc cancelled=$(cat "$CASE_DIR/cancelled" 2>/dev/null || echo none) out=$(cat "$CASE_DIR/out.log")"
 fi
 
-# 17. --fail-fast cancels remaining running shards when shard 1 fails
+# 22. --fail-fast cancels remaining running shards when shard 1 fails
 new_case fail-fast-cancel
 export STUB_FAIL_SHARD=1
 export STUB_OPEN_OTHER_THAN=1

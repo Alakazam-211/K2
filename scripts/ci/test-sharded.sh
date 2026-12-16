@@ -33,8 +33,9 @@
 #     --retries or --partition is refused with exit 2, and an all-empty run
 #     (0 tests run across all shards) fails loudly with exit 1.
 #   - On SIGINT, SIGTERM, SIGHUP, submit failure, or deadline timeout, every
-#     still-open detached shard job is cancelled cleanly; failed cancels are
-#     retried and reported loudly with unresolved job IDs.
+#     still-open detached shard job has cancellation requested and verified
+#     against terminal state with a bounded check; any unresolved job IDs are
+#     retained for retry and reported loudly.
 set -euo pipefail
 
 usage() {
@@ -255,23 +256,78 @@ kill_wait_tree() {
 
 cancel_open() {
     [ -d "$WORK" ] && [ -s "$WORK/jobs.tsv" ] || return 0
-    local shard job cancelled_n=0 failed_n=0
+    local shard job requested_n=0 req_failed_n=0 confirmed_n=0 unresolved_n=0
+    local verify_attempts="${TEST_SHARDED_CANCEL_VERIFY_ATTEMPTS:-3}"
+    local verify_sleep="${TEST_SHARDED_CANCEL_VERIFY_SLEEP:-1}"
+    case "$verify_attempts" in ''|0*|*[!0-9]*) verify_attempts=3 ;; esac
+
+    # Phase 1: request cancellation for every shard not yet confirmed ended.
     while IFS=$'\t' read -r shard job; do
         [ -n "$job" ] && [ ! -f "$WORK/$shard.ended" ] || continue
         if "$K2_CLI" compute cancel "$job" --force >/dev/null 2>&1 </dev/null \
             || "$K2_CLI" compute cancel "$job" --force >/dev/null 2>&1 </dev/null; then
-            printf 'cancelled\t-\t-\t0\n' > "$WORK/$shard.ended"
-            cancelled_n=$((cancelled_n + 1))
+            requested_n=$((requested_n + 1))
         else
-            failed_n=$((failed_n + 1))
-            echo "test-sharded: WARNING: failed to cancel shard $shard/$SHARDS job $job; job may still be running!" >&2
+            req_failed_n=$((req_failed_n + 1))
+            echo "test-sharded: WARNING: cancel request failed for shard $shard/$SHARDS job $job" >&2
         fi
     done < "$WORK/jobs.tsv"
-    if [ "$cancelled_n" -gt 0 ]; then
-        echo "test-sharded: cancelled $cancelled_n open shard job(s)." >&2
+    if [ "$requested_n" -gt 0 ]; then
+        echo "test-sharded: requested cancel for $requested_n open shard job(s)." >&2
     fi
-    if [ "$failed_n" -gt 0 ]; then
-        echo "test-sharded: WARNING: $failed_n open shard job(s) could not be cancelled." >&2
+
+    # Phase 2: bounded terminal-state verification (cancel exit 0 can mean
+    # deferred delivery awaiting node reconnect, not confirmed termination).
+    local attempt=1 still_open st
+    while [ "$attempt" -le "$verify_attempts" ]; do
+        still_open=0
+        while IFS=$'\t' read -r shard job; do
+            [ -n "$job" ] && [ ! -f "$WORK/$shard.ended" ] || continue
+            st="unknown"
+            if "$K2_CLI" compute get "$job" --json > "$WORK/$shard.cget.json" 2>/dev/null </dev/null; then
+                st="$(python3 - "$WORK/$shard.cget.json" <<'PY' 2>/dev/null || echo unknown
+import json, re, sys
+g = json.load(open(sys.argv[1]))
+s = g.get("state")
+if not isinstance(s, str) or not s.strip():
+    print("unknown")
+else:
+    print(re.sub(r"[\t\r\n]+", " ", s).strip())
+PY
+)"
+            fi
+            printf '%s\n' "$st" > "$WORK/$shard.last_state"
+            case "$st" in
+                queued|assigned|preparing|starting|running|finishing|unknown|"")
+                    still_open=$((still_open + 1))
+                    ;;
+                *)
+                    printf '%s\t-\t-\t0\n' "$st" > "$WORK/$shard.ended"
+                    confirmed_n=$((confirmed_n + 1))
+                    ;;
+            esac
+        done < "$WORK/jobs.tsv"
+        [ "$still_open" -eq 0 ] && break
+        if [ "$attempt" -lt "$verify_attempts" ] && [ "$verify_sleep" != "0" ]; then
+            sleep "$verify_sleep"
+        fi
+        attempt=$((attempt + 1))
+    done
+
+    if [ "$confirmed_n" -gt 0 ]; then
+        echo "test-sharded: confirmed terminal state for $confirmed_n shard job(s)." >&2
+    fi
+
+    # Phase 3: report every still-unresolved shard job ID loudly and leave it
+    # un-ended so a subsequent cleanup pass retries cancellation.
+    while IFS=$'\t' read -r shard job; do
+        [ -n "$job" ] && [ ! -f "$WORK/$shard.ended" ] || continue
+        st="$(cat "$WORK/$shard.last_state" 2>/dev/null || echo unknown)"
+        echo "test-sharded: WARNING: unresolved shard job $job (shard $shard/$SHARDS, state=$st); cancel may be pending node reconnect or failed!" >&2
+        unresolved_n=$((unresolved_n + 1))
+    done < "$WORK/jobs.tsv"
+
+    if [ "$unresolved_n" -gt 0 ] || [ "$req_failed_n" -gt 0 ]; then
         return 1
     fi
     return 0
@@ -338,6 +394,32 @@ build_shard_cmd() {
     fi
 }
 
+parse_submit_job() {
+    python3 - "$1" <<'PY' 2>/dev/null
+import json, re, sys
+raw = open(sys.argv[1], errors="replace").read().strip()
+if not raw:
+    sys.exit(1)
+if raw.startswith("{"):
+    try:
+        j = json.loads(raw).get("job")
+        if isinstance(j, str) and j.strip() and not any(c in j for c in "\t\r\n "):
+            print(j.strip())
+            sys.exit(0)
+    except Exception:
+        pass
+    sys.exit(1)
+hex_pat = re.compile(r"^[0-9a-f]{8,64}$")
+pat = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]{5,63}$")
+for line in raw.splitlines():
+    tok = line.strip()
+    if tok and (hex_pat.fullmatch(tok) or (pat.fullmatch(tok) and any(ch.isdigit() for ch in tok))):
+        print(tok)
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
 echo "test-sharded: submitting $SHARDS $SUITE shard(s) at ${SHA:0:12} (cpus=$CPUS mem=$MEM)"
 
 for ((i = 1; i <= SHARDS; i++)); do
@@ -346,14 +428,20 @@ for ((i = 1; i <= SHARDS; i++)); do
     if [ "${#AVOID_ARGS[@]}" -gt 0 ]; then
         run_args+=("${AVOID_ARGS[@]}")
     fi
-    run_args+=(--sha "$SHA" --cpus "$CPUS" --mem "$MEM" --needs "$NEEDS" --timeout "$TIMEOUT" --detach --json)
+    # Use direct --detach (without --json) so compute run prints the job ID
+    # straight from submit without an extra post-submit GET that could fail.
+    run_args+=(--sha "$SHA" --cpus "$CPUS" --mem "$MEM" --needs "$NEEDS" --timeout "$TIMEOUT" --detach)
     [ -n "$TIER" ] && run_args+=(--tier "$TIER")
     [ -n "$WORKSPACE" ] && run_args+=(--workspace "$WORKSPACE")
     [ -n "$CACHE_NAME" ] && run_args+=(--cache "$CACHE_NAME")
 
     IN_SUBMIT=1
-    "$K2_CLI" "${run_args[@]}" -- bash -c "set -euo pipefail; $cmd" \
-        >"$WORK/$i.submit.out" 2>"$WORK/$i.submit.err" </dev/null &
+    # Isolate the submit child from process-group INT/TERM/HUP so a group
+    # signal cannot kill compute run mid-flight before it prints the job ID.
+    (
+        trap '' INT TERM HUP
+        exec "$K2_CLI" "${run_args[@]}" -- bash -c "set -euo pipefail; $cmd"
+    ) >"$WORK/$i.submit.out" 2>"$WORK/$i.submit.err" </dev/null &
     submit_pid=$!
     submit_rc=0
     while :; do
@@ -367,34 +455,29 @@ for ((i = 1; i <= SHARDS; i++)); do
             break
         fi
     done
-    if [ "$submit_rc" != 0 ]; then
-        IN_SUBMIT=0
-        if [ -n "$PENDING_SIGNAL" ]; then
-            on_signal "$PENDING_SIGNAL"
-        fi
-        echo "test-sharded: FAIL: shard $i/$SHARDS submit failed: $(head -c 400 "$WORK/$i.submit.err")" >&2
-        exit 1
+
+    # Always recover and record any valid issued job ID BEFORE acting on a
+    # nonzero submit exit or deferred signal, so cleanup/on_signal cancels it.
+    job=""
+    if [ -s "$WORK/$i.submit.out" ]; then
+        job="$(parse_submit_job "$WORK/$i.submit.out" || true)"
     fi
-    job="$(python3 - "$WORK/$i.submit.out" <<'PY' 2>/dev/null
-import json, sys
-j = json.load(open(sys.argv[1])).get("job")
-if not isinstance(j, str) or not j.strip() or any(c in j for c in "\t\r\n"):
-    sys.exit(1)
-print(j.strip())
-PY
-)" || {
-        IN_SUBMIT=0
-        if [ -n "$PENDING_SIGNAL" ]; then
-            on_signal "$PENDING_SIGNAL"
-        fi
-        echo "test-sharded: FAIL: shard $i/$SHARDS returned no valid job id: $(head -c 300 "$WORK/$i.submit.out")" >&2
-        exit 1
-    }
-    printf '%s\t%s\n' "$i" "$job" >> "$WORK/jobs.tsv"
-    printf '  -> shard %s/%s  job %s\n' "$i" "$SHARDS" "$job"
+    if [ -n "$job" ]; then
+        printf '%s\t%s\n' "$i" "$job" >> "$WORK/jobs.tsv"
+        printf '  -> shard %s/%s  job %s\n' "$i" "$SHARDS" "$job"
+    fi
+
     IN_SUBMIT=0
     if [ -n "$PENDING_SIGNAL" ]; then
         on_signal "$PENDING_SIGNAL"
+    fi
+    if [ "$submit_rc" != 0 ]; then
+        echo "test-sharded: FAIL: shard $i/$SHARDS submit failed (exit $submit_rc): $(head -c 400 "$WORK/$i.submit.err")" >&2
+        exit 1
+    fi
+    if [ -z "$job" ]; then
+        echo "test-sharded: FAIL: shard $i/$SHARDS returned no valid job id: $(head -c 300 "$WORK/$i.submit.out")" >&2
+        exit 1
     fi
 done
 
@@ -413,7 +496,7 @@ collect_shard() {
 import json, re, sys
 g = json.load(open(sys.argv[1]))
 state, ex = g.get("state"), g.get("exit")
-if state in ("queued", "assigned", "starting", "running", "finishing"):
+if state in ("queued", "assigned", "preparing", "starting", "running", "finishing"):
     print("open")
     sys.exit(0)
 clean = lambda s: re.sub(r"[\t\r\n]+", " ", str(s)).strip()

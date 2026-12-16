@@ -25,8 +25,12 @@ cd "$(dirname "$0")/../.."
 step="${1:?step: check|smoke|int|nextest}"
 case "$step" in
   check)
-    # Keep one RUSTFLAGS across both commands so k2-core deps are not rebuilt mid-step.
-    export RUSTFLAGS="${RUSTFLAGS:--D warnings}"
+    # Keep one RUSTFLAGS across both commands so k2-core deps are not rebuilt
+    # mid-step, and append -D warnings even if the caller set RUSTFLAGS.
+    case " ${RUSTFLAGS:-} " in
+      *" -D warnings "*|*" -Dwarnings "*) ;;
+      *) export RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }-D warnings" ;;
+    esac
     cargo check --workspace --all-targets --exclude k2 --message-format short
     cargo run -q -p k2-core --bin contract-gen -- --check
     ;;

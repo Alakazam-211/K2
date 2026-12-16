@@ -4,12 +4,13 @@
 # Usage:
 #   scripts/ci/affected-targets.sh [--working-tree] [--json] [--root DIR] <base-sha>
 #
-# Inspects `git diff --name-only <base-sha>...HEAD` (and, when --working-tree
-# is given, staged, unstaged, and untracked files) and reports:
-#   - affected Rust workspace crates (-p <crate> --lib)
+# Inspects `git diff --name-only --no-renames <base-sha>...HEAD` (and, when
+# --working-tree is given, staged, unstaged, and untracked files) and reports:
+#   - affected Rust workspace crates (respecting lib vs bin-only targets)
 #   - affected integration test binaries (--test <bin>, including grouped tests)
 #   - affected Vitest test files (direct + sibling *.test.ts(x) / *.spec.ts(x))
 #   - affected offline shell tests (tests/packaging/*.sh, tests/cli/*.sh)
+#   - unclassified files (scripts, workflows, docs, etc.) with fallback notice
 #   - signals for dual-brand (brand/ or k2-brand/ changed) and help_native (cli/ changed)
 #   - ready-to-run tier-0 commands (using `cargo clippy ... -- -D warnings`,
 #     never flipping RUSTFLAGS mid-job).
@@ -62,7 +63,7 @@ fi
 
 exec python3 -B - "$ROOT" "$BASE" "$WORKING_TREE" "$JSON_OUT" <<'PY'
 import json
-import os
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -75,7 +76,16 @@ json_out = sys.argv[4] == "1"
 
 
 def git(*args):
-    cmd = ["git", "-c", "safe.directory=*", "-C", str(root), *args]
+    cmd = [
+        "git",
+        "-c",
+        "safe.directory=*",
+        "-c",
+        "core.quotePath=false",
+        "-C",
+        str(root),
+        *args,
+    ]
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
@@ -86,10 +96,10 @@ if verify.returncode != 0:
     sys.exit(2)
 resolved_base = verify.stdout.strip()
 
-diff_res = git("diff", "--name-only", f"{resolved_base}...HEAD")
+diff_res = git("diff", "--name-only", "--no-renames", f"{resolved_base}...HEAD")
 if diff_res.returncode != 0:
     # Fallback for shallow/unrelated histories where merge-base is absent.
-    diff_res = git("diff", "--name-only", f"{resolved_base}..HEAD")
+    diff_res = git("diff", "--name-only", "--no-renames", f"{resolved_base}..HEAD")
     if diff_res.returncode != 0:
         print(f"affected-targets: git diff failed: {diff_res.stderr.strip()}", file=sys.stderr)
         sys.exit(2)
@@ -97,8 +107,8 @@ if diff_res.returncode != 0:
 changed = set(line.strip() for line in diff_res.stdout.splitlines() if line.strip())
 if working_tree:
     for args in (
-        ("diff", "--cached", "--name-only"),
-        ("diff", "--name-only"),
+        ("diff", "--cached", "--name-only", "--no-renames"),
+        ("diff", "--name-only", "--no-renames"),
         ("ls-files", "--others", "--exclude-standard"),
     ):
         res = git(*args)
@@ -111,27 +121,114 @@ if working_tree:
 
 changed_files = sorted(changed)
 
-# Discover workspace members (dir -> package name) from root Cargo.toml.
-members = []  # list of (rel_dir_posix, pkg_name)
+
+def inspect_member(m_dir):
+    """Return target metadata for workspace member at relative directory `m_dir`."""
+    m_root = root / m_dir
+    m_toml = m_root / "Cargo.toml"
+    if not m_toml.is_file():
+        return None
+    data = tomllib.loads(m_toml.read_text(encoding="utf-8"))
+    pkg_tbl = data.get("package", {})
+    pkg = pkg_tbl.get("name")
+    if not pkg:
+        return None
+
+    has_lib = "lib" in data or (m_root / "src/lib.rs").is_file()
+    autobins = pkg_tbl.get("autobins", True)
+
+    # Map relative path (under crate root) -> {name, test, required_features}.
+    bins_by_path = {}
+    bins_by_name = {}
+    for b in data.get("bin", []):
+        name = b.get("name")
+        if not name:
+            continue
+        raw_path = b.get("path")
+        if raw_path:
+            b_path = raw_path.lstrip("./").replace("\\", "/")
+        elif name == pkg and (m_root / "src/main.rs").is_file():
+            b_path = "src/main.rs"
+        elif (m_root / f"src/bin/{name}.rs").is_file():
+            b_path = f"src/bin/{name}.rs"
+        elif (m_root / f"src/bin/{name}/main.rs").is_file():
+            b_path = f"src/bin/{name}/main.rs"
+        else:
+            b_path = f"src/bin/{name}.rs"
+        info = {
+            "name": name,
+            "path": b_path,
+            "test": b.get("test", True),
+            "required_features": b.get("required-features", []),
+        }
+        bins_by_path[b_path] = info
+        bins_by_name[name] = info
+
+    if autobins:
+        if (m_root / "src/main.rs").is_file() and "src/main.rs" not in bins_by_path:
+            info = {"name": pkg, "path": "src/main.rs", "test": True, "required_features": []}
+            bins_by_path["src/main.rs"] = info
+            bins_by_name.setdefault(pkg, info)
+        bin_dir = m_root / "src/bin"
+        if bin_dir.is_dir():
+            for entry in sorted(bin_dir.iterdir()):
+                if entry.is_file() and entry.suffix == ".rs":
+                    b_path = f"src/bin/{entry.name}"
+                    if b_path not in bins_by_path:
+                        info = {
+                            "name": entry.stem,
+                            "path": b_path,
+                            "test": True,
+                            "required_features": [],
+                        }
+                        bins_by_path[b_path] = info
+                        bins_by_name.setdefault(entry.stem, info)
+                elif entry.is_dir() and (entry / "main.rs").is_file():
+                    b_path = f"src/bin/{entry.name}/main.rs"
+                    if b_path not in bins_by_path:
+                        info = {
+                            "name": entry.name,
+                            "path": b_path,
+                            "test": True,
+                            "required_features": [],
+                        }
+                        bins_by_path[b_path] = info
+                        bins_by_name.setdefault(entry.name, info)
+
+    return {
+        "dir": m_dir,
+        "pkg": pkg,
+        "has_lib": has_lib,
+        "has_bins": bool(bins_by_name),
+        "bins_by_path": bins_by_path,
+        "bins_by_name": bins_by_name,
+    }
+
+
+# Discover workspace members from root Cargo.toml.
+members = []  # list of member metadata dicts
+members_by_pkg = {}
 root_cargo = root / "Cargo.toml"
 if root_cargo.is_file():
     data = tomllib.loads(root_cargo.read_text(encoding="utf-8"))
     for m in data.get("workspace", {}).get("members", []):
         m_norm = m.strip("/").replace("\\", "/")
-        m_toml = root / m_norm / "Cargo.toml"
-        if not m_toml.is_file():
-            continue
-        pkg = tomllib.loads(m_toml.read_text(encoding="utf-8")).get("package", {}).get("name")
-        if pkg:
-            members.append((m_norm, pkg))
+        meta = inspect_member(m_norm)
+        if meta:
+            members.append(meta)
+            members_by_pkg[meta["pkg"]] = meta
 # Longest prefix first so nested paths match their exact member.
-members.sort(key=lambda item: (-len(item[0]), item[0]))
+members.sort(key=lambda item: (-len(item["dir"]), item["dir"]))
 
 crates = set()
+lib_touched_crates = set()
+bins_touched_by_crate = {}  # pkg -> set of bin names
+generic_bin_touched_crates = set()  # pkg where a bin path changed without matching an existing bin
 integration_tests = set()  # (pkg, test_bin_name)
 shared_test_harness_crates = set()
 vitest_files = set()
 shell_tests = set()
+unclassified_files = set()
 
 workspace_wide = False
 cli_changed = False
@@ -140,30 +237,54 @@ web_typecheck = False
 
 TEST_EXTS = (".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 SRC_EXTS = (".ts", ".tsx", ".mts", ".cts")
+BRAND_EMBEDDER_CRATES = ("k2-brand", "k2-release-keys", "k2-client", "k5-cli")
+CLI_EMBEDDER_CRATES = ("k5-cli", "k2-daemon")
 
 
 def match_member(rel_path):
-    for m_dir, pkg in members:
+    for meta in members:
+        m_dir = meta["dir"]
         if rel_path == m_dir or rel_path.startswith(m_dir + "/"):
             sub = rel_path[len(m_dir) + 1 :] if rel_path.startswith(m_dir + "/") else ""
-            return m_dir, pkg, sub
+            return meta, sub
+    return None
+
+
+def match_bin_subpath(meta, sub):
+    """Return matching bin name if `sub` belongs to a crate binary target."""
+    if sub in meta["bins_by_path"]:
+        return meta["bins_by_path"][sub]["name"]
+    if sub.startswith("src/bin/"):
+        rest = sub[len("src/bin/") :]
+        parts = rest.split("/")
+        if len(parts) == 1 and parts[0].endswith(".rs"):
+            stem = parts[0][:-3]
+            if stem in meta["bins_by_name"]:
+                return stem
+        elif len(parts) >= 2 and parts[0] in meta["bins_by_name"]:
+            return parts[0]
     return None
 
 
 for rel in changed_files:
+    classified = False
+
     if rel in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml") or rel.startswith(
         ("vendor/", "third_party/")
     ):
         workspace_wide = True
+        classified = True
 
     if rel.startswith("cli/") or rel == "scripts/build-cli.sh":
         cli_changed = True
+        classified = True
 
     if (
         rel.startswith(("brand/", "crates/k2-brand/", "crates/k2-release-keys/", "scripts/brand/"))
         or rel in ("scripts/brand.sh", "scripts/brand-values.mjs")
     ):
         brand_changed = True
+        classified = True
 
     if (
         rel.startswith("src/")
@@ -171,8 +292,10 @@ for rel in changed_files:
         or rel.startswith(("tsconfig", "vite.config"))
     ):
         web_typecheck = True
+        classified = True
 
     if rel.endswith(TEST_EXTS):
+        classified = True
         if (root / rel).is_file():
             vitest_files.add(rel)
     elif rel.startswith("src/") and rel.endswith(SRC_EXTS):
@@ -182,28 +305,63 @@ for rel in changed_files:
             if (root / cand).is_file():
                 vitest_files.add(cand)
 
-    if (rel.startswith(("tests/packaging/", "tests/cli/")) and rel.endswith(".sh")) and (root / rel).is_file():
-        shell_tests.add(rel)
+    if rel.startswith(("tests/packaging/", "tests/cli/")) and rel.endswith(".sh"):
+        classified = True
+        if (root / rel).is_file():
+            shell_tests.add(rel)
 
     matched = match_member(rel)
     if matched:
-        m_dir, pkg, sub = matched
+        classified = True
+        meta, sub = matched
+        m_dir, pkg = meta["dir"], meta["pkg"]
         crates.add(pkg)
         if sub.startswith("tests/"):
             rest = sub[len("tests/") :]
             parts = rest.split("/")
             if len(parts) == 1 and parts[0].endswith(".rs"):
                 stem = parts[0][:-3]
-                if stem not in ("common", "support"):
-                    integration_tests.add((pkg, stem))
-                else:
+                if stem in ("common", "support"):
                     shared_test_harness_crates.add(pkg)
+                elif (root / rel).is_file():
+                    integration_tests.add((pkg, stem))
             elif len(parts) >= 2:
                 group = parts[0]
-                if (root / m_dir / "tests" / group / "main.rs").is_file():
-                    integration_tests.add((pkg, group))
-                elif group in ("common", "support"):
+                if group in ("common", "support"):
                     shared_test_harness_crates.add(pkg)
+                elif (root / m_dir / "tests" / group / "main.rs").is_file():
+                    integration_tests.add((pkg, group))
+        elif sub.startswith(("examples/", "benches/")):
+            pass
+        else:
+            bin_name = match_bin_subpath(meta, sub)
+            if bin_name is not None:
+                if (root / rel).is_file():
+                    bins_touched_by_crate.setdefault(pkg, set()).add(bin_name)
+                else:
+                    generic_bin_touched_crates.add(pkg)
+            elif sub == "src/main.rs" or sub.startswith("src/bin/"):
+                generic_bin_touched_crates.add(pkg)
+            else:
+                lib_touched_crates.add(pkg)
+
+    if not classified:
+        unclassified_files.add(rel)
+
+# Brand and CLI edits affect the crates that embed brand.toml / cli/k2.
+if brand_changed:
+    for pkg in BRAND_EMBEDDER_CRATES:
+        if pkg in members_by_pkg:
+            crates.add(pkg)
+            if members_by_pkg[pkg]["has_lib"]:
+                lib_touched_crates.add(pkg)
+
+if cli_changed:
+    for pkg in CLI_EMBEDDER_CRATES:
+        if pkg in members_by_pkg:
+            crates.add(pkg)
+            if members_by_pkg[pkg]["has_lib"]:
+                lib_touched_crates.add(pkg)
 
 sorted_crates = sorted(crates)
 sorted_int_tests = [
@@ -212,6 +370,7 @@ sorted_int_tests = [
 sorted_shared_harness = sorted(shared_test_harness_crates)
 sorted_vitest = sorted(vitest_files)
 sorted_shell_tests = sorted(shell_tests)
+sorted_unclassified = sorted(unclassified_files)
 
 dual_brand_needed = brand_changed or cli_changed
 help_native_needed = cli_changed
@@ -220,56 +379,85 @@ tests_by_crate = {}
 for pkg, bin_name in sorted(integration_tests):
     tests_by_crate.setdefault(pkg, []).append(bin_name)
 
-# Build recommended tier-0 commands (targeted targets instead of --all-targets
-# for single-crate edits, and never flipping RUSTFLAGS mid-job).
+
+def crate_target_flags(pkg, for_nextest=False):
+    """Build cargo target flags for `pkg`, respecting lib vs bin-only layouts."""
+    meta = members_by_pkg[pkg]
+    if pkg in shared_test_harness_crates:
+        return ["--all-targets"]
+
+    touched_tests = tests_by_crate.get(pkg, [])
+    touched_bins = sorted(bins_touched_by_crate.get(pkg, set()))
+
+    if not meta["has_lib"]:
+        parts = []
+        if meta["has_bins"]:
+            parts.append("--bins")
+        for t in touched_tests:
+            parts.extend(["--test", t])
+        return parts or ["--all-targets"]
+
+    parts = []
+    want_lib = pkg in lib_touched_crates or (
+        not touched_bins and pkg not in generic_bin_touched_crates and not touched_tests
+    )
+    if want_lib:
+        parts.append("--lib")
+
+    if pkg in generic_bin_touched_crates and meta["has_bins"]:
+        parts.append("--bins")
+    else:
+        for b in touched_bins:
+            b_info = meta["bins_by_name"].get(b, {})
+            if for_nextest and b_info.get("test") is False:
+                continue
+            parts.extend(["--bin", b])
+
+    for t in touched_tests:
+        parts.extend(["--test", t])
+
+    if not parts:
+        # E.g. only a `test = false` bin shim was edited: run lib tests for nextest.
+        parts.append("--lib")
+    return parts
+
+
+# Build recommended tier-0 commands (never flipping RUSTFLAGS mid-job).
 commands = {
     "cargo_check": [],
     "cargo_clippy": [],
     "cargo_nextest": [],
     "vitest": None,
     "typecheck": None,
-    "shell_tests": [f"bash {p}" for p in sorted_shell_tests],
+    "shell_tests": [f"bash {shlex.quote(p)}" for p in sorted_shell_tests],
 }
 
 if workspace_wide:
     commands["cargo_check"].append("cargo check --locked --workspace --exclude k2 --all-targets")
-    if sorted_crates:
-        p_flags = " ".join(f"-p {c}" for c in sorted_crates)
-        commands["cargo_clippy"].append(
-            f"cargo clippy --locked {p_flags} --all-targets --no-deps -- -D warnings"
-        )
-    else:
-        commands["cargo_clippy"].append(
-            "cargo clippy --locked --workspace --exclude k2 --all-targets --no-deps -- -D warnings"
-        )
+    commands["cargo_clippy"].append(
+        "cargo clippy --locked --workspace --exclude k2 --all-targets --no-deps -- -D warnings"
+    )
+    commands["cargo_nextest"].append("cargo nextest run --locked --workspace --exclude k2")
 elif sorted_crates:
     for pkg in sorted_crates:
-        if pkg in shared_test_harness_crates:
-            target_flags = "--all-targets"
-        else:
-            parts = ["--lib"]
-            for bin_name in tests_by_crate.get(pkg, []):
-                parts.extend(["--test", bin_name])
-            target_flags = " ".join(parts)
-        commands["cargo_check"].append(f"cargo check --locked -p {pkg} {target_flags}")
+        flags = " ".join(crate_target_flags(pkg, for_nextest=False))
+        commands["cargo_check"].append(f"cargo check --locked -p {pkg} {flags}")
         commands["cargo_clippy"].append(
-            f"cargo clippy --locked -p {pkg} {target_flags} --no-deps -- -D warnings"
+            f"cargo clippy --locked -p {pkg} {flags} --no-deps -- -D warnings"
         )
+        if pkg == "k2":
+            # Desktop Tauri crate tests run on macOS; keep check/clippy only.
+            continue
+        nx_flags = " ".join(crate_target_flags(pkg, for_nextest=True))
+        commands["cargo_nextest"].append(f"cargo nextest run --locked -p {pkg} {nx_flags}")
 
-for pkg in sorted_crates:
-    if pkg == "k2":
-        # Desktop Tauri crate tests run on macOS; keep lib check targeted.
-        continue
-    args = ["cargo", "nextest", "run", "--locked", "-p", pkg, "--lib"]
-    for bin_name in tests_by_crate.get(pkg, []):
-        args.extend(["--test", bin_name])
-    commands["cargo_nextest"].append(" ".join(args))
-
-if help_native_needed and "bash tests/cli/help_native.sh" not in commands["shell_tests"]:
-    commands["shell_tests"].append("bash tests/cli/help_native.sh")
+if help_native_needed:
+    help_cmd = "bash tests/cli/help_native.sh"
+    if help_cmd not in commands["shell_tests"]:
+        commands["shell_tests"].append(help_cmd)
 
 if sorted_vitest:
-    commands["vitest"] = "npx vitest run " + " ".join(sorted_vitest)
+    commands["vitest"] = "npx vitest run " + " ".join(shlex.quote(p) for p in sorted_vitest)
 
 if web_typecheck:
     commands["typecheck"] = "npx tsc -p tsconfig.web.json --noEmit"
@@ -283,6 +471,7 @@ result = {
     "shared_test_harness_crates": sorted_shared_harness,
     "vitest_files": sorted_vitest,
     "shell_tests": sorted_shell_tests,
+    "unclassified_files": sorted_unclassified,
     "flags": {
         "workspace_wide": workspace_wide,
         "cli_changed": cli_changed,
@@ -311,6 +500,8 @@ if sorted_vitest:
     print("Vitest files:", ", ".join(sorted_vitest))
 if sorted_shell_tests:
     print("Shell tests:", ", ".join(sorted_shell_tests))
+if sorted_unclassified:
+    print("Unclassified files:", ", ".join(sorted_unclassified))
 
 active_flags = [k for k, v in result["flags"].items() if v]
 print("Flags:", ", ".join(active_flags) if active_flags else "none")
@@ -330,4 +521,6 @@ for cmd in commands["shell_tests"]:
     print(f"  {cmd}")
 if dual_brand_needed:
     print("  # Dual-brand check recommended: run Rust check/tests under both default brand/k2 and K2_BRAND_DIR=brand/k5")
+if sorted_unclassified:
+    print("  # Unclassified file(s) changed: run the relevant script/CI check or full suite if unsure")
 PY

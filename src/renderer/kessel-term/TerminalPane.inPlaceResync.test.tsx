@@ -565,4 +565,3 @@ describe('a replacement dial waiting for its slot', () => {
     expect(h.sockets).toHaveLength(2)
   })
 })
-

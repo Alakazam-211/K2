@@ -1040,7 +1040,8 @@ impl Node {
         // project's cache to another's builds. It shares the project's cache
         // on disk only ([`runner::job_sccache_socket`]).
         let sccache_socket = runner::job_sccache_socket(unit_mode, &dirs);
-        if !unit_mode && !runner::sccache_socket_fits(&sccache_socket) {
+        // (An older server's job log reads as it did: easy mode's lines only.)
+        if t.speaks_easy() && !unit_mode && !runner::sccache_socket_fits(&sccache_socket) {
             sys(&mut journal, &format!("sccache: this job's folder path is too long for a socket ({}); sccache can't start its server here", sccache_socket.display()));
         }
         // 0.47.6: a walled job with code runs in `/work/src` (the executor

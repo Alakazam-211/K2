@@ -151,28 +151,28 @@ fn seed_sleeping_sidecar_number_1(ws: &Ws) -> (String, String) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_phone_label_spawn_is_a_sidecar_with_an_address_for_every_cli() {
     let env = setup();
-    for (i, cli) in ["codex", "claude", "gemini"].into_iter().enumerate() {
+    for (i, tool) in ["codex", "claude", "gemini"].into_iter().enumerate() {
         let ws = seed_ws(&env, &format!("lbl{i}"));
-        let (status, v) = phone_spawn(&ws, "1", cli);
-        assert_eq!(status, "200 OK", "{cli}: {v}");
+        let (status, v) = phone_spawn(&ws, "1", tool);
+        assert_eq!(status, "200 OK", "{tool}: {v}");
         let key = str_of(&v, "agentName").to_string();
-        let pane = key.strip_prefix("tab-").unwrap_or_else(|| panic!("{cli}: agentName must be a tab-* key: {v}"));
-        assert!(uuid::Uuid::parse_str(pane).is_ok(), "{cli}: pane group is a uuid: {v}");
-        assert_eq!(v["label"], json!("1"), "{cli}: {v}");
-        assert_eq!(v["reused"], json!(false), "{cli}: {v}");
+        let pane = key.strip_prefix("tab-").unwrap_or_else(|| panic!("{tool}: agentName must be a tab-* key: {v}"));
+        assert!(uuid::Uuid::parse_str(pane).is_ok(), "{tool}: pane group is a uuid: {v}");
+        assert_eq!(v["label"], json!("1"), "{tool}: {v}");
+        assert_eq!(v["reused"], json!(false), "{tool}: {v}");
         let address = str_of(&v, "address").to_string();
-        assert_eq!(address, format!("{}/1", ws.handle), "{cli}: the first sidecar here is number 1: {v}");
+        assert_eq!(address, format!("{}/1", ws.handle), "{tool}: the first sidecar here is number 1: {v}");
         let sid = str_of(&v, "sessionId").to_string();
         let session = live(&key);
-        assert_eq!(session.session_id.to_string(), sid, "{cli}");
-        assert!(session.program.as_deref().is_some_and(|p| p.ends_with(cli)), "{cli}: {:?}", session.program);
-        assert!(crate::v2_session_map::lookup_by_agent_name("1").is_none(), "{cli}: nothing runs under the bare label");
+        assert_eq!(session.session_id.to_string(), sid, "{tool}");
+        assert!(session.program.as_deref().is_some_and(|p| p.ends_with(tool)), "{tool}: {:?}", session.program);
+        assert!(crate::v2_session_map::lookup_by_agent_name("1").is_none(), "{tool}: nothing runs under the bare label");
 
         // whoami names it (the same rules `k5 whoami` uses).
         assert_eq!(
             crate::cell_identity::sidecar_thread_addr(&ws.id, &sid).as_deref(),
             Some(address.as_str()),
-            "{cli}: whoami inside the session"
+            "{tool}: whoami inside the session"
         );
         // The roster lists it as a sidecar at that address with its pane group.
         let roster = crate::workspace_roster::workspace_roster(
@@ -184,32 +184,32 @@ async fn a_phone_label_spawn_is_a_sidecar_with_an_address_for_every_cli() {
             .rows
             .iter()
             .find(|r| r.agent_name.as_deref() == Some(key.as_str()))
-            .unwrap_or_else(|| panic!("{cli}: {key} is not in the roster: {:?}", roster.rows));
-        assert_eq!(row.address.as_deref(), Some(address.as_str()), "{cli}: roster address");
-        assert_eq!(row.role, "sidecar", "{cli}");
-        assert_eq!(row.pane_group_id.as_deref(), Some(pane), "{cli}");
+            .unwrap_or_else(|| panic!("{tool}: {key} is not in the roster: {:?}", roster.rows));
+        assert_eq!(row.address.as_deref(), Some(address.as_str()), "{tool}: roster address");
+        assert_eq!(row.role, "sidecar", "{tool}");
+        assert_eq!(row.pane_group_id.as_deref(), Some(pane), "{tool}");
 
         // The tab row and the CLI sidecar columns.
         let row = tab_row(&ws, pane);
-        assert_eq!(row.agent_name, key, "{cli}");
-        assert!(row.command.as_deref().is_some_and(|c| c.ends_with(cli)), "{cli}: {:?}", row.command);
+        assert_eq!(row.agent_name, key, "{tool}");
+        assert!(row.command.as_deref().is_some_and(|c| c.ends_with(tool)), "{tool}: {:?}", row.command);
         let meta = sidecar_meta(&ws, pane);
-        assert_eq!(meta.created_by.as_deref(), Some("owner"), "{cli}");
-        assert_eq!(meta.adopt_since.is_some(), cli == "codex", "{cli}: only a discover CLI waits for adoption");
-        assert_eq!(client_label::mapped(&ws.id, "1").as_deref(), Some(key.as_str()), "{cli}");
+        assert_eq!(meta.created_by.as_deref(), Some("owner"), "{tool}");
+        assert_eq!(meta.adopt_since.is_some(), tool == "codex", "{tool}: only a discover CLI waits for adoption");
+        assert_eq!(client_label::mapped(&ws.id, "1").as_deref(), Some(key.as_str()), "{tool}");
 
         // (3) The same label again: the same live session.
-        let (status, again) = phone_spawn(&ws, "1", cli);
-        assert_eq!(status, "200 OK", "{cli}: {again}");
-        assert_eq!(again["reused"], json!(true), "{cli}: {again}");
-        assert_eq!((str_of(&again, "agentName"), str_of(&again, "sessionId")), (key.as_str(), sid.as_str()), "{cli}");
-        assert_eq!((str_of(&again, "address"), str_of(&again, "label")), (address.as_str(), "1"), "{cli}");
+        let (status, again) = phone_spawn(&ws, "1", tool);
+        assert_eq!(status, "200 OK", "{tool}: {again}");
+        assert_eq!(again["reused"], json!(true), "{tool}: {again}");
+        assert_eq!((str_of(&again, "agentName"), str_of(&again, "sessionId")), (key.as_str(), sid.as_str()), "{tool}");
+        assert_eq!((str_of(&again, "address"), str_of(&again, "label")), (address.as_str(), "1"), "{tool}");
         // Attach-only with the label reaches it too.
         let (status, att) = phone_body(json!({ "agent_name": "1", "cwd": ws.path, "attach_only": true }));
-        assert_eq!(status, "200 OK", "{cli}: {att}");
-        assert_eq!((att["reused"].as_bool(), att["attachOnly"].as_bool()), (Some(true), Some(true)), "{cli}: {att}");
-        assert_eq!(str_of(&att, "sessionId"), sid, "{cli}");
-        assert_eq!(sessions_in(&ws), 1, "{cli}: one session, never a second");
+        assert_eq!(status, "200 OK", "{tool}: {att}");
+        assert_eq!((att["reused"].as_bool(), att["attachOnly"].as_bool()), (Some(true), Some(true)), "{tool}: {att}");
+        assert_eq!(str_of(&att, "sessionId"), sid, "{tool}");
+        assert_eq!(sessions_in(&ws), 1, "{tool}: one session, never a second");
     }
 }
 

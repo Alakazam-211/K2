@@ -1655,7 +1655,11 @@ async fn an_agent_may_not_resume_a_sidecar_saved_with_more_power() {
     assert_eq!((r.status, error_code(&r).as_str()), (403, "forbidden"), "{}", r.body);
     assert!(json(&r.body)["error"]["hint"].as_str().expect("hint").contains("more power"), "{}", r.body);
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(runs(&env, "claude").len(), before, "nothing started");
+    // Any run after the refusal, with its argv and cell env, so a failure
+    // says whose it was (a resumed worker would carry K2_SIDECAR_NAME=worker).
+    let extra: Vec<(Vec<String>, HashMap<String, String>)> =
+        runs(&env, "claude").into_iter().skip(before).map(|r| (r.argv, r.env)).collect();
+    assert!(extra.is_empty(), "nothing started after the refusal, but: {extra:?}");
     assert!(!live(&format!("tab-{}", tab_pg_for(&ws, "worker"))), "the sidecar stays asleep");
 }
 

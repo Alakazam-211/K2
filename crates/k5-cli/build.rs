@@ -555,7 +555,18 @@ fn built(list: Vec<(String, PathBuf)>, brand: &Brand, dir: &Path) -> Vec<(String
         .map(|(key, path)| {
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-            let page = brand.page(&text, &path);
+            // The move page names K2 and K5 as two products on purpose
+            // (k2_brand::move_page): as written in the build that receives
+            // the move, a stand-in in a build with none.
+            let page = match k2_brand::move_page::spelled(&key) {
+                None => brand.page(&text, &path),
+                Some(k2_brand::move_page::Spelled::AsWritten) => {
+                    filled(brand_text::fill(&brand.rewrite(&text), &brand.values), &path)
+                }
+                Some(k2_brand::move_page::Spelled::Elsewhere) => {
+                    brand.page(k2_brand::move_page::ELSEWHERE, &path)
+                }
+            };
             if page == text {
                 return (key, path);
             }

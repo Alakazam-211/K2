@@ -346,6 +346,12 @@ mod tests {
     /// names in its prose spelled as the brand spells them, then the
     /// slots filled with the brand's names.
     fn as_built(bytes: Vec<u8>) -> Vec<u8> {
+        as_built_with(bytes, true)
+    }
+
+    /// [`as_built`], and with `prose` false our names in the prose left as
+    /// written (the move page in the build that receives the move).
+    fn as_built_with(bytes: Vec<u8>, prose: bool) -> Vec<u8> {
         let name = k2_client::brand::CLI_NAME;
         let text = String::from_utf8(bytes).expect("a page is UTF-8");
         let text = if name == brand_text::SOURCE_NAME {
@@ -353,8 +359,19 @@ mod tests {
         } else {
             brand_text::rewrite(&text, brand_text::SOURCE_NAME, name, verbs())
         };
-        let text = brand_text::rename_prose(&text, &brand_text::Prose::of_this_build());
+        let text = if prose { brand_text::rename_prose(&text, &brand_text::Prose::of_this_build()) } else { text };
         brand_text::fill(&text, &this_brand()).into_bytes()
+    }
+
+    /// The study page `key` as this build embeds it (`k2_brand::move_page`
+    /// for the move page).
+    fn as_built_page(key: &str, bytes: Vec<u8>) -> Vec<u8> {
+        use k2_brand::move_page::{spelled, Spelled, ELSEWHERE};
+        match spelled(key) {
+            None => as_built(bytes),
+            Some(Spelled::AsWritten) => as_built_with(bytes, false),
+            Some(Spelled::Elsewhere) => as_built(ELSEWHERE.as_bytes().to_vec()),
+        }
     }
 
     /// The values this build fills the slots with.
@@ -434,7 +451,7 @@ mod tests {
         );
         for (key, bytes) in &disk {
             assert!(
-                embedded[key] == as_built(bytes.clone()),
+                embedded[key] == if which == "study" { as_built_page(key, bytes.clone()) } else { as_built(bytes.clone()) },
                 "cli/text/{which}/{key}.txt differs from the embedded copy (a stale build)"
             );
         }
@@ -448,6 +465,32 @@ mod tests {
     /// A build that missed a change to cli/text can't pass: the key set is
     /// the file set, and each page is the file's bytes now (in a brand's
     /// build, with its command's name, [`as_built`]).
+    /// The move page reads right in this build: K5's keeps K2 and `~/.k2`
+    /// as the page writes them (never "from K5 to K5"), K2's is the file,
+    /// a partner's is the stand-in, which names no product.
+    #[test]
+    fn the_move_page_names_k2_and_k5_as_two_products() {
+        use k2_brand::move_page::{spelled, Spelled};
+        let page = STUDY.iter().find(|(k, _)| *k == "server-move").map(|(_, v)| *v).expect("the move page");
+        match spelled("server-move").expect("a move page") {
+            Spelled::AsWritten => {
+                let cli = k2_client::brand::CLI_NAME;
+                assert!(page.starts_with(&format!("{cli} study server-move — moving a headless Linux server from K2 to K5, in place")), "{page}");
+                assert!(page.contains("K5 keeps K2's ~/.k2 as its home"), "{page}");
+                assert!(page.contains("BEFORE (K2 0.46.18 or newer"), "{page}");
+                for wrong in ["from K5 to K5", "K5 keeps K5's", "~/.k5 as its home", "K2 keeps"] {
+                    assert!(!page.contains(wrong), "{wrong:?} in the move page:\n{page}");
+                }
+            }
+            Spelled::Elsewhere => {
+                for name in ["K2", "K5", "~/.k2", "0.46."] {
+                    assert!(!page.contains(name), "{name} in a partner's move page:\n{page}");
+                }
+                assert!(page.contains("refuses here"), "{page}");
+            }
+        }
+    }
+
     #[test]
     fn the_embedded_pages_are_the_files_on_disk() {
         same_as_disk(STUDY, "study");

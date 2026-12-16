@@ -76,8 +76,8 @@ A K2 RUN BY A USER UNIT
   (~/.config/systemd/user/k2-daemon.service), not a system unit. The move
   takes a server run by a system unit only (provision-k2-server.sh's
   layout); moving a user unit isn't built yet. It refuses, says so, and
-  changes nothing. Next step: none now. Keep the server on K2 (k2 update
-  brings the last K2): it keeps working, and K5 apps connect to it.
+  changes nothing. Next step: none now. Keep the server on K2 (K2's own
+  update brings the last K2): it keeps working, and K5 apps connect to it.
 
 GOING BACK
   With B the backup folder the move named (/var/backups/k2-to-k5/<time>):

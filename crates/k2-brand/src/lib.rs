@@ -104,6 +104,9 @@ extern crate self as k2_brand;
 /// build script renames its pages with it; k2-node renames its own help
 /// and messages with it at run time ([`brand_text::this_build`]).
 pub mod brand_text;
+/// The study page about K5's move of a K2 server, as each brand's build
+/// prints it (its prose names K2 and K5 on purpose).
+pub mod move_page;
 /// Which half of the switch from K2 to K5 this build carries (the K2 side
 /// is final in 0.46.20). A crate that has bridge code turns these into
 /// `cfg(k2_bridge_serve)` / `cfg(k2_bridge_receive)` in its build script,

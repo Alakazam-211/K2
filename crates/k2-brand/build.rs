@@ -37,11 +37,17 @@ fn main() {
         }
     };
     let file = dir.join("brand.toml");
+    brand_file::brand_path::print_brand_watches(
+        raw_brand_dir.as_deref(),
+        &dir,
+        &file,
+        &manifest,
+        root,
+    );
     let rerun = |p: &Path| {
         let rel = brand_file::rerun_if_changed_path(p, &manifest, root);
         println!("cargo:rerun-if-changed={}", rel.display());
     };
-    rerun(&file);
     rerun(&default);
     // The shared reserved labels (the reader includes this file).
     rerun(&manifest.join("data").join("names-vectors.json"));
@@ -65,7 +71,7 @@ fn main() {
     // look.icons, else resources/tray-icon.png. Checked here, so a brand
     // never builds with K2's tray icon by accident.
     let tray = brand_file::tray_file::tray_icon_file(&brand, &dir, root);
-    rerun(&tray);
+    brand_file::brand_path::print_file_watch(&tray, &dir, &manifest, root);
     if let Some(why) = brand_file::tray_file::tray_icon_problem(&tray) {
         eprintln!("brand file {}: {why}", file.display());
         process::exit(1);

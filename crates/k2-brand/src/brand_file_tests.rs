@@ -2071,6 +2071,110 @@ fn resolve_brand_dir_follows_symlink_parent_instead_of_lexical_folding() {
         want_partner.join("brand.toml"),
         "rerun watch must point at the resolved external brand file, not ../../brand/k5/brand.toml"
     );
+
+    // Symlink-traversing selectors (both symlinked parent and symlinked dir)
+    // emit the raw selector and SYMLINK_FORCE_REEVAL_WATCH so repointing a
+    // symlink to an older-mtime file still re-evaluates build.rs.
+    assert!(brand_path::selector_traverses_symlink(
+        Some(through_link.as_os_str()),
+        &resolved,
+        &fake_repo
+    ));
+    let watches = brand_path::brand_watch_paths(
+        Some(through_link.as_os_str()),
+        &resolved,
+        &resolved.join("brand.toml"),
+        &fake_manifest,
+        &fake_repo,
+    );
+    assert!(
+        watches.contains(&PathBuf::from(brand_path::SYMLINK_FORCE_REEVAL_WATCH)),
+        "symlink-parent selector must emit force-reeval watch: {watches:?}"
+    );
+    assert!(
+        watches.contains(&through_link),
+        "symlink-parent selector must watch original selector: {watches:?}"
+    );
+
+    // Symlinked brand dir (`brand/current -> brand/k5`) also triggers force-reeval.
+    std::os::unix::fs::symlink(fake_repo.join("brand/k5"), fake_repo.join("brand/current"))
+        .expect("create symlink dir");
+    let dir_sel = std::ffi::OsStr::new("brand/current");
+    let dir_res = resolve_brand_dir(Some(dir_sel), &fake_repo).expect("resolve symlink dir");
+    assert!(brand_path::selector_traverses_symlink(
+        Some(dir_sel),
+        &dir_res,
+        &fake_repo
+    ));
+    let dir_watches = brand_path::brand_watch_paths(
+        Some(dir_sel),
+        &dir_res,
+        &dir_res.join("brand.toml"),
+        &fake_manifest,
+        &fake_repo,
+    );
+    assert!(
+        dir_watches.contains(&PathBuf::from(brand_path::SYMLINK_FORCE_REEVAL_WATCH)),
+        "symlink dir selector must emit force-reeval watch: {dir_watches:?}"
+    );
+
+    // Symlinked `brand.toml` inside a real directory also triggers force-reeval.
+    let real_dir = fake_repo.join("brand/real-with-link");
+    std::fs::create_dir_all(&real_dir).expect("create real dir");
+    std::os::unix::fs::symlink(
+        partners.join("k5/brand.toml"),
+        real_dir.join("brand.toml"),
+    )
+    .expect("create symlinked brand.toml");
+    let real_sel = std::ffi::OsStr::new("brand/real-with-link");
+    let real_res = resolve_brand_dir(Some(real_sel), &fake_repo).expect("resolve real dir");
+    assert!(
+        brand_path::selector_traverses_symlink(Some(real_sel), &real_res, &fake_repo),
+        "symlinked brand.toml inside real dir must trigger force-reeval"
+    );
+}
+
+#[test]
+fn normal_non_symlink_selectors_emit_single_manifest_relative_watch() {
+    use std::ffi::OsStr;
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest
+        .parent()
+        .and_then(Path::parent)
+        .expect("crates/k2-brand");
+
+    for raw in [
+        None,
+        Some(OsStr::new("brand/k5")),
+        Some(OsStr::new("./brand/k5/")),
+    ] {
+        let dir = resolve_brand_dir(raw, root).expect("resolve normal brand dir");
+        assert!(
+            !brand_path::selector_traverses_symlink(raw, &dir, root),
+            "normal selector {raw:?} must not trigger symlink force-reeval"
+        );
+        let watches = brand_path::brand_watch_paths(
+            raw,
+            &dir,
+            &dir.join("brand.toml"),
+            &manifest,
+            root,
+        );
+        assert_eq!(watches.len(), 1, "normal selector {raw:?} watches only resolved file: {watches:?}");
+        assert!(
+            !watches.contains(&PathBuf::from(brand_path::SYMLINK_FORCE_REEVAL_WATCH)),
+            "{watches:?}"
+        );
+    }
+
+    // Absolute in-repo spelling also avoids force-reeval.
+    let abs_k5 = root.join("brand/k5");
+    let dir = resolve_brand_dir(Some(abs_k5.as_os_str()), root).expect("resolve abs k5");
+    assert!(!brand_path::selector_traverses_symlink(
+        Some(abs_k5.as_os_str()),
+        &dir,
+        root
+    ));
 }
 
 #[test]

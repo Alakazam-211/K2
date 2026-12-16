@@ -48,8 +48,13 @@ fn print_linux_gui_binary() {
     let dir = brand_path::resolve_brand_dir(raw_brand_dir.as_deref(), root)
         .unwrap_or_else(|e| panic!("{e}"));
     let file = dir.join("brand.toml");
-    let rerun = brand_path::rerun_if_changed_path(&file, &manifest, root);
-    println!("cargo:rerun-if-changed={}", rerun.display());
+    brand_path::print_brand_watches(
+        raw_brand_dir.as_deref(),
+        &dir,
+        &file,
+        &manifest,
+        root,
+    );
     let default_rerun = brand_path::rerun_if_changed_path(&default, &manifest, root);
     println!("cargo:rerun-if-changed={}", default_rerun.display());
     let name = if k2_brand::BRAND_ID == "k2" {

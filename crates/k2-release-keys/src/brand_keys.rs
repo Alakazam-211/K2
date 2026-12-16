@@ -540,5 +540,19 @@ pub(crate) mod tests {
             &fake_repo,
         );
         assert_eq!(watch, want_partner.join("brand.toml"));
+
+        let watches = brand_path::brand_watch_paths(
+            Some(raw.as_os_str()),
+            &resolved,
+            &resolved.join("brand.toml"),
+            &fake_manifest,
+            &fake_repo,
+        );
+        assert!(
+            watches.contains(&std::path::PathBuf::from(
+                brand_path::SYMLINK_FORCE_REEVAL_WATCH
+            )),
+            "symlink-parent selector must emit force-reeval watch: {watches:?}"
+        );
     }
 }

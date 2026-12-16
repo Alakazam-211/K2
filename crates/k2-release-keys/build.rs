@@ -46,8 +46,13 @@ fn main() {
     let dir = brand_keys::brand_path::resolve_brand_dir(raw_brand_dir.as_deref(), root)
         .unwrap_or_else(|e| stop(e));
     let file = dir.join("brand.toml");
-    let rerun = brand_keys::brand_path::rerun_if_changed_path(&file, &manifest, root);
-    println!("cargo:rerun-if-changed={}", rerun.display());
+    brand_keys::brand_path::print_brand_watches(
+        raw_brand_dir.as_deref(),
+        &dir,
+        &file,
+        &manifest,
+        root,
+    );
     // The tests read the very file this build compiled its keys from.
     println!(
         "cargo:rustc-env=K2_UPDATE_KEYS_BRAND_FILE={}",

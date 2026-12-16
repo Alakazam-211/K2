@@ -525,6 +525,11 @@ fn prepare_for_job_user(target: &Path, caches: &[&Path], src: Option<&Path>) -> 
     Ok(())
 }
 
+/// The first protocol whose servers see `BUN_INSTALL_CACHE_DIR` in a
+/// receipt's `env_names` (0.47.6). Fixed, so a later protocol bump never
+/// takes it from a 12 server's receipts.
+const RECEIPT_BUN_CACHE_PROTOCOL: u32 = 12;
+
 impl Node {
     /// `k2-node run --dev` (dev/smoke only: the node runs as a person and
     /// every job can read that person's files; it claims no wall) may run
@@ -2904,6 +2909,9 @@ impl Node {
             // Protocol 7's host variables only where the job got them (an
             // older server's receipts stay as they were).
             .filter(|n| t.speaks_host() || !n.starts_with("K2_NODE_"))
+            // 0.47.6's bun cache name only where the server is a protocol-12
+            // one (an older server's receipts stay as they were, V66).
+            .filter(|n| **n != "BUN_INSTALL_CACHE_DIR" || t.protocol() >= RECEIPT_BUN_CACHE_PROTOCOL)
             .map(|s| s.to_string())
             .chain(a.plan.env.keys().cloned())
             .collect();

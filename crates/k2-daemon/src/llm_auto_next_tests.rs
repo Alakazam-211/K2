@@ -1,6 +1,13 @@
-//! Auto-rotate end to end through the wallet: temp HOME, the process-wide
-//! test DB (this test's Claude rows cleared before and after), fake Claude
-//! credentials with a marker, a fake vendor, no network.
+//! Auto-rotate end to end through the wallet: temp HOME, a DB of each
+//! test's own (`scoped_for_test`), fake Claude credentials with a marker, a
+//! fake vendor, no network.
+//!
+//! Not the process-wide test DB: its `llm_active` / `llm_accounts` rows are
+//! every test's, and anything else in the binary that reads or writes a
+//! live token there meanwhile (another test, a background loop an
+//! in-process daemon test started) changed the live token's reading
+//! between two looks (nightly soak, shuffled k2-daemon seeds 1, 3 and 10,
+//! 12-14/12-15: "+1s", Nothing where Cooldown was due).
 
 use std::collections::HashMap;
 
@@ -142,6 +149,7 @@ fn agent() -> Caller {
 #[test]
 fn auto_next_is_off_by_default_and_nothing_switches() {
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b"]);
     set_usage(&ids[0], 100.0);
@@ -168,6 +176,7 @@ fn auto_next_is_off_by_default_and_nothing_switches() {
 fn auto_next_an_agent_cannot_turn_it_on_and_a_person_needs_no_password() {
     use k2_core::connect_users::Role;
     let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     clear_rows();
     let on_body = json!({"tool": "claude", "on": true}).to_string();
@@ -210,6 +219,7 @@ fn auto_next_an_agent_cannot_turn_it_on_and_a_person_needs_no_password() {
 #[test]
 fn auto_next_at_98_percent_does_nothing() {
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b"]);
     on("owner-token");
@@ -223,6 +233,7 @@ fn auto_next_at_98_percent_does_nothing() {
 #[test]
 fn auto_next_at_99_percent_switches_once_through_next_and_does_not_flap() {
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b"]);
     on("owner-token");
@@ -261,6 +272,7 @@ fn auto_next_at_99_percent_switches_once_through_next_and_does_not_flap() {
 #[test]
 fn auto_next_skips_tokens_at_their_limit_and_backing_off() {
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b", "c", "d"]);
     on("owner-token");
@@ -281,6 +293,7 @@ fn auto_next_skips_tokens_at_their_limit_and_backing_off() {
 #[test]
 fn auto_next_with_every_subscription_at_its_limit_switches_nowhere_and_says_so_once() {
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b"]);
     on("owner-token");
@@ -306,6 +319,7 @@ fn auto_next_with_every_subscription_at_its_limit_switches_nowhere_and_says_so_o
 #[test]
 fn auto_next_never_moves_a_pinned_subscription_into_the_default() {
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b"]);
     on("owner-token");
@@ -326,6 +340,7 @@ fn auto_next_never_moves_a_pinned_subscription_into_the_default() {
 fn auto_next_stops_when_its_person_can_no_longer_change_the_default() {
     use k2_core::connect_users::Role;
     let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     let ids = setup(home.path(), &["b"]);
     let _ = login("autonext_was_admin", Role::Member);
@@ -341,6 +356,7 @@ fn auto_next_stops_when_its_person_can_no_longer_change_the_default() {
 #[test]
 fn auto_next_and_the_next_button_take_the_same_path() {
     let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
     let _rows = Rows;
     clear_rows();
     // The route's Next arm goes through run_switch (here it answers

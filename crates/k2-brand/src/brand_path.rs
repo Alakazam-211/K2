@@ -22,6 +22,66 @@ use std::path::{Component, Path, PathBuf};
 /// even if a symlink is retargeted to a file with an older mtime.
 pub const SYMLINK_FORCE_REEVAL_WATCH: &str = ".k2-brand-symlink-force-reeval";
 
+/// Strip a Windows `\\?\` verbatim drive prefix (e.g. `\\?\C:\repo\brand\k5`
+/// -> `C:\repo\brand\k5`) when it is safe as an ordinary Win32 path:
+/// - starts with `\\?\<ASCII-letter>:\` (never UNC `\\?\UNC\...`),
+/// - contains no `/`, `.`, or `..` segments,
+/// - stripped length < 248 (leaving MAX_PATH headroom for files inside),
+/// - no segment ends with a space or dot,
+/// - no segment stem is a Windows reserved device name.
+#[allow(dead_code)]
+pub fn strip_verbatim_prefix_str(s: &str) -> Option<&str> {
+    let rest = s.strip_prefix(r"\\?\")?;
+    let bytes = rest.as_bytes();
+    if bytes.len() < 3
+        || !bytes[0].is_ascii_alphabetic()
+        || bytes[1] != b':'
+        || bytes[2] != b'\\'
+    {
+        return None;
+    }
+    if rest.len() >= 248 || rest.contains('/') {
+        return None;
+    }
+    for seg in rest[3..].split('\\') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == "." || seg == ".." || seg.ends_with(' ') || seg.ends_with('.') {
+            return None;
+        }
+        let stem = seg.split('.').next().unwrap_or(seg);
+        if is_windows_reserved_device(stem) {
+            return None;
+        }
+    }
+    Some(rest)
+}
+
+#[allow(dead_code)]
+fn is_windows_reserved_device(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && matches!(upper.as_bytes()[3], b'1'..=b'9'))
+}
+
+#[cfg(windows)]
+fn normalize_canonical(path: PathBuf) -> PathBuf {
+    if let Some(s) = path.to_str() {
+        if let Some(stripped) = strip_verbatim_prefix_str(s) {
+            return PathBuf::from(stripped);
+        }
+    }
+    path
+}
+
+#[cfg(not(windows))]
+fn normalize_canonical(path: PathBuf) -> PathBuf {
+    path
+}
+
 /// Resolve `K2_BRAND_DIR` (relative to `root`, or absolute) as the filesystem
 /// sees it via `fs::canonicalize`. Fails loudly if the directory or any
 /// intermediate component does not exist.
@@ -31,12 +91,14 @@ pub const SYMLINK_FORCE_REEVAL_WATCH: &str = ".k2-brand-symlink-force-reeval";
 /// partner directories resolve to their real filesystem target.
 pub fn resolve_brand_dir(raw: Option<&OsStr>, root: &Path) -> Result<PathBuf, String> {
     let joined = raw_brand_dir(raw, root);
-    fs::canonicalize(&joined).map_err(|e| {
-        format!(
-            "brand folder {}: can't read it ({e}); K2_BRAND_DIR names the folder that holds brand.toml",
-            joined.display()
-        )
-    })
+    fs::canonicalize(&joined)
+        .map(normalize_canonical)
+        .map_err(|e| {
+            format!(
+                "brand folder {}: can't read it ({e}); K2_BRAND_DIR names the folder that holds brand.toml",
+                joined.display()
+            )
+        })
 }
 
 fn raw_brand_dir(raw: Option<&OsStr>, root: &Path) -> PathBuf {
@@ -122,13 +184,13 @@ pub fn rerun_if_changed_path(path: &Path, manifest: &Path, root: &Path) -> PathB
         return path.to_path_buf();
     };
     let Ok(c_manifest) = fs::canonicalize(manifest) else {
-        return c_path;
+        return normalize_canonical(c_path);
     };
     if let Ok(rel) = c_path.strip_prefix(&c_manifest) {
         return rel.to_path_buf();
     }
     let Ok(c_root) = fs::canonicalize(root) else {
-        return c_path;
+        return normalize_canonical(c_path);
     };
     if let (Ok(rel_from_root), Ok(manifest_from_root)) = (
         c_path.strip_prefix(&c_root),
@@ -143,7 +205,7 @@ pub fn rerun_if_changed_path(path: &Path, manifest: &Path, root: &Path) -> PathB
         out.push(rel_from_root);
         return out;
     }
-    c_path
+    normalize_canonical(c_path)
 }
 
 /// Compute all `cargo:rerun-if-changed` paths for the selected brand file.

@@ -20,8 +20,10 @@ pub const TRAY_ICON_PX: u32 = 44;
 /// that holds its brand.toml) and `root` (the workspace root).
 pub fn tray_icon_file(brand: &Brand, brand_dir: &Path, root: &Path) -> PathBuf {
     match &brand.fields.icons {
-        Some(icons) => brand_dir
-            .join(icons)
+        Some(icons) => icons
+            .split(['/', '\\'])
+            .filter(|s| !s.is_empty())
+            .fold(brand_dir.to_path_buf(), |p, seg| p.join(seg))
             .join("menubar")
             .join(format!("{}-template-blocks-22@2x.png", brand.id)),
         None => root.join("resources").join("tray-icon.png"),

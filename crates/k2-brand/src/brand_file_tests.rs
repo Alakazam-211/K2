@@ -2008,11 +2008,23 @@ fn resolve_brand_dir_normalizes_relative_and_absolute_spellings() {
     let resolved_outside =
         resolve_brand_dir(Some(outside_dir.as_os_str()), &root).expect("outside dir resolves");
     assert_eq!(
-        resolved_outside,
+        resolved_outside.canonicalize().expect("canon resolved"),
         outside_dir.canonicalize().expect("canonical outside dir")
     );
 }
 
+#[test]
+fn resolve_brand_dir_fails_on_missing_leaf_directory() {
+    let root = repo("");
+    let missing = root.join("brand/nonexistent-brand");
+    let err = resolve_brand_dir(Some(missing.as_os_str()), &root)
+        .expect_err("missing brand folder must fail loudly");
+    assert!(err.contains("K2_BRAND_DIR"), "{err}");
+}
+
+// On Windows, GetFullPathNameW collapses `nonexistent\..` lexically before
+// touching disk; the missing-intermediate-parent check is Unix-specific.
+#[cfg(unix)]
 #[test]
 fn resolve_brand_dir_fails_on_missing_intermediate_component() {
     let root = repo("");
@@ -2201,9 +2213,45 @@ fn rerun_if_changed_path_is_manifest_relative_inside_workspace() {
     let outside = TempBrand::new("outside-rerun", Some("schema = 1\n"));
     let outside_file = outside.file();
     assert_eq!(
-        rerun_if_changed_path(&outside_file, &manifest, root),
+        rerun_if_changed_path(&outside_file, &manifest, root)
+            .canonicalize()
+            .expect("canon rerun"),
         outside_file.canonicalize().expect("canonical outside file")
     );
+}
+
+#[test]
+fn strip_verbatim_prefix_handles_safe_and_unsafe_windows_paths() {
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\C:\repo\brand\k5"),
+        Some(r"C:\repo\brand\k5")
+    );
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\UNC\server\share\brand\k5"),
+        None
+    );
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\C:\repo\brand\..\k5"),
+        None
+    );
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\C:\repo/brand\k5"),
+        None
+    );
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\C:\repo\CON\k5"),
+        None
+    );
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\C:\repo\com1.txt\k5"),
+        None
+    );
+    assert_eq!(
+        brand_path::strip_verbatim_prefix_str(r"\\?\C:\repo\trailing.\k5"),
+        None
+    );
+    let long = format!(r"\\?\C:\{}", "a".repeat(250));
+    assert_eq!(brand_path::strip_verbatim_prefix_str(&long), None);
 }
 
 #[test]

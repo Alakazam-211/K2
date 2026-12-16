@@ -480,6 +480,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn normal_brand_selectors_watch_only_manifest_relative_file_and_reject_missing_leaf() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = manifest.parent().and_then(Path::parent).expect("workspace root");
+
+        let k5 = brand_path::resolve_brand_dir(Some(std::ffi::OsStr::new("brand/k5")), root)
+            .expect("brand/k5 resolves");
+        assert!(
+            !brand_path::selector_traverses_symlink(
+                Some(std::ffi::OsStr::new("brand/k5")),
+                &k5,
+                root
+            ),
+            "normal brand/k5 must not trigger symlink force-reeval"
+        );
+        let watches = brand_path::brand_watch_paths(
+            Some(std::ffi::OsStr::new("brand/k5")),
+            &k5,
+            &k5.join("brand.toml"),
+            manifest,
+            root,
+        );
+        assert_eq!(
+            watches,
+            vec![Path::new("..").join("..").join("brand").join("k5").join("brand.toml")]
+        );
+
+        let missing = root.join("brand/nonexistent-brand");
+        let err = brand_path::resolve_brand_dir(Some(missing.as_os_str()), root)
+            .expect_err("missing leaf brand folder must fail loudly");
+        assert!(err.contains("K2_BRAND_DIR"), "{err}");
+    }
+
+    // On Windows, GetFullPathNameW collapses `no-such-link\..` lexically before
+    // touching disk; the missing-intermediate-parent check is Unix-specific.
+    #[cfg(unix)]
+    #[test]
     fn missing_parent_component_is_refused_and_never_selects_our_keys() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let missing = root.join("brand/no-such-link/../k5");

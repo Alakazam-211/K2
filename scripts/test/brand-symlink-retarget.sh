@@ -85,7 +85,7 @@ echo "== Build 4: real dir with symlinked brand.toml repointed to older-mtime ba
 REAL_DIR="$WORK/real-brand-dir"
 mkdir -p "$REAL_DIR"
 ln -sfn "$WORK/good-partner/brand.toml" "$REAL_DIR/brand.toml"
-ln -sfn "$WORK/good-partner/icons" "$REAL_DIR/icons"
+ln -sfn "$WORK/good-partner/assets" "$REAL_DIR/assets"
 K2_BRAND_DIR="$REAL_DIR" cargo check --locked -p k2-brand -p k2-release-keys
 
 rm -f "$REAL_DIR/brand.toml"

@@ -104,6 +104,9 @@ GOING BACK
     Before a root helper that doesn't know the kernel checks for agents
     goes back in, the installed one takes them off (badge-unload); after a
     later move they stay off until the owner turns them on.
+    K5 turns on the new k5 command in the settings K2 keeps; it stays on
+    after going back, so K2 may link ~/.local/bin/k2 to its own k5-cli:
+    k2 --version still answers with K2's version.
 
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the

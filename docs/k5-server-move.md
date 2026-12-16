@@ -187,7 +187,10 @@ rename nothing an older K2 reads, and K2's migration runner skips names it
 doesn't know (newer K2s also log them).
 A command the move changed (`/usr/local/bin/k2`, `/usr/local/bin/k5`,
 `~/.local/bin/k2`) that someone changed again after the move is left as it
-is, and the move back says so. The database copies stay in `<backup>/db/` (root's); restoring them (daemon
+is, and the move back says so. K5 turns on the new `k5` command in the
+settings K2 keeps (`~/.k2`), and it stays on after going back: K2 may then
+link `~/.local/bin/k2` to its own `k5-cli`. `k2` still works and reports
+K2's version. The database copies stay in `<backup>/db/` (root's); restoring them (daemon
 stopped, then owned by the daemon user again) gives back the data as it was
 before the move, without what K5 wrote since.
 

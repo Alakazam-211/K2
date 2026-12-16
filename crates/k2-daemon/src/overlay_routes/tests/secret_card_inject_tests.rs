@@ -1231,9 +1231,10 @@ fn a_once_card_is_refused_unless_session_and_file() {
 /// card was closed before the call first looked, which then found no
 /// pending card at all (`no_card`, 404; nightly soak, shuffled k2-daemon
 /// seed 3, 12-14/12-15).
-fn waiting_on_its_card(sid: &str) {
+fn waiting_on_its_card<T>(sid: &str, waiter: &std::thread::JoinHandle<T>) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while crate::vault_use_routes::waits_for_tests(sid) == 0 {
+        assert!(!waiter.is_finished(), "the --wait call ended before it waited on its card");
         assert!(std::time::Instant::now() < deadline, "the --wait call never started waiting on its card");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -1253,7 +1254,7 @@ fn wait_returns_the_path_when_the_card_is_saved() {
     let (v2, me2) = (vault.clone(), me.clone());
     let started = std::time::Instant::now();
     let waiter = std::thread::spawn(move || use_file(&v2, &me2, serde_json::json!({ "secret": "WAIT_CODE", "wait": "8s" })));
-    waiting_on_its_card(&s.sid);
+    waiting_on_its_card(&s.sid, &waiter);
     assert!(!waiter.is_finished(), "still waiting for the person");
     let set = answer(&handle, &id, SESSION_PW, serde_json::json!({}));
     assert_eq!(set.status, "200 OK", "{}", set.body);
@@ -1352,7 +1353,7 @@ fn wait_ends_on_a_declined_card_and_limits_waiters() {
 
     let (v2, me2) = (vault.clone(), me.clone());
     let waiter = std::thread::spawn(move || use_file(&v2, &me2, serde_json::json!({ "secret": "WAIT_NO", "wait": "5s" })));
-    waiting_on_its_card(&s.sid);
+    waiting_on_its_card(&s.sid, &waiter);
     vault.request_void(&id, &Actor::System("thread".into())).expect("dismissed");
     let r = waiter.join().expect("join");
     assert_error_code(&r, "403 Forbidden", "card_declined");
@@ -1379,7 +1380,7 @@ fn wait_ends_on_a_dismissed_or_withdrawn_card_with_its_own_code() {
     let me = agent_of(&project_id, &s.sid);
     let (v2, me2) = (vault.clone(), me.clone());
     let waiter = std::thread::spawn(move || use_file(&v2, &me2, serde_json::json!({ "secret": "WAIT_DISMISS", "wait": "8s" })));
-    waiting_on_its_card(&s.sid);
+    waiting_on_its_card(&s.sid, &waiter);
     assert!(!waiter.is_finished(), "still waiting for the person");
     let d = post_json("/cli/thread/void", &HashMap::new(), serde_json::json!({ "addr": handle, "id": id, "reason": "Using SSO now" }));
     assert_eq!(d.status, "200 OK", "{}", d.body);

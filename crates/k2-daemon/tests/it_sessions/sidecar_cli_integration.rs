@@ -13,6 +13,9 @@
 //! - per-harness resume after a daemon restart for the Big 7 (claude, grok,
 //!   gemini, pi, cursor, codex, hermes): each comes back as its own CLI with
 //!   its conversation, never as a shell;
+//! - Antigravity (`agy`, 0.47.6): the model and the brief pointer on agy's
+//!   argv, `list`, a fresh agy before its conversation is paired and
+//!   `--conversation <id>` after;
 //! - agent permission refusals (switch off, sidecar caller, other workspace,
 //!   more power, human-made sidecar, --force) and the shell-tab / api-cell
 //!   passports;
@@ -47,6 +50,7 @@ const HARNESS_SHIMS: &[&str] = &[
     "cursor-agent",
     "pi",
     "hermes",
+    "agy",
     "cat",
 ];
 
@@ -1410,6 +1414,111 @@ async fn codex_without_discovery_restarts_fresh_and_rereads_the_brief() {
         &format!("[k2 sidecar] You are {}/scout,", ws.handle),
     );
     wait_adopted(&ws, &pg, &id);
+}
+
+// ── Antigravity (agy, 0.47.6) ────────────────────────────────────────
+
+/// `--harness antigravity` opens an agy sidecar: the preset's never-ask
+/// flag, `--model <id>`, and the brief pointer as agy's stay-open first turn
+/// (`--prompt-interactive`; agy ignores a bare argument). `list` shows it.
+/// Before agy's conversation is paired, a restart brings back a fresh agy
+/// that re-reads BRIEF.md (never a shell); once paired, the same model and
+/// `--conversation <id>`, without the pointer again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn antigravity_sidecar_model_brief_list_and_resume() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_ws(&env, &unique("ag"));
+    let model = "gemini-4-neon-high";
+    let before = runs(&env, "agy").len();
+    let body = serde_json::json!({
+        "workspace": ws.handle,
+        "name": "Researcher",
+        "harness": "antigravity",
+        "model": model,
+        "brief": "# brief\nmeasure\n",
+    });
+    let v = ok_new(&post(d.port, "/cli/sidecar/new", OWNER, &body));
+    let address = format!("{}/researcher", ws.handle);
+    assert_eq!(v["address"], address.as_str(), "{v}");
+    assert_eq!(v["harness"], "agy", "{v}");
+    assert_eq!(v["preset"], "Antigravity", "{v}");
+    assert_eq!(v["model"], model, "{v}");
+    assert!(v["conversationId"].is_null(), "agy mints its own id: {v}");
+    assert_eq!(v["brief"]["path"], ".k2/sidecars/researcher/BRIEF.md", "{v}");
+    assert_eq!(v["brief"]["delivered"], "launch_param", "{v}");
+    let pg = v["paneGroupId"].as_str().expect("paneGroupId").to_string();
+    let agent = format!("tab-{pg}");
+
+    let first = wait_run(&env, "agy", before);
+    assert!(first.argv.iter().any(|a| a == "--dangerously-skip-permissions"), "{:?}", first.argv);
+    assert!(has_pair(&first.argv, "--model", model), "{:?}", first.argv);
+    let at = first.argv.iter().position(|a| a == "--prompt-interactive").expect("--prompt-interactive");
+    let pointer = first.argv.get(at + 1).expect("the pointer after --prompt-interactive");
+    assert_eq!(at + 2, first.argv.len(), "the pointer is last: {:?}", first.argv);
+    assert!(pointer.starts_with(&k2_core::sidecar::marker_for(&address)), "{pointer}");
+    assert!(pointer.contains(".k2/sidecars/researcher/BRIEF.md"), "{pointer}");
+    for never in ["--conversation", "--resume", "-r", "--print", "-p", "--"] {
+        assert!(!first.argv.iter().any(|a| a == never), "{never} in {:?}", first.argv);
+    }
+    assert_eq!(first.env.get("K2_SIDECAR_NAME").map(String::as_str), Some("researcher"));
+    // The tab row keeps the model, never the one-time pointer.
+    let row = tab_row(&ws, &pg).expect("tab row");
+    assert_eq!(row.args, vec!["--dangerously-skip-permissions".to_string(), "--model".to_string(), model.to_string()]);
+    assert_eq!(row.session_id, None);
+    assert_eq!(row.created_by.as_deref(), Some("owner"));
+
+    let r = list_sidecars(d.port, OWNER, &ws);
+    assert_eq!(r.status, 200, "{}", r.body);
+    let rows = json(&r.body)["sidecars"].as_array().expect("sidecars").clone();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["address"], address.as_str());
+    assert_eq!(rows[0]["harness"], "agy");
+    assert_eq!(rows[0]["state"], "live");
+
+    // Not paired yet: a restart brings back a fresh agy that re-reads the brief.
+    restart_session(&agent);
+    let before = runs(&env, "agy").len();
+    app_visit(d.port, &ws, &pg);
+    let fresh = wait_run(&env, "agy", before);
+    assert!(
+        k2_daemon::v2_session_map::lookup_by_agent_name(&agent)
+            .and_then(|s| s.program.clone())
+            .is_some_and(|p| p.ends_with("agy")),
+        "agy must come back as agy, never a shell"
+    );
+    assert!(has_pair(&fresh.argv, "--model", model), "{:?}", fresh.argv);
+    assert!(!fresh.argv.iter().any(|a| a == "--conversation"), "nothing to resume yet: {:?}", fresh.argv);
+    let at = fresh.argv.iter().position(|a| a == "--prompt-interactive").expect("--prompt-interactive");
+    let restarted = fresh.argv.get(at + 1).expect("the restart line");
+    assert!(
+        restarted.contains("fresh start") && restarted.contains(".k2/sidecars/researcher/BRIEF.md"),
+        "{restarted}"
+    );
+
+    // agy pairing binds the conversation agy wrote (`agy_pairing::pair`
+    // does exactly this for a tab row); the name follows it.
+    let cid = format!("agy-conv-{}", uuid::Uuid::new_v4());
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::sidecar::adopt_conversation(&conn, &ws.id, &pg, "agy", &cid).expect("pair");
+        assert_eq!(
+            k2_core::workspace_session_handles::resolve_handle(&conn, &ws.id, "researcher").expect("handle"),
+            cid
+        );
+    }
+    restart_session(&agent);
+    let before = runs(&env, "agy").len();
+    app_visit(d.port, &ws, &pg);
+    let resumed = wait_run(&env, "agy", before);
+    assert!(has_pair(&resumed.argv, "--conversation", &cid), "{:?}", resumed.argv);
+    assert!(has_pair(&resumed.argv, "--model", model), "{:?}", resumed.argv);
+    assert!(
+        !resumed.argv.iter().any(|a| a == "--prompt-interactive" || a.contains("Your brief is")),
+        "the pointer is not sent again on resume: {:?}",
+        resumed.argv
+    );
 }
 
 // ── agent gate (§7.3) ────────────────────────────────────────────────

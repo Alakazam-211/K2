@@ -1655,6 +1655,68 @@ mod tests {
         );
     }
 
+    // ── Antigravity (agy, 0.47.6) ───────────────────────────────────
+
+    /// The built-in Antigravity preset is a sidecar harness: by label (any
+    /// case), by its command and by provider key. Another CLI is still
+    /// refused, and the refusal names Antigravity among the harnesses.
+    #[test]
+    fn antigravity_preset_resolves_as_a_sidecar_harness() {
+        let _db = crate::db::scoped_for_test();
+        let db = crate::db::shared();
+        let conn = db.lock();
+        for wanted in ["Antigravity", "antigravity", "agy", crate::db::ANTIGRAVITY_PRESET_ID] {
+            let p = resolve_preset(&conn, wanted).unwrap_or_else(|e| panic!("{wanted}: {e:?}"));
+            assert_eq!(p.provider, "agy", "{wanted}");
+            assert_eq!(p.program, "agy", "{wanted}");
+            assert_eq!(p.label, crate::db::ANTIGRAVITY_PRESET_LABEL, "{wanted}");
+            assert_eq!(p.args, a(&["--dangerously-skip-permissions"]), "{wanted}");
+        }
+        assert!(supported_provider("agy").is_some());
+        assert!(supported_provider("/home/u/.local/bin/agy").is_some());
+        let e = resolve_preset(&conn, "aider").unwrap_err();
+        assert_eq!((e.code, e.status), ("harness_not_supported", 400), "{}", e.hint);
+        assert!(
+            e.hint.ends_with("sidecars run Claude, Grok, Codex, Gemini, Antigravity, Cursor Agent, Pi or Hermes"),
+            "{}",
+            e.hint
+        );
+    }
+
+    /// A new agy sidecar spawns bare: agy mints its own id (paired later),
+    /// so no identity flag is added and none of an old one is kept.
+    #[test]
+    fn fresh_agy_spawns_bare() {
+        let (args, cid) = fresh_identity_args(
+            "agy",
+            "agy",
+            &a(&["--dangerously-skip-permissions", "--conversation", "old"]),
+            PROJECT,
+            &HashMap::new(),
+        )
+        .expect("agy is a sidecar harness");
+        assert_eq!(args, a(&["--dangerously-skip-permissions"]));
+        assert_eq!(cid, None);
+    }
+
+    #[test]
+    fn agy_resumes_by_conversation() {
+        assert_eq!(
+            strip_session_identity("agy", &a(&["--dangerously-skip-permissions", "-r", "X", "--resume", "Y"])),
+            a(&["--dangerously-skip-permissions"])
+        );
+        assert_eq!(
+            resume_argv(
+                "agy",
+                &a(&["--dangerously-skip-permissions", "--conversation", "old", "--model", "m"]),
+                "conv-1",
+                PROJECT
+            ),
+            a(&["--dangerously-skip-permissions", "--model", "m", "--conversation", "conv-1"])
+        );
+        assert_eq!(interrupt_bytes("agy"), b"\x1b");
+    }
+
     #[test]
     fn suggest_slug_examples() {
         assert_eq!(suggest_slug("Gardens & Apps"), "gardens-and-apps");

@@ -750,6 +750,35 @@ mod tests {
         );
     }
 
+    /// Antigravity: a model asked for by name is `--model <id>` (replacing a
+    /// preset's pin); a workspace default is never put on agy's argv.
+    #[test]
+    fn agy_takes_a_named_model_only() {
+        let preset = s(&["--dangerously-skip-permissions"]);
+        let (out, r) = apply_model("agy", &preset, Some("gemini-4-neon-high"), ModelApplyMode::ApiOverride);
+        assert_eq!(r, ModelApplyResult::Applied);
+        assert_eq!(out, s(&["--dangerously-skip-permissions", "--model", "gemini-4-neon-high"]));
+        let (out, r) = apply_model(
+            "/home/u/.local/bin/agy",
+            &s(&["--model", "old"]),
+            Some("gemini-4-neon-low"),
+            ModelApplyMode::ApiOverride,
+        );
+        assert_eq!(r, ModelApplyResult::Applied);
+        assert_eq!(out, s(&["--model", "gemini-4-neon-low"]));
+        let (out, r) = apply_model("agy", &preset, Some("opus"), ModelApplyMode::WorkspaceDefault);
+        assert_eq!(r, ModelApplyResult::IgnoredUnsupported);
+        assert_eq!(out, preset);
+        // The sidecar route's call: an API model wins on a fresh launch and
+        // on a resume; a workspace default alone leaves agy as it is.
+        let d = decide_and_apply("agy", &preset, Some("gemini-4-neon-high"), Some("opus"), false, true);
+        assert_eq!(d.args, s(&["--dangerously-skip-permissions", "--model", "gemini-4-neon-high"]));
+        let d = decide_and_apply("agy", &preset, Some("gemini-4-neon-high"), None, true, false);
+        assert_eq!(d.applied.as_deref(), Some("gemini-4-neon-high"));
+        let d = decide_and_apply("agy", &preset, None, Some("opus"), false, true);
+        assert_eq!((d.args, d.applied), (preset.clone(), None));
+    }
+
     /// 12. hermes with `chat` in args → `--model`; bare hermes → IgnoredUnsupported.
     #[test]
     fn hermes_chat_applies_bare_ignored() {

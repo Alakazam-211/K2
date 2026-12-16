@@ -529,14 +529,6 @@ echo "k2-daemon.k5-move" >"$WORK/fail-cp"
 k5 daemon install --from-k2 "$REL"
 recover "after the k5 program (the daemon can't be written)" K2
 
-chmod 0555 "$ROOT/usr/local/bin"
-k5 daemon install --from-k2 "$REL"
-recover "after the daemon (the k5 command can't be written)" K5
-
-touch "$WORK/fail-ln"
-k5 daemon install --from-k2 "$REL"
-[ -L "$ROOT/usr/local/bin/k2" ] && [ -f "$ROOT/usr/local/bin/k5" ] || fail "the case needs the system commands written before the failure"
-recover "after the system commands (~/.local/bin/k2 can't be linked)" K5
 
 # A K2 installed before 0.46.17 has no k5 program beside its daemon. A move
 # that stops after writing K5's must leave none behind: the printed
@@ -572,6 +564,18 @@ touch "$SD/slow"
 k5 daemon install --from-k2 "$REL" --wait 2
 printf '%s' "$err" | grep -qF "no ready K5 $VER after 2 s" || fail "slow: $err"
 recover "after the restart (K5 not ready in time)" late-K5
+
+# The commands come after the daemon and before the restart. (After the
+# hold case: a K5 that has started once has kept the home, and holds no
+# more.)
+chmod 0555 "$ROOT/usr/local/bin"
+k5 daemon install --from-k2 "$REL"
+recover "after the daemon (the k5 command can't be written)" K5
+
+touch "$WORK/fail-ln"
+k5 daemon install --from-k2 "$REL"
+[ -L "$ROOT/usr/local/bin/k2" ] && [ -f "$ROOT/usr/local/bin/k5" ] || fail "the case needs the system commands written before the failure"
+recover "after the system commands (~/.local/bin/k2 can't be linked)" K5
 
 echo "== the move =="
 k2_ino="$(stat -c '%d:%i' "$H/.k2")"

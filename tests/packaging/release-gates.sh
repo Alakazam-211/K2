@@ -166,7 +166,12 @@ case "$1 $2" in
             littlemem) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":4294967296}}')" ;;
             shortgrant) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true,"maxJobSecs":1800}')" ;;
             sharepaused) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"paused\"}")" ;;
-            shareok) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"limits\":{\"gate\":true,\"max_cpus\":8,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
+            shareok) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"running\":0,\"queued\":0,\"limits\":{\"gate\":true,\"max_running\":1,\"max_cpus\":8,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
+            # Astra (fd0262ff72): this server's share there is full (1 of 1
+            # running, none of them this workspace's), or has a job of ours
+            # waiting in the node's queue: share.rs starts_now says no.
+            sharefull) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"running\":1,\"queued\":0,\"limits\":{\"gate\":true,\"max_running\":1,\"max_cpus\":8,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
+            sharequeued) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"running\":0,\"queued\":1,\"limits\":{\"gate\":true,\"max_running\":2,\"max_cpus\":8,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
             # NEON re-check: a share whose limits can't take a shard (2 CPUs;
             # no CI (gate) jobs for --tier ci).
             sharesmall) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"limits\":{\"gate\":true,\"max_cpus\":2,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
@@ -303,7 +308,7 @@ line="$(runs nospareok vitest-1of4)"
 # The owner's node list has every enrolled node: a spare it can't use is not free.
 # (A full spare: no wait here, K2_RELEASE_VITEST_BUSY_WAIT_SECS=0; the
 # wait has its own cases below.)
-for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused sharesmall sharenogate full lowfree nogrant refusing; do
+for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused sharesmall sharenogate sharefull sharequeued full lowfree nogrant refusing; do
     rc="$(gates_only "spare-$shape" STUB_SPARE_SHAPE="$shape" K2_RELEASE_VITEST_BUSY_WAIT_SECS=0)"
     [[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-spare-$shape" || true)" ]] \
         && grep -q "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-spare-$shape" \

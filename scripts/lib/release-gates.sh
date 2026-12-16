@@ -335,6 +335,15 @@ def room(n):
     g, mine = n["grant"], n.get("mine")
     running = mine.get("running") if isinstance(mine, dict) else None
     par = g.get("maxParallel")
+    # A shared node: this server share must have a running slot free and
+    # nothing of ours waiting in the node queue (k2-core share.rs
+    # starts_now, without a quote; the list carries none).
+    share = n.get("share")
+    if isinstance(share, dict):
+        lim = share.get("limits") or {}
+        sr, sq, mr = share.get("running"), share.get("queued"), lim.get("max_running")
+        if not (isinstance(sr, int) and isinstance(sq, int) and isinstance(mr, int) and sr < mr and sq == 0):
+            return False
     return (not (n.get("room") or {}).get("full")
             and isinstance(fr, dict) and (fr.get("cpu_millis") or 0) >= 4000 and (fr.get("mem_bytes") or 0) >= 8 << 30
             and (not isinstance(par, int) or par <= 0 or (isinstance(running, int) and running < par)))

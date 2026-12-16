@@ -2395,7 +2395,7 @@ mod tests {
         };
         let user = User { name: "k2".into(), uid: 1001, gid: 1001, home: PathBuf::from("/home/k2") };
         let saved = vec![("k2-daemon".to_string(), unit.exec.clone(), "ab".to_string())];
-        let j = move_json(&unit, &user, "0.46.20", "0.47.3", &saved, Some("/etc/systemd/system/k2-daemon.service.d/k5-exit-77.conf"), &["k2.db".into()], None, "[{\"path\":\"/usr/local/bin/k2\",\"by\":\"root\",\"was\":\"absent\"}]");
+        let j = move_json(&unit, &user, "0.46.20", "0.47.3", &saved, Some("/etc/systemd/system/k2-daemon.service.d/k5-exit-77.conf"), &["k2.db".into()], None, "[{\"path\":\"/usr/local/bin/k2\",\"by\":\"root\",\"now\":\"link\",\"nowTarget\":\"k5\",\"was\":\"absent\"}]");
         let Value::Object(p) = loads(&j).expect("json") else { panic!("object") };
         assert_eq!(str_field(&p, "unit").as_deref(), Some(DEFAULT_UNIT));
         assert_eq!(str_field(&p, "k2Version").as_deref(), Some("0.46.20"));
@@ -2406,6 +2406,7 @@ mod tests {
         let backs = commands::read_back(get(&p, "commands"), Path::new("/nonexistent")).expect("commands");
         assert_eq!(backs.len(), 1);
         assert_eq!((backs[0].path.as_path(), backs[0].by, &backs[0].was), (Path::new("/usr/local/bin/k2"), Writer::Root, &commands::Was::Absent));
+        assert_eq!(backs[0].left, commands::Left::Link(PathBuf::from("k5")));
     }
 
     /// The backup folder goes only where root alone may write: never under

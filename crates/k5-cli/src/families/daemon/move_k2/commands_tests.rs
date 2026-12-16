@@ -222,6 +222,35 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     assert!(e[0].contains("doesn't match"), "{e:?}");
 }
 
+/// A `commands` that isn't a list is refused (a backup from before 0.47.6
+/// has none at all, which is no command to put back).
+#[test]
+fn a_bad_commands_entry_is_refused() {
+    let none = read_back(None, Path::new("/nonexistent")).expect("none");
+    assert!(none.is_empty());
+    let v = loads("\"corrupt\"").expect("json");
+    let e = read_back(Some(&v), Path::new("/nonexistent")).unwrap_err();
+    assert!(e[0].contains("isn't a list") && e[0].contains("Nothing was changed."), "{e:?}");
+    let v = loads("[{\"path\":\"/usr/local/bin/k2\",\"by\":\"root\",\"was\":\"absent\"}]").expect("json");
+    let e = read_back(Some(&v), Path::new("/nonexistent")).unwrap_err();
+    assert!(e[0].contains("(now)"), "an entry without what the move left is refused: {e:?}");
+}
+
+/// A file over the bound in ~/.local/bin is never read whole and never
+/// taken for the CLI.
+#[test]
+fn an_oversized_user_file_is_left_unread() {
+    let b = Server::new("big");
+    let f = std::fs::File::create(b.ub("k2")).expect("create");
+    f.set_len(MAX_CLI_BYTES + 1).expect("sparse");
+    drop(f);
+    let (at, was) = look(&b.ctx, &b.user, Writer::User, &b.ub("k2")).expect("look");
+    assert!(matches!(at, At::Other(ref w) if w.contains("over")), "{at:?}");
+    assert!(was.is_none());
+    let p = plan(&b.ctx, &b.user, crate::embedded::SCRIPT_VERSION, &b.ub("k5-cli"), false).expect("plan");
+    assert!(p.places.iter().all(|x| x.path != b.ub("k2")), "{p:?}");
+}
+
 /// Something that isn't the CLI at /usr/local/bin/k5 refuses the move; at
 /// k2 it is left (and said); a CLI that isn't the release's refuses; and a
 /// /usr/local/bin others may write refuses.

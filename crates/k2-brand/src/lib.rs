@@ -591,6 +591,22 @@ pub mod bridge {
             Shell { product, cli, prefix: "dev.k2", zone: "k2.dev" }
         }
 
+        /// The move page in the shell (`_study_page_server_move`) keeps K2,
+        /// the product moved from, and says the command as the brand's;
+        /// the sign-in service is the brand's. Every other line is renamed
+        /// as before, the next function's too.
+        #[test]
+        fn the_move_page_keeps_k2_and_renames_the_command() {
+            let text = "_study_page_box_move() {\n    cat <<'EOF'\nK2 moves a box with k2 box-move\nEOF\n}\n\n_study_page_server_move() {\n    cat <<'EOF'\nk2 study server-move — moving a headless Linux server from K2 to K5, in place\n  K5 keeps K2's ~/.k2 as its home; the K2 Connect tunnel stays.\nA K2 RUN BY A USER UNIT\n  Keep the server on K2 (K2's own update brings the last K2).\n  Full flags: k2 daemon install --from-k2 --help\nEOF\n}\n\n_study_page_sim() {\n    cat <<'EOF'\nK2 sim: run k2 sim\nEOF\n}";
+            let got = shell_words(text, "K5", "k5");
+            let want = "_study_page_box_move() {\n    cat <<'EOF'\nK5 moves a box with k5 box-move\nEOF\n}\n\n_study_page_server_move() {\n    cat <<'EOF'\nk5 study server-move — moving a headless Linux server from K2 to K5, in place\n  K5 keeps K2's ~/.k2 as its home; the K5 Connect tunnel stays.\nA K2 RUN BY A USER UNIT\n  Keep the server on K2 (K2's own update brings the last K2).\n  Full flags: k5 daemon install --from-k2 --help\nEOF\n}\n\n_study_page_sim() {\n    cat <<'EOF'\nK5 sim: run k5 sim\nEOF\n}";
+            assert_eq!(got, want);
+            // The default brand's text is the text itself.
+            assert_eq!(shell_words(text, "K2", "k2"), text);
+            // A heredoc that isn't the move page's function stays renamed.
+            assert!(!shell_words("_study_page_server_moved() {\n    cat <<'EOF'\nK2\nEOF", "K5", "k5").contains("\nK2\n"));
+        }
+
         /// The machine names of the copy: brand k5's launchd labels and
         /// keychain services (as `ids` makes them from `dev.k5.app`), the
         /// K2SO-era names as its own, and its zone where the shell's code

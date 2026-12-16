@@ -23,7 +23,10 @@
 #               than the app's (scripts/ci/bundled-libs.py),
 #               pinned tools, the allow-list rules and a canary (checks.yml
 #               audit; prd-security-sweep-0464-v1 SS14), and cargo deny:
-#               the root deny.toml against every shipped crate
+#               the root deny.toml against every shipped crate; then the
+#               Kessel crates (kessel-grid, kessel-wire) copied out of the
+#               workspace and checked alone, with their own deny.toml
+#               (scripts/kessel/standalone-check.sh)
 #   brand-xy    the CI brand (brand/xy): the licence gate's report (never
 #               a refusal here), cargo check with K2_BRAND_DIR,
 #               the k5 binary built for it, the output judges on what
@@ -355,6 +358,8 @@ part_audit() {
         "target/audit-tools/bin/cargo-audit audit --deny unmaintained --deny unsound --file Cargo.lock" \
         "target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --lockfile package-lock.json:scripts/zen-lib/vendor-package-lock.json --config osv-scanner.toml" \
         "bash scripts/ci/cargo-deny.sh check target/audit-tools/bin/cargo-deny"
+    step "Kessel crates alone, outside the workspace (registry crates only)"
+    bash scripts/kessel/standalone-check.sh --deny target/audit-tools/bin/cargo-deny kessel-grid kessel-wire
 }
 
 part_rust_test() {

@@ -9,6 +9,11 @@
 #       build and test only, on the toolchain the job runs (pin it to the
 #       crates' rust-version, e.g. a compute job with --needs rust@1.85);
 #       dependencies resolve to versions that support that rust-version
+#   scripts/kessel/standalone-check.sh --deny <cargo-deny> <crate-folder>...
+#       also run cargo-deny (advisories, licenses, bans, sources) with each
+#       crate's own deny.toml on the copied tree; a listed crate without a
+#       deny.toml fails. CI passes the pinned cargo-deny
+#       (scripts/ci/cargo-deny.sh install).
 #
 # Every crate a listed crate depends on by path must be listed too. Checks,
 # in order (any failure stops the run with a non-zero exit):
@@ -20,7 +25,8 @@
 #   4. cargo clippy --all-targets -D warnings;
 #   5. cargo test (unit, integration and doc tests);
 #   6. cargo doc with RUSTDOCFLAGS=-D warnings;
-#   7. cargo package --list for each crate (printed), then cargo package
+#   7. with --deny: cargo-deny on each crate with its own deny.toml;
+#   8. cargo package --list for each crate (printed), then cargo package
 #      for all of them together (each .crate builds on its own). The copies
 #      drop `publish = false`, so they package as they would for publishing.
 #
@@ -28,12 +34,21 @@
 set -euo pipefail
 
 msrv=0
-if [ "${1:-}" = "--msrv" ]; then
-    msrv=1
-    shift
-fi
+deny=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --msrv) msrv=1; shift ;;
+        --deny)
+            [ -n "${2:-}" ] || { echo "standalone: --deny needs the cargo-deny binary" >&2; exit 2; }
+            deny="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+            [ -x "$deny" ] || { echo "standalone: $2 is not an executable cargo-deny" >&2; exit 2; }
+            shift 2 ;;
+        --*) echo "standalone: unknown option $1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
 if [ $# -eq 0 ]; then
-    sed -n '2,25p' "$0" >&2
+    awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0" >&2
     exit 2
 fi
 
@@ -61,13 +76,14 @@ for c in "$@"; do
     mv "$work/ws/$c/Cargo.toml.tmp" "$work/ws/$c/Cargo.toml"
     members="$members\"$c\", "
 done
-# The repository's compiler (its channel only, not its extra targets),
-# except for --msrv, where the job's toolchain, pinned to the crates'
-# rust-version, must win.
+# The repository's compiler with fmt and clippy (rustup installs what is
+# missing), but not its extra cross targets; except for --msrv, where the
+# job's toolchain, pinned to the crates' rust-version, must win.
 if [ "$msrv" = 0 ]; then
     channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$root/rust-toolchain.toml")"
     [ -n "$channel" ] || fail "no channel in rust-toolchain.toml"
-    export RUSTUP_TOOLCHAIN="$channel"
+    printf '[toolchain]\nchannel = "%s"\ncomponents = ["rustfmt", "clippy"]\nprofile = "minimal"\n' \
+        "$channel" > "$work/ws/rust-toolchain.toml"
 fi
 
 # resolver 3 picks dependency versions that support the members'
@@ -120,6 +136,16 @@ cargo test --workspace --locked
 
 step "cargo doc -D warnings"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+
+if [ -n "$deny" ]; then
+    step "cargo deny (each crate's own deny.toml)"
+    for c in "$@"; do
+        [ -f "$c/deny.toml" ] || fail "$c has no deny.toml"
+        echo "--- $c"
+        "$deny" --manifest-path "$c/Cargo.toml" --config "$work/ws/$c/deny.toml" \
+            check advisories licenses bans sources
+    done
+fi
 
 step "cargo package"
 for c in "$@"; do

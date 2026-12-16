@@ -548,3 +548,9 @@ jobs:
       # names the locks it doesn't check.
       - name: cargo deny (deny.toml, shipped crates and side locks)
         run: bash scripts/ci/cargo-deny.sh check target/audit-tools/bin/cargo-deny
+
+      # The Kessel crates as an outside user gets them: copied out of the
+      # workspace (no [patch], registry crates only, no K5 crate), then fmt,
+      # clippy -D warnings, tests, docs, their own deny.toml and cargo package.
+      - name: Kessel crates alone (kessel-grid, kessel-wire)
+        run: bash scripts/kessel/standalone-check.sh --deny target/audit-tools/bin/cargo-deny kessel-grid kessel-wire

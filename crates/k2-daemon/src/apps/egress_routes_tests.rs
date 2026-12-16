@@ -52,7 +52,10 @@ fn fx(tag: &str) -> Fx {
         }
     }
     super::super::alerts::set_sink(Some(Box::new(|ws: &str, text: &str| MSGS.lock().unwrap().push((ws.into(), text.into())))));
-    super::super::egress_proxy::set_own_names_for_test(Some(vec!["rosita.k2.dev".into()]));
+    super::super::egress_proxy::set_own_names_for_test(Some(super::super::egress_proxy::OwnSet {
+        tunnel: k2_core::tunnel::own_names::OwnNames::in_zones("rosita", &["k2.dev"]),
+        custom: Vec::new(),
+    }));
     Fx { _db: db, _home: home, ws_a, ws_b }
 }
 

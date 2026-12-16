@@ -23,7 +23,10 @@ fn seams() {
     set_recorder(Some(Arc::new(|app: &str, host: &str, port: u16, through: bool, _rule: Option<&HostSpec>, code: &str| {
         SEEN.lock().unwrap().push((app.into(), host.into(), port, through, code.into()));
     })));
-    set_own_names_for_test(Some(vec!["rosita.k2.dev".into(), "jobs.example.com".into()]));
+    set_own_names_for_test(Some(OwnSet {
+        tunnel: k2_core::tunnel::own_names::OwnNames::in_zones("rosita", &["k2.dev"]),
+        custom: vec!["jobs.example.com".into()],
+    }));
 }
 
 fn seen(app: &str) -> Vec<(String, u16, bool, String)> {
@@ -454,4 +457,59 @@ fn narrowing_and_stopping_cut_open_tunnels_and_idle_ones_close() {
         assert!(log.iter().any(|l| l["end"] == end), "{end}: {log:?}");
     }
     stop(app);
+}
+
+/// NEON P1-1: on a box served in both of our zones, a name under EITHER
+/// tunnel name is this box's (nested App labels under the second zone were
+/// let out before); a custom name is its own name only, never a parent,
+/// whichever order the names come in.
+#[test]
+fn brand_rule_every_tunnel_zone_blocks_its_nested_names_and_custom_names_stay_exact() {
+    let _home = crate::test_support::TempHome::new();
+    seams();
+    let [a, b] = [k2_core::hosts::ZONES[0], k2_core::hosts::ZONES[1]];
+    set_own_names_for_test(Some(OwnSet {
+        tunnel: k2_core::tunnel::own_names::OwnNames::in_zones("rosita", &[a, b]),
+        custom: vec!["jobs.example.com".into()],
+    }));
+    for z in [a, b] {
+        for h in [format!("rosita.{z}"), format!("app.rosita.{z}"), format!("skin.rosita.{z}"), format!("*.rosita.{z}"), format!("APP.Rosita.{z}.")] {
+            assert!(is_own_name(&h), "{h}");
+        }
+        assert!(!is_own_name(&format!("app.other.{z}")), "another box in {z}");
+        assert!(!is_own_name(&format!("xrosita.{z}")), "a dot boundary in {z}");
+    }
+    assert!(is_own_name("jobs.example.com"));
+    assert!(!is_own_name("x.jobs.example.com"), "a custom name is never a parent");
+    seams();
+}
+
+/// NEON P1-1: a cold boot, before the routing map is fetched: the tunnel
+/// names come from tunnel.json's subdomain, so this box's names are never
+/// let out, and a custom name never takes the tunnel's place.
+#[test]
+fn a_cold_boot_still_knows_the_tunnel_names_from_tunnel_json() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    k2_core::tunnel::names::reset_for_test();
+    let prev = k2_core::tunnel::subdomains::current();
+    k2_core::tunnel::subdomains::store(k2_core::tunnel::subdomains::SubdomainMap::default());
+    let cfg = k2_core::tunnel::config::TunnelConfig { subdomain: "rosita".into(), ..Default::default() };
+    k2_core::tunnel::config::save(&cfg).expect("tunnel.json");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::domains::upsert_binding(&conn, "example.com", None, false).unwrap();
+        k2_core::domains::upsert_name(&conn, "jobs.example.com", "example.com", "app:jobs").unwrap();
+    }
+    set_own_names_for_test(None);
+    forget_own_names_for_test();
+    let z = k2_core::hosts::ZONE;
+    let (own, nested) = (is_own_name(&format!("rosita.{z}")), is_own_name(&format!("app.rosita.{z}")));
+    let (custom, under_custom) = (is_own_name("jobs.example.com"), is_own_name("x.jobs.example.com"));
+    forget_own_names_for_test();
+    k2_core::tunnel::subdomains::store((*prev).clone());
+    seams();
+    assert!(own && nested, "the tunnel names from tunnel.json: {own} {nested}");
+    assert!(custom && !under_custom, "the custom name exactly: {custom} {under_custom}");
 }

@@ -142,9 +142,25 @@ pub type Recorder = Arc<dyn Fn(&str, &str, u16, bool, Option<&HostSpec>, &str) +
 
 static RESOLVER: RwLock<Option<Resolver>> = RwLock::new(None);
 static RECORDER: RwLock<Option<Recorder>> = RwLock::new(None);
-static OWN_NAMES: RwLock<Option<(Instant, Arc<Vec<String>>)>> = RwLock::new(None);
+static OWN_NAMES: RwLock<Option<(Instant, Arc<OwnSet>)>> = RwLock::new(None);
 #[cfg(test)]
-static OWN_NAMES_FAKE: RwLock<Option<Vec<String>>> = RwLock::new(None);
+static OWN_NAMES_FAKE: RwLock<Option<OwnSet>> = RwLock::new(None);
+
+/// This box's own names, kept apart: its tunnel names (every name under
+/// any of them is the box's: nested App labels, `skin.`, `voice.`) and the
+/// custom hostnames bound here (each name exactly).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct OwnSet {
+    pub(crate) tunnel: k2_core::tunnel::own_names::OwnNames,
+    pub(crate) custom: Vec<String>,
+}
+
+impl OwnSet {
+    fn holds(&self, host: &str) -> bool {
+        let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        self.tunnel.is_or_under(&h) || self.custom.contains(&h)
+    }
+}
 
 /// Replace the resolver (tests). `None` restores the egress gate.
 pub fn set_resolver(r: Option<Resolver>) {
@@ -157,8 +173,14 @@ pub fn set_recorder(r: Option<Recorder>) {
 }
 
 #[cfg(test)]
-pub(crate) fn set_own_names_for_test(names: Option<Vec<String>>) {
+pub(crate) fn set_own_names_for_test(names: Option<OwnSet>) {
     *OWN_NAMES_FAKE.write().unwrap() = names;
+}
+
+/// Forget the cached own names (tests).
+#[cfg(test)]
+pub(crate) fn forget_own_names_for_test() {
+    *OWN_NAMES.write().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, EgressError> {
@@ -175,10 +197,13 @@ fn record(app: &str, host: &str, port: u16, through: bool, rule: Option<&HostSpe
     record_db(app, host, port, through, rule, code);
 }
 
-/// This box's own names: `<primary>.<zone>` in each zone it is served in
-/// (`k2_core::tunnel::own_names`; every name under them: nested App labels)
-/// and the custom hostnames bound here. Cached 60 s.
-fn own_names() -> Arc<Vec<String>> {
+/// This box's own names ([`OwnSet`]): its tunnel names in each zone it is
+/// served in (`k2_core::tunnel::own_names`), under its K2 Connect
+/// subdomain (tunnel.json's, else the routing map's: a cold boot before
+/// the map is fetched still knows them), and the custom hostnames bound
+/// here. Cached 60 s once the tunnel names are known; with none known yet
+/// it is read again on the next ask.
+fn own_names() -> Arc<OwnSet> {
     #[cfg(test)]
     if let Some(n) = OWN_NAMES_FAKE.read().unwrap().as_ref() {
         return Arc::new(n.clone());
@@ -188,27 +213,25 @@ fn own_names() -> Arc<Vec<String>> {
             return n.clone();
         }
     }
-    let mut names = Vec::new();
-    let primary = k2_core::tunnel::subdomains::current().primary.clone();
-    names.extend(k2_core::tunnel::own_names::OwnNames::of(&primary).all().iter().cloned());
+    let tunnel = super::origins::box_names();
+    let mut custom = Vec::new();
     if let Some(db) = k2_core::db::try_shared() {
         let conn = db.lock();
         if let Ok(rows) = k2_core::domains::list_names(&conn) {
-            names.extend(rows.into_iter().map(|r| r.hostname.trim_end_matches('.').to_ascii_lowercase()));
+            custom.extend(rows.into_iter().map(|r| r.hostname.trim_end_matches('.').to_ascii_lowercase()));
         }
     }
-    let n = Arc::new(names);
-    *OWN_NAMES.write().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), n.clone()));
+    let n = Arc::new(OwnSet { tunnel, custom });
+    if !n.tunnel.is_empty() {
+        *OWN_NAMES.write().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), n.clone()));
+    }
     n
 }
 
-/// Is `host` one of this box's own names (or under its tunnel name)?
+/// Is `host` one of this box's own names: one of its tunnel names or a
+/// name under any of them, or a custom hostname bound here?
 pub fn is_own_name(host: &str) -> bool {
-    let h = host.trim_start_matches("*.");
-    own_names().iter().enumerate().any(|(i, n)| {
-        // The first entry is the tunnel name: everything under it routes here.
-        h == n || (i == 0 && h.ends_with(&format!(".{n}")))
-    })
+    own_names().holds(host.trim_start_matches("*."))
 }
 
 // ── policies ─────────────────────────────────────────────────────────

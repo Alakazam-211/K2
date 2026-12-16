@@ -38,7 +38,7 @@ use crate::transport::encode::quote;
 use crate::transport::remote::{self, Base};
 use crate::transport::wire::Method;
 use crate::transport::{Auth, Call, Channel, Client, Error};
-use k2_client::brand::{CLI_NAME as CLI, PRODUCT_NAME as PRODUCT};
+use k2_client::brand::{CLI_NAME as CLI, LOGIN_NAME as LOGIN, PRODUCT_NAME as PRODUCT};
 use k2_client::hosts::{dashboard_link, ZONE_SUFFIX};
 use std::path::{Path, PathBuf};
 
@@ -486,7 +486,7 @@ impl Run<'_> {
                 200 => {
                     return relayed(&r.body).map_err(|e| {
                         out::stderr_line(&format!(
-                            "Error: unexpected reply from the {PRODUCT} daemon for a {PRODUCT} Connect request ({e})"
+                            "Error: unexpected reply from the {PRODUCT} daemon for a {LOGIN} request ({e})"
                         ));
                         Exit::Error
                     })
@@ -508,7 +508,7 @@ impl Run<'_> {
         let token = wp::tunnel_token(&home.join("tunnel.json"));
         let (Some(token), Some(base)) = (token, self.prep.control.as_ref()) else {
             let hint = format!(
-                "could not reach the {PRODUCT} daemon, which holds the {PRODUCT} Connect tunnel token ({}/tunnel.json has none). Start {PRODUCT} and try again \u{2014} or, if this device is not paired, choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run '{CLI} tunnel start') first.",
+                "could not reach the {PRODUCT} daemon, which holds the {LOGIN} tunnel token ({}/tunnel.json has none). Start {PRODUCT} and try again \u{2014} or, if this device is not paired, choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run '{CLI} tunnel start') first.",
                 home.display()
             );
             out::stderr_line(&err_line("no_token", &hint, json));
@@ -540,7 +540,7 @@ impl Run<'_> {
             Ok(r) => Ok(wp::control_plane_raw(r.status, &r.body)),
             Err(_) => {
                 out::stderr_line(&format!(
-                    "Error: could not reach the {PRODUCT} Connect control plane at {}.",
+                    "Error: could not reach the {LOGIN} control plane at {}.",
                     self.prep.base
                 ));
                 Err(Exit::Error)
@@ -608,7 +608,7 @@ pub fn refused(status: u16, body: &[u8]) -> (String, String, Exit) {
     if status == 403 && ecode.is_empty() {
         return (
             "forbidden".to_string(),
-            format!("{PRODUCT} Connect commands need the server owner, an Owner/Admin login, or a {PRODUCT} agent session's own passport; this credential was refused."),
+            format!("{LOGIN} commands need the server owner, an Owner/Admin login, or a {PRODUCT} agent session's own passport; this credential was refused."),
             Exit::Refused,
         );
     }
@@ -618,7 +618,7 @@ pub fn refused(status: u16, body: &[u8]) -> (String, String, Exit) {
         ecode
     };
     let emsg = if emsg.is_empty() {
-        format!("the {PRODUCT} daemon refused the {PRODUCT} Connect request (HTTP {status})")
+        format!("the {PRODUCT} daemon refused the {LOGIN} request (HTTP {status})")
     } else {
         emsg
     };
@@ -964,7 +964,7 @@ fn status_text(d: &Value, me: &str) -> Pretty {
     let Some(row) = row else {
         let printed = if me.is_empty() {
             format!(
-                "Not connected to a {PRODUCT} Connect subdomain.\n  Choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run {CLI} tunnel start).\n"
+                "Not connected to a {LOGIN} subdomain.\n  Choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run {CLI} tunnel start).\n"
             )
         } else {
             format!("Connected: {me}{ZONE_SUFFIX}\n  Plan: unknown (subdomain not found in your account list)\n")
@@ -1283,7 +1283,7 @@ mod tests {
         assert_eq!(
             off,
             Shown::out(format!(
-                "Not connected to a {PRODUCT} Connect subdomain.\n  Choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run {CLI} tunnel start).\n"
+                "Not connected to a {LOGIN} subdomain.\n  Choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run {CLI} tunnel start).\n"
             ))
         );
     }

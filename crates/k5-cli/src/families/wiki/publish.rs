@@ -8,6 +8,7 @@ use crate::out::json::{self, Options, Text, Value};
 use crate::out::py;
 use crate::out::pylib::json::loads;
 use k2_client::hosts::{ZONE, ZONE_SUFFIX};
+use k2_client::brand::LOGIN_NAME;
 use k2_client::{cli_name, product_name};
 
 fn text(raw: &[u8]) -> String {
@@ -383,8 +384,8 @@ pub fn closing_lines(label: &str, target: &str, made: bool) -> String {
         );
     }
     format!(
-        "To expose this brain on your {product} Connect host (Pro nested subdomain):\n\n  {cli} publish subdomain create {label} --target {target}\n\nIf the label already exists:\n  {cli} publish subdomain point {label} --target {target}\n\nRequires: tunnel up ({cli} tunnel start) + Pro plan for nested subdomains.\nUnpublish later: {cli} wiki unpublish\n",
-        product = product_name!()
+        "To expose this brain on your {login} host (Pro nested subdomain):\n\n  {cli} publish subdomain create {label} --target {target}\n\nIf the label already exists:\n  {cli} publish subdomain point {label} --target {target}\n\nRequires: tunnel up ({cli} tunnel start) + Pro plan for nested subdomains.\nUnpublish later: {cli} wiki unpublish\n",
+        login = LOGIN_NAME
     )
 }
 

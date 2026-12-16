@@ -46,7 +46,7 @@ use crate::prelude::{self, Closing, Gate};
 use crate::python;
 use crate::transport::encode::quote;
 use crate::transport::{Auth, Call, Client, Error};
-use k2_client::brand::{CLI_NAME, PRODUCT_NAME};
+use k2_client::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
 use std::ffi::OsString;
 use std::io::BufRead as _;
 
@@ -114,7 +114,7 @@ People (an Owner or Admin) do the same directly, or in the workspace's Postal ta
                                       request on both sides)
   {cli} postal link                     the Owner: Link now. This server gets its
                                       Postal approval token from the Postal network
-                                      with its {product} Connect account, so people here
+                                      with its {login} account, so people here
                                       can accept friend requests (turning Postal on
                                       does it too; Settings \u{2192} General \u{2192} Postal has
                                       the same Link now)
@@ -157,6 +157,7 @@ pub fn usage() -> String {
     USAGE
         .replace("{cli}", CLI_NAME)
         .replace("{product}", PRODUCT_NAME)
+        .replace("{login}", LOGIN_NAME)
         .replace("{token}", TOKEN_PREFIX)
 }
 

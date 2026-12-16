@@ -68,7 +68,7 @@ use k2_client::update_fallback::{self as feed_fallback, Source};
 use crate::offline::Env;
 use crate::out;
 use k2_client::brand::{
-    CLI_NAME as CLI, DAEMON_FEED_URL, PRODUCT_NAME as PRODUCT, RELEASE_DOWNLOAD_BASE,
+    CLI_NAME as CLI, DAEMON_FEED_URL, LOGIN_NAME as LOGIN, PRODUCT_NAME as PRODUCT, RELEASE_DOWNLOAD_BASE,
 };
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -1465,10 +1465,10 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
 
     say!("");
     say!("Standalone {PRODUCT} daemon installed: {bin_path}");
-    say!("NOTE: pairing this headless box to a {PRODUCT} Connect account from the");
+    say!("NOTE: pairing this headless box to a {LOGIN} account from the");
     say!("      CLI is a follow-up \u{2014} token bootstrap is still an open PRD");
     say!("      question, so this installer does NOT pair the daemon. Once");
-    say!("      the daemon is running, pair it via the documented {PRODUCT} Connect");
+    say!("      the daemon is running, pair it via the documented {LOGIN}");
     say!("      flow.");
     Some(Exit::Ok)
 }

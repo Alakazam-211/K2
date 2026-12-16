@@ -1428,7 +1428,7 @@ fn owners_consent(who: &Who, body: &[u8]) -> R<Value> {
     let t = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        trust::owner_trusts(&conn).into_iter().find(|t| k2_core::compute::owner_name::same_owner(&t.owner_id, &owner) || t.key_fp == owner)
+        trust::owner_trusts(&conn).into_iter().find(|t| k2_core::compute::owner_name::same_owner(&t.owner_id, owner) || t.key_fp == owner)
     }
     .ok_or_else(|| no(tcodes::OWNER_NOT_TRUSTED, 404, format!("no pinned node owner {owner} ({CLI_NAME} compute owners)")))?;
     if !on {

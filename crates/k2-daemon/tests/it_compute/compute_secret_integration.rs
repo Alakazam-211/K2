@@ -350,48 +350,48 @@ async fn secret_env_release_end_to_end() {
     let d = test_harness::start(OWNER).await;
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "rel");
-    active_node("sec-1", "rig4", &ws);
-    active_node("old-1", "rig9", &ws);
+    active_node("csec-sec-1", "csec-rig4", &ws);
+    active_node("csec-old-1", "csec-rig9", &ws);
     let secret_id = put_secret(&ws);
-    let mut node = compute_ws::test_attach("sec-1", offer(&["artifacts", "stall", psecret::FEATURE_SECRET_ENV], None));
-    let mut old = compute_ws::test_attach("old-1", offer(&["artifacts", "stall"], None));
+    let mut node = compute_ws::test_attach("csec-sec-1", offer(&["artifacts", "stall", psecret::FEATURE_SECRET_ENV], None));
+    let mut old = compute_ws::test_attach("csec-old-1", offer(&["artifacts", "stall"], None));
     let mut sent: Vec<Frame> = Vec::new();
     let agent = passport(&ws);
 
     // Body checks (exit 2).
     // Env names are checked before coverage (no grant yet).
-    let r = run(d.port, OWNER, json!({"node": "rig4", "workspace": ws.id, "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": ENV}], "env": {ENV: "x"}})).await;
+    let r = run(d.port, OWNER, json!({"node": "csec-rig4", "workspace": ws.id, "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": ENV}], "env": {ENV: "x"}})).await;
     assert_eq!((r.status, code(&r).as_str()), (400, "env_secret_collision"), "{}", r.body);
-    let r = run(d.port, OWNER, json!({"node": "rig4", "workspace": ws.id, "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": "K2_X"}]})).await;
+    let r = run(d.port, OWNER, json!({"node": "csec-rig4", "workspace": ws.id, "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": "K2_X"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (400, "env_refused"), "{}", r.body);
-    let r = run(d.port, OWNER, json!({"node": "rig4", "workspace": ws.id, "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": "LD_PRELOAD"}]})).await;
+    let r = run(d.port, OWNER, json!({"node": "csec-rig4", "workspace": ws.id, "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": "LD_PRELOAD"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (400, "env_refused"), "{}", r.body);
     let many: Vec<Value> = (0..17).map(|i| json!({"name": format!("S{i}")})).collect();
-    let r = run(d.port, OWNER, json!({"node": "rig4", "workspace": ws.id, "secrets": many})).await;
+    let r = run(d.port, OWNER, json!({"node": "csec-rig4", "workspace": ws.id, "secrets": many})).await;
     assert_eq!((r.status, code(&r).as_str()), (400, scodes::TOO_LARGE), "{}", r.body);
-    let r = run(d.port, OWNER, json!({"node": "rig4", "workspace": ws.id, "secrets": [{"name": "NOPE_SECRET"}]})).await;
+    let r = run(d.port, OWNER, json!({"node": "csec-rig4", "workspace": ws.id, "secrets": [{"name": "NOPE_SECRET"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (404, "secret_not_found"), "{}", r.body);
 
     // Not granted: exit 3 with the owner's exact command.
-    let r = run(d.port, &agent, json!({"node": "rig4", "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": ENV}]})).await;
+    let r = run(d.port, &agent, json!({"node": "csec-rig4", "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": ENV}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().unwrap().to_string();
-    assert!(hint.contains(&format!("{CLI_NAME} vault grant GMAIL_CLIENT_SECRET --scope ws:rel --to compute:rel/rig4 --as env")), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} vault grant GMAIL_CLIENT_SECRET --scope ws:rel --to compute:rel/csec-rig4 --as env")), "{hint}");
 
     // An agent can't grant to compute: (people only, SE15), through the route.
-    let r = post(d.port, "/cli/vault/grant", &agent, json!({"id": secret_id, "to": "compute:rel/rig4", "as": "env"})).await;
+    let r = post(d.port, "/cli/vault/grant", &agent, json!({"id": secret_id, "to": "compute:rel/csec-rig4", "as": "env"})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "vault_owner_confirm_required"), "{}", r.body);
 
     // The owner grants it to that node.
-    let grant_id = owner_grant(&secret_id, Consumer::compute(&ws.id, "sec-1"), Some(ENV));
+    let grant_id = owner_grant(&secret_id, Consumer::compute(&ws.id, "csec-sec-1"), Some(ENV));
 
     // A node without the feature: refused (exit 3), never assigned.
-    let r = run(d.port, &agent, json!({"node": "rig9", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "csec-rig9", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (409, "node_upgrade_required"), "{}", r.body);
     assert!(old.frames().is_empty());
 
     // --plan: names and coverage, no value.
-    let r = run(d.port, &agent, json!({"node": "rig4", "plan": true, "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "csec-rig4", "plan": true, "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let p = j(&r);
     assert_eq!(p["secrets"], json!([{"name": "GMAIL_CLIENT_SECRET", "secret": "GMAIL_CLIENT_SECRET", "env": ENV, "covered": true}]), "{p}");
@@ -407,8 +407,8 @@ async fn secret_env_release_end_to_end() {
         p.hosts = vec!["api.example.com".into()];
         vault.put(p, SecretBytes::from_slice(b"k2test-secret-OTHER-1234567890"), &Actor::Owner).expect("put other");
     }
-    let probe = run(d.port, &agent, json!({"node": "rig4", "secrets": [{"name": "k2v://ws/otherws/OTHER_KEY"}]})).await;
-    let none = run(d.port, &agent, json!({"node": "rig4", "secrets": [{"name": "k2v://ws/otherws/NO_SUCH_KEY"}]})).await;
+    let probe = run(d.port, &agent, json!({"node": "csec-rig4", "secrets": [{"name": "k2v://ws/otherws/OTHER_KEY"}]})).await;
+    let none = run(d.port, &agent, json!({"node": "csec-rig4", "secrets": [{"name": "k2v://ws/otherws/NO_SUCH_KEY"}]})).await;
     assert_eq!((probe.status, code(&probe).as_str()), (404, "secret_not_found"), "{}", probe.body);
     assert_eq!((none.status, code(&none).as_str()), (404, "secret_not_found"), "{}", none.body);
     assert_eq!(
@@ -416,10 +416,10 @@ async fn secret_env_release_end_to_end() {
         j(&none)["error"]["hint"].as_str().unwrap().replace("NO_SUCH_KEY", "X"),
         "an existing secret of another workspace reads like a missing one"
     );
-    let as_owner = run(d.port, OWNER, json!({"node": "rig4", "workspace": ws.id, "secrets": [{"name": "k2v://ws/otherws/OTHER_KEY"}]})).await;
+    let as_owner = run(d.port, OWNER, json!({"node": "csec-rig4", "workspace": ws.id, "secrets": [{"name": "k2v://ws/otherws/OTHER_KEY"}]})).await;
     assert_eq!((as_owner.status, code(&as_owner).as_str()), (403, scodes::NOT_GRANTED), "a person may name it: {}", as_owner.body);
 
-    let r = run(d.port, &agent, json!({"node": "rig4", "retries": 3, "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "csec-rig4", "retries": 3, "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let job = j(&r)["job"]["id"].as_str().unwrap().to_string();
     assert_eq!(j(&r)["job"]["secrets"], json!([ENV]));
@@ -444,29 +444,29 @@ async fn secret_env_release_end_to_end() {
     let key = NodeKey::generate().unwrap();
     let mut bad = r1.clone();
     bad.generation += 1;
-    compute_ws::test_frame("sec-1", need(&job, &bad, &key));
+    compute_ws::test_frame("csec-sec-1", need(&job, &bad, &key));
     assert!(matches!(answer(&mut node, &job, &mut sent), Answer::Refused(c) if c == scodes::ATTEMPT_STALE));
 
     // Another node asking for this very attempt first (round 2, item 3):
     // dropped, and it doesn't use up the real node's attempt.
-    compute_ws::test_frame("old-1", need(&job, &r1, &NodeKey::generate().unwrap()));
+    compute_ws::test_frame("csec-old-1", need(&job, &r1, &NodeKey::generate().unwrap()));
     assert!(compute_ws::test_wait_releases(Duration::from_secs(20)));
     assert!(old.frames().is_empty() && node.frames().is_empty(), "another node's ask gets no answer");
 
     // The release: opens with the node's one-time key, nothing else does.
     let key = NodeKey::generate().unwrap();
-    compute_ws::test_frame("sec-1", need(&job, &r1, &key));
+    compute_ws::test_frame("csec-sec-1", need(&job, &r1, &key));
     let Answer::Env(e) = answer(&mut node, &job, &mut sent) else { panic!("refused") };
-    let plain = key.open(&e.epk, &e.ct, &binding("sec-1", &r1)).expect("opens");
+    let plain = key.open(&e.epk, &e.ct, &binding("csec-sec-1", &r1)).expect("opens");
     assert_eq!(plain.0, vec![(ENV.to_string(), VALUE.to_string())]);
-    assert!(NodeKey::generate().unwrap().open(&e.epk, &e.ct, &binding("sec-1", &r1)).is_err(), "another key can't open it");
+    assert!(NodeKey::generate().unwrap().open(&e.epk, &e.ct, &binding("csec-sec-1", &r1)).is_err(), "another key can't open it");
     assert_eq!(events("secret_release", &job).len(), 1);
     assert!(compute_ws::test_wait_releases(Duration::from_secs(5)));
 
     // The belt: a leaked chunk is stored redacted, once flagged.
     let leak = format!("token={VALUE}\n");
     compute_ws::test_frame(
-        "sec-1",
+        "csec-sec-1",
         Frame::Log(k2_core::compute::proto::frames::LogChunk {
             job_id: job.clone(),
             generation: r1.generation as u32,
@@ -483,7 +483,7 @@ async fn secret_env_release_end_to_end() {
     // One answer per attempt (review A-L2): asking again is dropped, with
     // no answer and no new event.
     let key = NodeKey::generate().unwrap();
-    compute_ws::test_frame("sec-1", need(&job, &r1, &key));
+    compute_ws::test_frame("csec-sec-1", need(&job, &r1, &key));
     assert!(compute_ws::test_wait_releases(Duration::from_secs(20)));
     let again = node.frames();
     assert!(!again.iter().any(|f| matches!(f, Frame::SecretEnv(_) | Frame::SecretRefused(_))), "a second ask for one attempt is answered");
@@ -492,33 +492,33 @@ async fn secret_env_release_end_to_end() {
     let refused_before = events("secret_refused", &job).len();
     let mut other_attempt = r1.clone();
     other_attempt.attempt += 7;
-    compute_ws::test_frame("old-1", need(&job, &other_attempt, &NodeKey::generate().unwrap()));
+    compute_ws::test_frame("csec-old-1", need(&job, &other_attempt, &NodeKey::generate().unwrap()));
     assert!(compute_ws::test_wait_releases(Duration::from_secs(20)));
     assert!(old.frames().is_empty(), "another node gets no answer");
     assert!(node.frames().is_empty());
     assert_eq!(events("secret_refused", &job).len(), refused_before, "no event for another node's ask");
-    compute_ws::test_frame("sec-1", state(&job, r1.generation as u32, JobState::Running, None));
+    compute_ws::test_frame("csec-sec-1", state(&job, r1.generation as u32, JobState::Running, None));
 
     // The attempt is interrupted: a retry is a new attempt that asks again,
     // and gets its own release and its own audit row (SE27).
-    compute_ws::test_frame("sec-1", state(&job, r1.generation as u32, JobState::Interrupted, Some("node_restart")));
+    compute_ws::test_frame("csec-sec-1", state(&job, r1.generation as u32, JobState::Interrupted, Some("node_restart")));
     assert!(!k2_daemon::compute_secrets::belt_armed(&job, r1.generation as u32), "the belt drops with the attempt");
-    compute_ws::kick("sec-1");
+    compute_ws::kick("csec-sec-1");
     let r2 = row(&job);
     assert!(r2.attempt > r1.attempt, "retried: {} → {}", r1.attempt, r2.attempt);
     sent.extend(node.frames());
     let key = NodeKey::generate().unwrap();
-    compute_ws::test_frame("sec-1", need(&job, &r2, &key));
+    compute_ws::test_frame("csec-sec-1", need(&job, &r2, &key));
     let Answer::Env(e2) = answer(&mut node, &job, &mut sent) else { panic!("the retry was refused") };
-    assert_eq!(key.open(&e2.epk, &e2.ct, &binding("sec-1", &r2)).expect("opens").0[0].1, VALUE);
+    assert_eq!(key.open(&e2.epk, &e2.ct, &binding("csec-sec-1", &r2)).expect("opens").0[0].1, VALUE);
     let vault = k2_daemon::vault::get().unwrap();
     let audit = vault.audit(&k2_vault::AuditQuery { secret_id: Some(secret_id.clone()), ..Default::default() }, &Actor::Owner).unwrap();
-    let releases: Vec<_> = audit.iter().filter(|a| a.actor == "compute:".to_string() + &ws.id + "/sec-1" && a.outcome == "ok").collect();
+    let releases: Vec<_> = audit.iter().filter(|a| a.actor == "compute:".to_string() + &ws.id + "/csec-sec-1" && a.outcome == "ok").collect();
     assert_eq!(releases.len(), 2, "one audit row per release: {audit:?}");
 
     // Revoked: the next attempt is refused; the revoke names the running job,
     // but only once no other grant still covers it (review item 8).
-    compute_ws::test_frame("sec-1", state(&job, r2.generation as u32, JobState::Running, None));
+    compute_ws::test_frame("csec-sec-1", state(&job, r2.generation as u32, JobState::Running, None));
     let star = owner_grant(&secret_id, Consumer::compute(&ws.id, "*"), None);
     let r = post(d.port, "/cli/vault/revoke", OWNER, json!({"grantId": star})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -528,23 +528,23 @@ async fn secret_env_release_end_to_end() {
     let still = j(&r)["stillRunning"].as_array().cloned().unwrap_or_default();
     assert_eq!(still.len(), 1, "{}", r.body);
     assert_eq!((still[0]["job"].as_str(), still[0]["env"].as_str()), (Some(job.as_str()), Some(ENV)));
-    compute_ws::test_frame("sec-1", state(&job, r2.generation as u32, JobState::Interrupted, Some("node_restart")));
-    compute_ws::kick("sec-1");
+    compute_ws::test_frame("csec-sec-1", state(&job, r2.generation as u32, JobState::Interrupted, Some("node_restart")));
+    compute_ws::kick("csec-sec-1");
     let r3 = row(&job);
     assert!(r3.attempt > r2.attempt);
     sent.extend(node.frames());
     // Already running (the node said so): never released.
-    compute_ws::test_frame("sec-1", state(&job, r3.generation as u32, JobState::Running, None));
+    compute_ws::test_frame("csec-sec-1", state(&job, r3.generation as u32, JobState::Running, None));
     let key = NodeKey::generate().unwrap();
-    compute_ws::test_frame("sec-1", need(&job, &row(&job), &key));
+    compute_ws::test_frame("csec-sec-1", need(&job, &row(&job), &key));
     assert!(matches!(answer(&mut node, &job, &mut sent), Answer::Refused(c) if c == scodes::ALREADY_RUNNING));
-    compute_ws::test_frame("sec-1", state(&job, r3.generation as u32, JobState::Interrupted, Some("node_restart")));
-    compute_ws::kick("sec-1");
+    compute_ws::test_frame("csec-sec-1", state(&job, r3.generation as u32, JobState::Interrupted, Some("node_restart")));
+    compute_ws::kick("csec-sec-1");
     let r4 = row(&job);
     assert!(r4.attempt > r3.attempt);
     sent.extend(node.frames());
     let key = NodeKey::generate().unwrap();
-    compute_ws::test_frame("sec-1", need(&job, &r4, &key));
+    compute_ws::test_frame("csec-sec-1", need(&job, &r4, &key));
     assert!(matches!(answer(&mut node, &job, &mut sent), Answer::Refused(c) if c == scodes::NOT_GRANTED));
     assert!(!events("secret_refused", &job).is_empty());
 
@@ -563,8 +563,8 @@ async fn secret_env_release_end_to_end() {
         let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     }
     assert_no_value_on_disk(&env.home);
-    compute_ws::test_detach("sec-1");
-    compute_ws::test_detach("old-1");
+    compute_ws::test_detach("csec-sec-1");
+    compute_ws::test_detach("csec-old-1");
 }
 
 /// Review round 3: a node answering `queued / secret_isolation_wait` (SE26,
@@ -576,30 +576,30 @@ async fn an_isolation_wait_is_sent_again_on_the_next_offer() {
     let d = test_harness::start(OWNER).await;
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "isow");
-    active_node("iso-1", "iso-node", &ws);
+    active_node("csec-iso-1", "csec-iso-node", &ws);
     let secret_id = put_secret(&ws);
-    owner_grant(&secret_id, Consumer::compute(&ws.id, "iso-1"), None);
+    owner_grant(&secret_id, Consumer::compute(&ws.id, "csec-iso-1"), None);
     let feats = [psecret::FEATURE_SECRET_ENV, "artifacts", "stall"];
-    let mut node = compute_ws::test_attach("iso-1", offer(&feats, None));
-    let r = run(d.port, &passport(&ws), json!({"node": "iso-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
+    let mut node = compute_ws::test_attach("csec-iso-1", offer(&feats, None));
+    let r = run(d.port, &passport(&ws), json!({"node": "csec-iso-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let job = j(&r)["job"]["id"].as_str().unwrap().to_string();
     let assigned = |frames: &[Frame]| frames.iter().filter(|f| matches!(f, Frame::Assign(a) if a.fence.job_id == job)).count();
     assert_eq!(assigned(&node.frames()), 1);
     let gen = row(&job).generation as u32;
-    compute_ws::test_frame("iso-1", state(&job, gen, JobState::Queued, Some(scodes::ISOLATION_WAIT)));
+    compute_ws::test_frame("csec-iso-1", state(&job, gen, JobState::Queued, Some(scodes::ISOLATION_WAIT)));
     let q = row(&job);
     assert_eq!((q.state.as_str(), q.reason.as_deref()), ("queued", Some(scodes::ISOLATION_WAIT)), "waits here");
     assert!(node.frames().is_empty(), "not re-sent before the node says anything new");
     // The hold cleared: the node's next offer.
     let mut o = offer(&feats, None);
     o.revision = 2;
-    compute_ws::test_frame("iso-1", Frame::Offer(o));
+    compute_ws::test_frame("csec-iso-1", Frame::Offer(o));
     let again = node.frames();
     assert_eq!(assigned(&again), 1, "the same attempt is sent again: {again:?}");
     let r2 = row(&job);
     assert_eq!((r2.generation as u32, r2.state.as_str()), (gen, "assigned"));
-    compute_ws::test_detach("iso-1");
+    compute_ws::test_detach("csec-iso-1");
 }
 
 /// `--any` (SE6): only nodes offering `secret-env` that a grant covers;
@@ -610,28 +610,28 @@ async fn any_places_only_on_covered_nodes() {
     let d = test_harness::start(OWNER).await;
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "anyw");
-    active_node("own-1", "own-node", &ws);
-    active_node("ten-1", "tenant-node", &ws);
+    active_node("csec-own-1", "csec-own-node", &ws);
+    active_node("csec-ten-1", "csec-tenant-node", &ws);
     let secret_id = put_secret(&ws);
     let feats = [psecret::FEATURE_SECRET_ENV, "artifacts", "stall", FEATURE_QUEUE, FEATURE_SERVERS];
-    let mut ten = compute_ws::test_attach("ten-1", offer(&feats, Some(tenant_view())));
-    let mut own = compute_ws::test_attach("own-1", offer(&[psecret::FEATURE_SECRET_ENV, "artifacts", "stall"], None));
+    let mut ten = compute_ws::test_attach("csec-ten-1", offer(&feats, Some(tenant_view())));
+    let mut own = compute_ws::test_attach("csec-own-1", offer(&[psecret::FEATURE_SECRET_ENV, "artifacts", "stall"], None));
     {
         let db = k2_core::db::shared();
-        assert!(store::node_by_id(&db.lock(), "ten-1").unwrap().is_tenant());
+        assert!(store::node_by_id(&db.lock(), "csec-ten-1").unwrap().is_tenant());
     }
     owner_grant(&secret_id, Consumer::compute(&ws.id, "*"), None);
     let agent = passport(&ws);
     for _ in 0..3 {
         let r = run(d.port, &agent, json!({"any": true, "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
         assert_eq!(r.status, 200, "{}", r.body);
-        assert_eq!(j(&r)["job"]["node"], "own-node", "{}", r.body);
+        assert_eq!(j(&r)["job"]["node"], "csec-own-node", "{}", r.body);
     }
     assert!(ten.frames().iter().all(|f| !matches!(f, Frame::Assign(_))), "the tenant node never gets the job");
     assert!(own.frames().iter().any(|f| matches!(f, Frame::Assign(_))));
     // Named, on the tenant node: `*` doesn't cover it, and the refusal says
     // that machine's admin could read the value (review B-L3).
-    let r = run(d.port, &agent, json!({"node": "tenant-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "csec-tenant-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().unwrap().to_string();
     assert!(hint.contains(&format!("belongs to another {PRODUCT_NAME} server")) && hint.contains("can read the value"), "{hint}");
@@ -641,15 +641,15 @@ async fn any_places_only_on_covered_nodes() {
     owner_view.role = Role::Owner;
     owner_view.slot = 0;
     owner_view.owner_label = None;
-    compute_ws::test_frame("ten-1", Frame::Offer(offer(&feats, Some(owner_view))));
+    compute_ws::test_frame("csec-ten-1", Frame::Offer(offer(&feats, Some(owner_view))));
     let row_now = {
         let db = k2_core::db::shared();
-        let n = store::node_by_id(&db.lock(), "ten-1").unwrap();
+        let n = store::node_by_id(&db.lock(), "csec-ten-1").unwrap();
         n
     };
     assert!(row_now.is_tenant() && !row_now.owned_for_secrets(), "an offer never turns a tenant node into an owned one");
     assert!(k2_daemon::compute_secrets::covering_grant(&ws.id, &row_now, &secret_id).is_none(), "`*` never covers a tenant node");
-    let r = run(d.port, &agent, json!({"node": "tenant-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
+    let r = run(d.port, &agent, json!({"node": "csec-tenant-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
     // A grant naming the tenant node answers with the warning. It is a
     // readable share from the owner token, so a person confirms it first
@@ -659,11 +659,11 @@ async fn any_places_only_on_covered_nodes() {
         d.port,
         "/cli/vault/grant",
         OWNER,
-        json!({"id": secret_id, "to": format!("compute:anyw/tenant-node"), "as": "env", "confirmToken": confirm}),
+        json!({"id": secret_id, "to": format!("compute:anyw/csec-tenant-node"), "as": "env", "confirmToken": confirm}),
     )
     .await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(j(&r)["warning"].as_str().is_some_and(|w| w.contains("can read the value")), "{}", r.body);
-    compute_ws::test_detach("own-1");
-    compute_ws::test_detach("ten-1");
+    compute_ws::test_detach("csec-own-1");
+    compute_ws::test_detach("csec-ten-1");
 }

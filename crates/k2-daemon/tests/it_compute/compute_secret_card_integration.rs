@@ -203,7 +203,7 @@ async fn an_agent_asks_on_a_card_for_a_compute_secret_and_the_owner_allows_it() 
     let d = test_harness::start(OWNER).await;
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let ws = seed_ws(&env, "gcard");
-    active_node("gc-1", "rig4", &ws);
+    active_node("ccard-gc-1", "ccard-rig4", &ws);
     let vault = k2_daemon::vault::get().expect("vault open");
     let secret_id = {
         let mut r = PutRequest::new(Namespace::User, Scope::workspace(&ws.id), NAME, Kind::Generic);
@@ -212,15 +212,15 @@ async fn an_agent_asks_on_a_card_for_a_compute_secret_and_the_owner_allows_it() 
         r.description = "Deploy key for the staging bucket".into();
         vault.put(r, SecretBytes::from_slice(VALUE.as_bytes()), &Actor::Owner).expect("put").meta.id
     };
-    let mut node = compute_ws::test_attach("gc-1", offer(&["artifacts", "stall", psecret::FEATURE_SECRET_ENV]));
+    let mut node = compute_ws::test_attach("ccard-gc-1", offer(&["artifacts", "stall", psecret::FEATURE_SECRET_ENV]));
     let agent = passport(&ws);
 
     // Cards off: refused as before, with no permission object.
-    let r = run(d.port, &agent, "rig4").await;
+    let r = run(d.port, &agent, "ccard-rig4").await;
     assert_eq!((r.status, code(&r).as_str()), (403, psecret::codes::NOT_GRANTED), "{}", r.body);
     assert!(j(&r).get("permission").is_none(), "cards off: no closing line: {}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().unwrap().to_string();
-    assert!(hint.contains(&format!("Only a person can grant it; ask your owner to run: {CLI_NAME} vault grant {NAME} --scope ws:gcard --to compute:gcard/rig4 --as env")), "{hint}");
+    assert!(hint.contains(&format!("Only a person can grant it; ask your owner to run: {CLI_NAME} vault grant {NAME} --scope ws:gcard --to compute:gcard/ccard-rig4 --as env")), "{hint}");
 
     // Cards on: the server's switch and the agent's own.
     let r = post(d.port, "/cli/settings/update", OWNER, json!({ "permissionCards": true })).await;
@@ -230,17 +230,17 @@ async fn an_agent_asks_on_a_card_for_a_compute_secret_and_the_owner_allows_it() 
     assert_eq!(r.status, 200, "{}", r.body);
 
     // The refusal now ends with the card's line.
-    let r = run(d.port, &agent, "rig4").await;
+    let r = run(d.port, &agent, "ccard-rig4").await;
     assert_eq!((r.status, code(&r).as_str()), (403, psecret::codes::NOT_GRANTED), "{}", r.body);
     let v = j(&r);
-    assert_eq!(v["permission"]["command"], ask_line("rig4"), "{v}");
+    assert_eq!(v["permission"]["command"], ask_line("ccard-rig4"), "{v}");
     assert_eq!(v["permission"]["approvers"], "owner", "{v}");
-    assert_eq!(v["permission"]["params"], json!({ "node": "rig4", "secret": NAME }), "{v}");
+    assert_eq!(v["permission"]["params"], json!({ "node": "ccard-rig4", "secret": NAME }), "{v}");
     assert!(v["error"]["hint"].as_str().unwrap().contains("ask your owner on a card"), "{v}");
     assert!(node.frames().is_empty(), "nothing was sent to the node");
 
     // The printed request makes a card.
-    let r = post(d.port, "/cli/permission/request", &agent, json!({ "action": "vault.grant-compute", "params": { "node": "rig4", "secret": NAME }, "why": "the staging deploy job needs it" })).await;
+    let r = post(d.port, "/cli/permission/request", &agent, json!({ "action": "vault.grant-compute", "params": { "node": "ccard-rig4", "secret": NAME }, "why": "the staging deploy job needs it" })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v = j(&r);
     assert_eq!(v["status"], "pending", "{v}");
@@ -249,18 +249,18 @@ async fn an_agent_asks_on_a_card_for_a_compute_secret_and_the_owner_allows_it() 
     // The owner's Allow without the confirm changes nothing; with it, the grant.
     let r = post(d.port, "/cli/thread/answer", OWNER, json!({ "addr": ws.handle, "id": card, "answer": "Allow" })).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "vault_confirm_required"), "{}", r.body);
-    let r = run(d.port, &agent, "rig4").await;
+    let r = run(d.port, &agent, "ccard-rig4").await;
     assert_eq!(r.status, 403, "still not granted: {}", r.body);
     let tok = vault.confirm.mint("vault-share-service", Some(&id), "owner", "local-auth");
     let r = post(d.port, "/cli/thread/answer", OWNER, json!({ "addr": ws.handle, "id": card, "answer": "Allow", "confirmToken": tok })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(j(&r)["action"]["result"]["outcome"], "approved", "{}", r.body);
-    let grants = vault.grants_to(&k2_vault::Consumer::compute(&ws.id, "gc-1")).expect("grants");
+    let grants = vault.grants_to(&k2_vault::Consumer::compute(&ws.id, "ccard-gc-1")).expect("grants");
     assert_eq!(grants.iter().filter(|(g, _)| g.secret_id == secret_id && g.delivery == Delivery::Env).count(), 1, "{grants:?}");
 
     // The same run goes through now.
-    let r = run(d.port, &agent, "rig4").await;
+    let r = run(d.port, &agent, "ccard-rig4").await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(j(&r)["job"]["secrets"], json!([NAME]), "{}", r.body);
-    compute_ws::test_detach("gc-1");
+    compute_ws::test_detach("ccard-gc-1");
 }

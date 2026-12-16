@@ -263,6 +263,37 @@ pub fn bare_peer_label_in(host: &str, suffix: &str) -> String {
     }
 }
 
+/// Whether a typed host names `peer` by its label in another of our box
+/// zones (`hosts::box_label_any_zone`): `agent::rosita.k2.dev` finds the
+/// peer a K5 box lists as `rosita.k5.dev` (or saved as `rosita`), and the
+/// other way round. A server's label is one identity in k2.dev and k5.dev;
+/// the peer it finds is still pinned by its fingerprint. Never an alias
+/// outside our zones, and in a brand that isn't ours only its own zone.
+/// Callers try the exact match first ([`find_peer_for_host`]).
+pub fn peer_label_alias_matches(peer: &super::FederationPeer, host: &str) -> bool {
+    let Some(want) = crate::hosts::box_label_any_zone(host) else {
+        return false;
+    };
+    let is = |name: &str| crate::hosts::box_label_any_zone(name).as_deref() == Some(want.as_str());
+    is(&peer.subdomain) || is(&peer.label) || (!peer.base_url.trim().is_empty() && is(&host_port(&peer.base_url)))
+}
+
+/// The first of `peers` that `keep` allows and `exact` matches; else the
+/// first that `keep` allows and names `host` by its label in another of
+/// our zones ([`peer_label_alias_matches`]). The exact match always wins,
+/// so a host typed as a peer is saved is never taken by another peer.
+pub fn find_peer_for_host<'a>(
+    peers: &'a [super::FederationPeer],
+    host: &str,
+    keep: impl Fn(&super::FederationPeer) -> bool,
+    exact: impl Fn(&super::FederationPeer) -> bool,
+) -> Option<&'a super::FederationPeer> {
+    peers
+        .iter()
+        .find(|p| keep(p) && exact(p))
+        .or_else(|| peers.iter().find(|p| keep(p) && peer_label_alias_matches(p, host)))
+}
+
 /// The names list [`peer_label_zone`] reads: the one held now.
 #[cfg(not(any(test, feature = "test-util")))]
 fn held_names() -> Option<crate::tunnel::names::Names> {
@@ -1065,9 +1096,10 @@ mod tests {
 
     /// The connection gate on the same box: `agent::rosita.k2.dev` (what
     /// every stored remote connection and every peer of a K2 box says)
-    /// routes to the peer saved as `rosita`; `agent::rosita.k5.dev` is
-    /// another server (no alias across zones) and routes only to a peer
-    /// saved by that full name.
+    /// routes to the peer saved as `rosita`. A server's label is one
+    /// identity in both our zones, so `agent::rosita.k5.dev` routes to it
+    /// too, and `zoe.k2.dev` (or `zoe`) to the peer listed as `zoe.k5.dev`;
+    /// another label, or a name outside our zones, never does.
     #[test]
     fn brand_rule_a_k2_dev_address_routes_to_a_bare_label_peer_on_a_box_that_kept_k2_dev() {
         if !crate::brand::IS_OURS {
@@ -1075,23 +1107,72 @@ mod tests {
         }
         let _held = hold_list_for_test("k2.dev", &["k2.dev", "k5.dev"]);
         let by_label = pin("rosita", "rosita");
-        for h in ["rosita.k2.dev", "ROSITA.K2.DEV", "rosita", "rosita.k2.dev.k2.dev", " rosita.k2.dev "] {
+        for h in ["rosita.k2.dev", "ROSITA.K2.DEV", "rosita", "rosita.k2.dev.k2.dev", " rosita.k2.dev ", "rosita.k5.dev"] {
             assert!(crate::connections::host_routes_to_peer(h, &by_label), "{h}");
         }
-        for h in ["rosita.k5.dev", "other.k2.dev", "rosita.example.com", "rositax.k2.dev"] {
+        for h in ["other.k2.dev", "other.k5.dev", "rosita.example.com", "rositax.k2.dev"] {
             assert!(!crate::connections::host_routes_to_peer(h, &by_label), "{h}: not that peer");
         }
         let by_k5_name = pin("zoe", "zoe.k5.dev");
-        assert!(crate::connections::host_routes_to_peer("zoe.k5.dev", &by_k5_name));
-        assert!(!crate::connections::host_routes_to_peer("zoe.k2.dev", &by_k5_name), "no alias");
-        assert!(!crate::connections::host_routes_to_peer("zoe", &by_k5_name), "a bare label means k2.dev here");
+        for h in ["zoe.k5.dev", "zoe.k2.dev", "zoe", "ZOE.K2.DEV"] {
+            assert!(crate::connections::host_routes_to_peer(h, &by_k5_name), "{h}: one label, both zones");
+        }
+        assert!(!crate::connections::host_routes_to_peer("zoe.example.com", &by_k5_name));
         let by_k2_name = pin("teammate", "rosita.k2.dev");
         assert!(crate::connections::host_routes_to_peer("rosita.k2.dev", &by_k2_name), "a full k2.dev name, as before");
         assert!(crate::connections::host_routes_to_peer("rosita", &by_k2_name));
         let mut by_url = pin("teammate", "teammate");
         by_url.base_url = "https://box9.k5.dev".to_string();
         assert!(crate::connections::host_routes_to_peer("box9.k5.dev", &by_url), "a saved base URL's host");
-        assert!(!crate::connections::host_routes_to_peer("box9.k2.dev", &by_url));
+        assert!(crate::connections::host_routes_to_peer("box9.k2.dev", &by_url), "its label in our other zone");
+        let mut by_lan = pin("teammate", "teammate");
+        by_lan.base_url = "http://10.0.0.9:8443".to_string();
+        assert!(!crate::connections::host_routes_to_peer("10.0.0.9.k2.dev", &by_lan), "a LAN host never aliases");
+    }
+
+    /// A K5 box that took over a K2 install lists its peers in k5.dev
+    /// while every saved address says k2.dev: a typed `peer.k2.dev`,
+    /// `peer.k5.dev` or `peer` finds the peer, another label doesn't, and
+    /// the exact match wins over an alias. A brand that isn't ours never
+    /// aliases our zones. Every brand, every list.
+    #[test]
+    fn brand_rule_a_switched_peer_store_finds_a_peer_by_its_label_in_either_of_our_zones() {
+        let mut moved = pin("team-a", "alice.k5.dev");
+        moved.fingerprint = "fp-moved".into();
+        let mut kept = pin("team-b", "bob");
+        kept.fingerprint = "fp-kept".into();
+        let mut lan = pin("team-c", "lan");
+        lan.fingerprint = "fp-lan".into();
+        lan.base_url = "http://10.0.0.9:8443".into();
+        let peers = vec![moved, kept, lan];
+        fn exact(host: &str) -> impl Fn(&crate::federation::FederationPeer) -> bool + '_ {
+            move |p: &crate::federation::FederationPeer| p.subdomain == host || p.fingerprint == host
+        }
+        let find = |host: &str| find_peer_for_host(&peers, host, |_| true, exact(host)).map(|p| p.fingerprint.clone());
+        if crate::brand::IS_OURS {
+            for h in ["alice.k2.dev", "alice.k5.dev", "alice", "ALICE.K2.DEV", "alice.k2.dev.k2.dev"] {
+                assert_eq!(find(h).as_deref(), Some("fp-moved"), "{h}");
+            }
+            for h in ["bob.k2.dev", "bob.k5.dev", "bob"] {
+                assert_eq!(find(h).as_deref(), Some("fp-kept"), "{h}");
+            }
+        } else {
+            for h in ["alice.k2.dev", "alice", "bob.k2.dev", "bob.k5.dev"] {
+                assert_eq!(find(h), None, "{h}: a brand that isn't ours never aliases our zones");
+            }
+            assert_eq!(find("alice.k5.dev").as_deref(), Some("fp-moved"), "the name as saved, as before");
+        }
+        for h in ["carol.k2.dev", "carol.k5.dev", "carol", "alicex.k2.dev", "alice.example.com", "10.0.0.9", "lan.k5.dev.example"] {
+            assert_eq!(find(h), None, "{h}: not a paired server");
+        }
+        let mut twin = pin("team-d", "alice.k2.dev");
+        twin.fingerprint = "fp-twin".into();
+        let both = vec![peers[0].clone(), twin];
+        let pick = |host: &str| find_peer_for_host(&both, host, |_| true, exact(host)).map(|p| p.fingerprint.clone());
+        assert_eq!(pick("alice.k2.dev").as_deref(), Some("fp-twin"), "the exact name wins over an alias");
+        assert_eq!(pick("alice.k5.dev").as_deref(), Some("fp-moved"), "the exact name wins over an alias");
+        let only_trusted = find_peer_for_host(&peers, "alice.k2.dev", |p| p.fingerprint != "fp-moved", exact("alice.k2.dev"));
+        assert!(only_trusted.is_none(), "keep filters the alias pass too");
     }
 
     /// Pairing a NEW peer on a box that kept its k2.dev names: a k2.dev

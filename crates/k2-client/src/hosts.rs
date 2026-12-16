@@ -261,6 +261,39 @@ pub fn token_host_keys(host: &str) -> Vec<String> {
     }
 }
 
+/// A paired server's label, the one identity it has in every one of
+/// [`BOX_NAME_ZONES`]: `host` trimmed and lowercased, a box zone (typed
+/// once or more) taken off, or a bare label as typed. In our brands `x`,
+/// `x.k2.dev` and `x.K5.dev` are all `x`: a server's label is the same
+/// server in both our zones (a K5 box that took over a K2 install lists
+/// its peers in k5.dev while every saved address says k2.dev). In a brand
+/// that isn't ours, its own zone alone. `None` for anything else (an IP, a
+/// LAN `host:port`, a name in another zone, a URL) and for a label not in
+/// Connect shape, so nothing outside our zones ever aliases. For matching
+/// a typed address to a peer only: a saved token never crosses zones
+/// ([`token_host_keys`]).
+pub fn box_label_any_zone(host: &str) -> Option<String> {
+    let mut h = host.trim().to_ascii_lowercase();
+    if let Some(z) = box_zone_suffix_of(&h) {
+        while let Some(rest) = strip_suffix_any_case(&h, z) {
+            h = rest.to_string();
+        }
+    }
+    let b = h.as_bytes();
+    let shaped = !b.is_empty()
+        && b.len() <= 63
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b[0] != b'-'
+        && b[b.len() - 1] != b'-';
+    shaped.then_some(h)
+}
+
+/// Whether `a` and `b` name one server by its label in any of
+/// [`BOX_NAME_ZONES`] ([`box_label_any_zone`]).
+pub fn same_box_label(a: &str, b: &str) -> bool {
+    matches!((box_label_any_zone(a), box_label_any_zone(b)), (Some(x), Some(y)) if x == y)
+}
+
 /// The nameservers that serve the brand's zones (`zones.nameservers`, two
 /// or more): where a DNS-01 challenge is looked for first.
 pub const NAMESERVERS: &[&str] = k2_brand::zones::NAMESERVERS;
@@ -643,6 +676,44 @@ mod tests {
                 assert_eq!(split_box_label("x.box.desk.example.invalid"), ("x", ".box.desk.example.invalid"));
             }
             _ => {}
+        }
+    }
+
+    /// A server's label is one identity in every box zone of the brand: in
+    /// ours `peer`, `peer.k2.dev` and `peer.k5.dev` (any case, doubled) are
+    /// one server; another label, an IP, a LAN `host:port`, a URL or a
+    /// name in another zone never is. A brand that isn't ours aliases only
+    /// its own zone with the bare label, never ours.
+    #[test]
+    fn brand_rule_a_server_label_is_one_identity_in_every_box_zone() {
+        for z in BOX_NAME_ZONES {
+            assert_eq!(box_label_any_zone(&format!("peer.{z}")).as_deref(), Some("peer"), "{z}");
+            assert_eq!(box_label_any_zone(&format!(" PEER.{z}.{z} ")).as_deref(), Some("peer"), "{z}");
+            assert!(same_box_label(&format!("peer.{z}"), "peer"), "{z}");
+            assert!(!same_box_label(&format!("peer.{z}"), &format!("other.{z}")), "{z}");
+            for y in BOX_NAME_ZONES {
+                assert!(same_box_label(&format!("peer.{z}"), &format!("peer.{y}")), "{z} {y}");
+            }
+        }
+        assert_eq!(box_label_any_zone("peer").as_deref(), Some("peer"));
+        for h in ["", "-peer", "peer.example.com", "10.0.0.5", "box:8443", "https://peer.example", "a.b.c"] {
+            assert_eq!(box_label_any_zone(h), None, "{h:?}");
+        }
+        assert!(!same_box_label("", ""), "nothing is no label");
+        let ours = ["k2.dev", "k5.dev"];
+        if k2_brand::IS_OURS {
+            for z in ours {
+                assert_eq!(box_label_any_zone(&format!("peer.{z}")).as_deref(), Some("peer"), "{z}");
+            }
+            assert!(same_box_label("peer.k2.dev", "peer.k5.dev"));
+            assert!(same_box_label("peer.K5.DEV", "peer.k2.dev.k2.dev"));
+            assert!(!same_box_label("peer.k2.dev", "other.k5.dev"));
+        } else {
+            for z in ours {
+                assert_eq!(box_label_any_zone(&format!("peer.{z}")), None, "{z}: not a partner's zone");
+                assert!(!same_box_label(&format!("peer.{z}"), "peer"), "{z}");
+            }
+            assert!(!same_box_label("peer.k2.dev", "peer.k5.dev"));
         }
     }
 

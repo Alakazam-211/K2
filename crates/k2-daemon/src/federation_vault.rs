@@ -521,7 +521,7 @@ pub(crate) fn send_allow_keys(agent: &str, typed_host: &str, peer_host: &str) ->
 pub(crate) fn canonical_remote_agent(to: &str) -> String {
     let Some((agent, host)) = to.split_once("::") else { return to.to_string() };
     let Ok(store) = PeerStore::load() else { return to.to_string() };
-    let found = store.list().iter().find(|p| crate::federation_routes::peer_matches_user_host(p, host)).cloned();
+    let found = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true).cloned();
     match found {
         Some(p) => k2_vault::handoff::normalise_remote_agent(&format!("{agent}::{}", crate::federation_routes::peer_host(&p))).unwrap_or_else(|_| to.to_string()),
         None => to.to_string(),
@@ -595,10 +595,7 @@ pub(crate) fn send_remote(
         .into());
     }
     let store = PeerStore::load().map_err(|e| VaultError::internal(format!("peer store: {e}")))?;
-    let peer = store
-        .list()
-        .iter()
-        .find(|p| crate::federation_routes::peer_matches_user_host(p, host))
+    let peer = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true)
         .cloned()
         .ok_or_else(|| VaultError::not_found(format!("no paired server matches {host} ({CLI_NAME} fed peers)")))?;
     if peer.trust != PeerTrust::Trusted {
@@ -800,10 +797,7 @@ fn trusted_peer(host: &str) -> Result<FederationPeer, VaultError> {
         return Err(VaultError::new("federation_off", 422, "\"Connect agents across servers\" is off on this server: turn it on in Settings → Network → Tunnel → Policies, then pair a server"));
     }
     let store = PeerStore::load().map_err(|e| VaultError::internal(format!("peer store: {e}")))?;
-    let peer = store
-        .list()
-        .iter()
-        .find(|p| crate::federation_routes::peer_matches_user_host(p, host))
+    let peer = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true)
         .cloned()
         .ok_or_else(|| VaultError::not_found(format!("no paired server matches {host} ({CLI_NAME} fed peers)")))?;
     if peer.trust != PeerTrust::Trusted {

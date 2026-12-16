@@ -129,6 +129,26 @@ for p in d["peers"]:
             known.append(sub + ".k2.dev")
     elif p.get("label"):
         known.append(str(p.get("label")))
+# 0.47.5: the label of a server is one identity in both our zones: x, x.k2.dev
+# and x.k5.dev name the same paired server (a K5 box lists its peers in
+# k5.dev while saved addresses say k2.dev). Only when nothing above
+# matched, so the name as saved wins; never outside our zones.
+import re
+def label_any(h):
+    h = h.strip().lower() if isinstance(h, str) else ""
+    for z in (".k2.dev", ".k5.dev"):
+        if h.endswith(z):
+            while h.endswith(z):
+                h = h[: -len(z)]
+            break
+    return h if re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", h) else None
+wl = label_any(host)
+if wl:
+    for p in d["peers"]:
+        names = [p.get("subdomain"), p.get("label"), host_port(p.get("base_url") or p.get("baseUrl") or "")]
+        if any(label_any(n) == wl for n in names):
+            print("OK\t%s\t%s" % (p.get("fingerprint", ""), p.get("trust", "")))
+            sys.exit(0)
 print("NONE\t%s" % (", ".join(known) if known else ""))
 ' "$host")
 

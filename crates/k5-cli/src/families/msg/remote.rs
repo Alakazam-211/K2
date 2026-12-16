@@ -314,6 +314,25 @@ pub fn peers(raw: &[u8], host: &str) -> Read {
             }
         }
     }
+    // 0.47.5: a server's label is one identity in both our zones: `x`,
+    // `x.k2.dev` and `x.k5.dev` name the same paired server (a K5 box that
+    // took over a K2 install lists its peers in k5.dev while every saved
+    // address says k2.dev). Only when nothing above matched, so the name as
+    // saved always wins; never outside our zones, and in a brand that
+    // isn't ours only its own zone. The peer is still its fingerprint.
+    if let Some(want_label) = k2_client::hosts::box_label_any_zone(&host) {
+        let text = |v: &Value| match v {
+            Value::Str(_) => str_of(v),
+            _ => String::new(),
+        };
+        for p in &list {
+            let base = text(&or(get(p, "base_url", 37)?, get(p, "baseUrl", 37)?));
+            let names = [text(&get(p, "subdomain", 35)?), text(&get(p, "label", 36)?), host_port_str(base.trim())];
+            if names.iter().any(|n| k2_client::hosts::box_label_any_zone(n).as_deref() == Some(want_label.as_str())) {
+                return ok_line(p);
+            }
+        }
+    }
     Ok(format!("NONE\t{}", known.join(", ")))
 }
 

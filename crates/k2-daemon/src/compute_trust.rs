@@ -1934,7 +1934,8 @@ pub(crate) fn trusted_peer(host: &str) -> R<FederationPeer> {
     let peer = store
         .list()
         .iter()
-        .find(|p| crate::federation_routes::peer_matches_user_host(p, host) || p.fingerprint == host)
+        .find(|p| p.fingerprint == host)
+        .or_else(|| crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true))
         .cloned()
         .ok_or_else(|| no("not_paired", 404, format!("no paired server matches {host}: pair the two servers first ({CLI_NAME} fed pair, one SAS)")))?;
     if peer.trust != PeerTrust::Trusted {

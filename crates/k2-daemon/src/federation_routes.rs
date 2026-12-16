@@ -2036,11 +2036,7 @@ pub fn handle_send_user_tray(
         Ok(s) => s,
         Err(e) => return json_err("500 Internal Server Error", format!("load peer store: {e}")),
     };
-    let peer = store
-        .list()
-        .iter()
-        .find(|p| peer_matches_user_host(p, host))
-        .cloned();
+    let peer = find_peer_for_user_host(store.list(), host, |_| true).cloned();
     let peer = match peer {
         Some(p) => p,
         None => {
@@ -2146,9 +2142,26 @@ fn bare_host_in(h: &str, suffix: &str) -> String {
 /// peer saved by bare label, or a bare host) means the zone bare peer
 /// labels are under on this box (`dial::peer_label_zone`): k2.dev on a K5
 /// box that kept its k2.dev names, so `agent::rosita.k2.dev` still finds
-/// the peer K2 saved as `rosita`.
+/// the peer K2 saved as `rosita`. The exact match: a lookup goes through
+/// [`find_peer_for_user_host`], which also finds a peer by its label in our
+/// other zone.
 pub(crate) fn peer_matches_user_host(peer: &k2_core::federation::FederationPeer, host: &str) -> bool {
     peer_matches_user_host_in(peer, host, &k2_core::federation::dial::peer_label_suffix())
+}
+
+/// The paired peer a typed `<agent>::<host>` host names, of those `keep`
+/// allows: the peer it names as saved ([`peer_matches_user_host`]) first,
+/// else the one it names by its label in another of our zones
+/// (`dial::peer_label_alias_matches`). A server's label is one identity in
+/// k2.dev and k5.dev: a K5 box that took over a K2 install lists its peers
+/// in k5.dev while every saved script, connection and reply address says
+/// k2.dev, and both find the same pinned peer.
+pub(crate) fn find_peer_for_user_host<'a>(
+    peers: &'a [k2_core::federation::FederationPeer],
+    host: &str,
+    keep: impl Fn(&k2_core::federation::FederationPeer) -> bool,
+) -> Option<&'a k2_core::federation::FederationPeer> {
+    k2_core::federation::dial::find_peer_for_host(peers, host, keep, |p| peer_matches_user_host(p, host))
 }
 
 /// [`peer_matches_user_host`] with the label zone given (`suffix`, with its
@@ -3181,13 +3194,8 @@ pub(crate) fn bind_after_connection_add(project_path: &str, target: &str) -> ser
         return serde_json::json!({});
     };
     let store = PeerStore::load().unwrap_or_default();
-    let Some(peer) = store
-        .list()
-        .iter()
-        .find(|p| {
-            p.trust == k2_core::federation::PeerTrust::Trusted && peer_matches_user_host(p, &host)
-        })
-        .cloned()
+    let Some(peer) =
+        find_peer_for_user_host(store.list(), &host, |p| p.trust == k2_core::federation::PeerTrust::Trusted).cloned()
     else {
         return serde_json::json!({});
     };

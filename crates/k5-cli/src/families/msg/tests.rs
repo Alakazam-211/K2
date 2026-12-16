@@ -1178,11 +1178,12 @@ fn the_shell_and_the_rust_saved_token_lookup_never_cross_zones() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The peer pick is zone-aware, as the shell's Python is: `x.<our other
-/// zone>` never picks a paired `x.<this zone>` (or a bare `x`, which means
-/// this build's zone), whichever comes first; it picks its own.
+/// The peer pick takes a server's label as one identity in both our
+/// zones: `x.<our other zone>` picks a paired `x.<this zone>` (or a bare
+/// `x`), and the other way round, but a peer saved by the exact name typed
+/// always wins over one found by its label.
 #[test]
-fn brand_rule_the_peer_pick_never_crosses_zones() {
+fn brand_rule_the_peer_pick_finds_a_label_in_either_zone_and_the_saved_name_wins() {
     use super::remote;
     let Some(other) = k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.get(1) else {
         return; // a brand that isn't ours has one box zone
@@ -1191,8 +1192,9 @@ fn brand_rule_the_peer_pick_never_crosses_zones() {
     let peers = |raw: &str, host: &str| remote::peers(raw.as_bytes(), host).expect("a line");
     for sub in [format!("x{own}"), "x".to_string()] {
         let list = format!(r#"{{"peers":[{{"subdomain":"{sub}","fingerprint":"fp-own"}}]}}"#);
-        let got = peers(&list, &format!("x{other}"));
-        assert!(got.starts_with("NONE\t"), "{sub}: {got}");
+        assert_eq!(peers(&list, &format!("x{other}")), "OK\tfp-own\t", "{sub}");
+        assert_eq!(peers(&list, &format!("X{}", other.to_uppercase())), "OK\tfp-own\t", "{sub}");
+        assert!(peers(&list, &format!("y{other}")).starts_with("NONE\t"), "{sub}: another label");
     }
     let list = format!(
         r#"{{"peers":[{{"subdomain":"x{own}","fingerprint":"fp-own"}},{{"subdomain":"x{other}","fingerprint":"fp-other"}}]}}"#
@@ -1201,7 +1203,45 @@ fn brand_rule_the_peer_pick_never_crosses_zones() {
     assert_eq!(peers(&list, &format!("X{}", other.to_uppercase())), "OK\tfp-other\t");
     assert_eq!(peers(&list, &format!("x{other}{other}")), "OK\tfp-other\t");
     assert_eq!(peers(&list, &format!("x{own}")), "OK\tfp-own\t");
-    assert_eq!(peers(&list, "x"), "OK\tfp-own\t", "a bare label is this zone's");
+    assert_eq!(peers(&list, "x"), "OK\tfp-own\t", "a bare label is this zone's first");
+    let list = format!(
+        r#"{{"peers":[{{"subdomain":"x{other}","fingerprint":"fp-other"}},{{"subdomain":"x{own}","fingerprint":"fp-own"}}]}}"#
+    );
+    assert_eq!(peers(&list, &format!("x{own}")), "OK\tfp-own\t", "the saved name wins whatever the order");
+}
+
+/// The live 0.47.5 case: a Mac switched from K2 lists its peers in k5.dev
+/// (`fed peers`: `alice.k5.dev`, `bob.k5.dev`), and every saved script,
+/// charter and reply address says `<label>.k2.dev`. `agent::alice.k2.dev`,
+/// `agent::alice.k5.dev` and `agent::alice` all pick that peer, in both our
+/// brands; another label is refused with the known list; a brand that
+/// isn't ours never aliases our zones; a LAN host never aliases.
+#[test]
+fn brand_rule_a_switched_peer_store_picks_a_peer_by_k2_dev_k5_dev_or_its_bare_label() {
+    use super::remote;
+    let peers = |raw: &str, host: &str| remote::peers(raw.as_bytes(), host).expect("a line");
+    let list = r#"{"peers":[{"subdomain":"alice.k5.dev","label":"Team A","fingerprint":"fp-alice","trust":"Trusted"},{"subdomain":"bob.k5.dev","label":"Team B","fingerprint":"fp-bob","trust":"Trusted"},{"base_url":"http://10.0.0.9:8443","label":"Team C","fingerprint":"fp-lan","trust":"Trusted"}]}"#;
+    if k2_client::brand::IS_OURS {
+        for h in ["alice.k2.dev", "alice.k5.dev", "alice", "ALICE.K2.DEV", "alice.k2.dev.k2.dev", " alice.k2.dev "] {
+            assert_eq!(peers(list, h), "OK\tfp-alice\tTrusted", "{h}");
+        }
+        for h in ["bob.k2.dev", "bob.k5.dev", "bob"] {
+            assert_eq!(peers(list, h), "OK\tfp-bob\tTrusted", "{h}");
+        }
+    } else {
+        for h in ["alice.k2.dev", "bob.k2.dev", "alice"] {
+            assert!(peers(list, h).starts_with("NONE\t"), "{h}: a brand that isn't ours never aliases our zones");
+        }
+        assert_eq!(peers(list, "alice.k5.dev"), "OK\tfp-alice\tTrusted", "the name as saved, as before");
+    }
+    for h in ["carol.k2.dev", "carol.k5.dev", "carol", "alicex.k2.dev", "alice.example.com", "10.0.0.9.k2.dev"] {
+        let got = peers(list, h);
+        assert!(got.starts_with("NONE\t"), "{h}: not a paired server: {got}");
+        if k2_client::brand::IS_OURS {
+            assert_eq!(got, "NONE\talice.k5.dev, bob.k5.dev, 10.0.0.9:8443", "{h}: the known list");
+        }
+    }
+    assert_eq!(peers(list, "10.0.0.9:8443"), "OK\tfp-lan\tTrusted", "a LAN host as saved");
 }
 
 #[test]

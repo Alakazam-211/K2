@@ -3880,8 +3880,48 @@ fn brand_rule_an_agent_address_in_k2_dev_finds_a_bare_label_peer_on_a_box_that_k
     // bare host (`bare(peer.label)`), as before, in every brand.
     let by_k5_name = FederationPeer::pin("teammate", "zoe.k5.dev", key.public_key_pem()).unwrap();
     assert!(peer_matches_user_host(&by_k5_name, "zoe.k5.dev"));
-    assert!(!peer_matches_user_host(&by_k5_name, "zoe.k2.dev"), "no alias across zones");
+    assert!(!peer_matches_user_host(&by_k5_name, "zoe.k2.dev"), "the exact match; the label alias is find_peer_for_user_host's");
     let mut by_url = FederationPeer::pin("teammate", "box1.k2.dev", key.public_key_pem()).unwrap();
     by_url.base_url = "https://box1.k2.dev".to_string();
     assert!(peer_matches_user_host(&by_url, "box1.k2.dev"), "a full name the owner pinned, as before");
+}
+
+/// The live 0.47.5 case, through the daemon's lookup (tray send, vault
+/// handoff, compute trust, connection bind): a box switched from K2 lists
+/// its peers in k5.dev, and `agent::alice.k2.dev`, `agent::alice.k5.dev`
+/// and `agent::alice` all find the pinned `alice.k5.dev` peer in our brands;
+/// another label is refused; the name as saved wins over an alias; `keep`
+/// (the Trusted filter) holds for the alias too; a brand that isn't ours
+/// never aliases our zones.
+#[test]
+fn brand_rule_a_switched_peer_store_finds_the_peer_by_k2_dev_k5_dev_or_bare_label() {
+    let pin = |label: &str, sub: &str| {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut p = FederationPeer::pin(label, sub, key.public_key_pem()).unwrap();
+        p.trust = PeerTrust::Trusted;
+        p
+    };
+    let moved = pin("Team A", "alice.k5.dev");
+    let other = pin("Team B", "bob.k5.dev");
+    let peers = vec![other.clone(), moved.clone()];
+    let find = |list: &[FederationPeer], host: &str| {
+        find_peer_for_user_host(list, host, |p| p.trust == PeerTrust::Trusted).map(|p| p.fingerprint.clone())
+    };
+    let ours = k2_core::brand::IS_OURS;
+    for host in ["alice.k2.dev", "alice", "ALICE.K2.DEV", "alice.k2.dev.k2.dev"] {
+        assert_eq!(find(peers.as_slice(), host), ours.then(|| moved.fingerprint.clone()), "{host}");
+    }
+    assert_eq!(find(peers.as_slice(), "alice.k5.dev"), Some(moved.fingerprint.clone()), "the name as saved");
+    for host in ["carol.k2.dev", "carol.k5.dev", "carol", "alicex.k2.dev", "alice.example.com"] {
+        assert_eq!(find(peers.as_slice(), host), None, "{host}: not a paired server");
+    }
+    if ours {
+        let twin = pin("Team C", "alice.k2.dev");
+        let both = vec![moved.clone(), twin.clone()];
+        assert_eq!(find(both.as_slice(), "alice.k2.dev"), Some(twin.fingerprint.clone()), "the name as saved wins");
+        assert_eq!(find(both.as_slice(), "alice.k5.dev"), Some(moved.fingerprint.clone()), "the name as saved wins");
+        let mut pending = moved.clone();
+        pending.trust = PeerTrust::Pending;
+        assert_eq!(find(std::slice::from_ref(&pending), "alice.k2.dev"), None, "an untrusted peer is never found by its label either");
+    }
 }

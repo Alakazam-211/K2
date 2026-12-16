@@ -253,6 +253,40 @@ it('guard: the pill restyles itself as each of its own transitions ends, and not
   expect(others.map(before)).toEqual(was)
 })
 
+// Every measure reads the slot, the dock and what sits on the box, then writes: a write on the pill between two
+// reads would make the engine lay the page out again in between, inside the observer's flushSync.
+it('guard: a measure reads everything before it writes the pill’s place', () => {
+  renderInRoom(room, column(working()))
+  resize()
+  const slot = (): HTMLElement => screen.getByTestId('agent-session-thread-compose-slot')
+  const late: string[] = []
+  let wrote = false
+  const read = Element.prototype.getBoundingClientRect
+  Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    // A measure starts with the slot's own box.
+    if (this === slot()) wrote = false
+    // What sits on the box, read after the pill was given its place.
+    else if (wrote && slot().contains(this)) late.push((this as HTMLElement).getAttribute('data-testid') ?? this.tagName.toLowerCase())
+    return read.call(this)
+  }
+  const set = CSSStyleDeclaration.prototype.setProperty
+  CSSStyleDeclaration.prototype.setProperty = function setProperty(this: CSSStyleDeclaration, ...a: Parameters<CSSStyleDeclaration['setProperty']>) {
+    if (this === pill().style) wrote = true
+    return set.apply(this, a)
+  }
+  try {
+    // The box grows and the bar's line with it: the pill moves.
+    geo.box = 140
+    geo.bar = 70
+    resize()
+  } finally {
+    CSSStyleDeclaration.prototype.setProperty = set
+    Element.prototype.getBoundingClientRect = read
+  }
+  expect(dock()).toMatchObject({ box: '152px', above: '69px' })
+  expect(late).toEqual([])
+})
+
 it('guard: a measure that finds the same dock writes nothing on the pill', () => {
   const el = document.createElement('div')
   const line = createThreadDockLine()

@@ -158,15 +158,17 @@ export function ThreadOverlayColumn({
       const scale = measuredScale()
       const slot = el.getBoundingClientRect()
       // A foot below the list: the pill rides the list's own foot.
-      dock.write(footInFlow ? null : measureThreadDock(el))
+      const nextDock = footInFlow ? null : measureThreadDock(el)
       // Everything that can sit on the box is in the bar's flow, so its
       // coming and going (and the drawer growing) resizes the slot: this
-      // one observer re-measures it. Reads only, then one state write.
+      // one observer re-measures it. Every read first, then the writes: a
+      // write between two reads would lay the page out again in between.
       const tops = FOOTER_FADE_TARGETS.flatMap((sel) => {
         const node = el.querySelector(sel)
         return node ? [node.getBoundingClientRect().top] : []
       })
       const top = threadFadeTop(slot.top, tops)
+      dock.write(nextDock)
       // The whole dock over the list's foot: the slot, and the band where
       // it reaches above the slot (threadDockOverlayPx).
       setBottom(windowToCssPx(threadDockOverlayPx(slot.height, top ?? -FOOTER_FADE_PX * scale, !footInFlow), scale))

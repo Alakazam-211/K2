@@ -109,7 +109,7 @@ function ReadOnlyNameAndHandle({ project }: { project: ProjectWithWorkspaces }):
         </div>
       </div>
       <div>
-        <div className={FIELD_LABEL}>Handle</div>
+        <div className={FIELD_LABEL}>Agent handle</div>
         <div className="text-xs font-mono text-[var(--color-text-primary)] truncate" data-testid="agent-handle-readonly">
           {handle || project.handle || ''}
         </div>

@@ -1908,7 +1908,7 @@ const SHORT_CAP: Record<string, string> = {
   'heartbeats:read': 'See heartbeats',
   'heartbeats:write': 'Change heartbeats',
   'agent:identity': 'Change the agent’s name',
-  'agent:handle': 'Change the agent’s address',
+  'agent:handle': 'Change the agent handle',
 }
 
 /** A plain-words name for a cap: the short name, else the shared label cut at its aside. */

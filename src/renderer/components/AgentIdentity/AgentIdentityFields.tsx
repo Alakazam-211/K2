@@ -652,10 +652,10 @@ export function AgentHandleField({
     const next = draft.trim()
     if (!next || next === handle) return
     const ok = await confirm({
-      title: 'Change handle?',
+      title: 'Change agent handle?',
       message:
-        `Changing the handle changes this agent's address (${handle || 'old'}::${tunnelHost ?? 'host'} → ${next}::${tunnelHost ?? 'host'}). Connections from agents on other servers will break until the other side reconnects or updates the handle.`,
-      confirmLabel: 'Change handle',
+        `Changing the agent handle changes this agent's address, agent handle::server handle (${handle || 'old'}::${tunnelHost ?? 'host'} → ${next}::${tunnelHost ?? 'host'}). Connections from agents on other servers will break until the other side reconnects or updates the agent handle.`,
+      confirmLabel: 'Change agent handle',
       destructive: true,
     })
     if (!ok) return
@@ -676,19 +676,19 @@ export function AgentHandleField({
   if (card) {
     return (
       <SettingRow
-        label="Handle"
+        label="Agent handle"
         hint={
           handle && tunnelHost ? (
             <span className="break-all">{handle}::{tunnelHost}</span>
           ) : handle ? (
             <>
-              Get a subdomain so this agent can talk to other people&apos;s agents on {PRODUCT_NAME}.{' '}
+              Choose a server handle so this agent can talk to other people&apos;s agents on {PRODUCT_NAME}.{' '}
               <button
                 type="button"
                 className="text-[var(--color-accent)] hover:underline bg-transparent border-none p-0 cursor-pointer no-drag"
                 onClick={() => useSettingsStore.getState().openSettings('k2-connect')}
               >
-                Open {PRODUCT_NAME} Connect
+                Open Server handle
               </button>
             </>
           ) : undefined
@@ -697,14 +697,14 @@ export function AgentHandleField({
       >
         {dirty && (
           <Button variant="accent" onClick={() => { void onChange() }} disabled={busy}>
-            {busy ? 'Saving…' : 'Change handle…'}
+            {busy ? 'Saving…' : 'Change agent handle…'}
           </Button>
         )}
         <Input
           value={draft}
           onChange={(e) => { setDraft(e.target.value); setError(null) }}
           disabled={busy}
-          aria-label="Handle"
+          aria-label="Agent handle"
           spellCheck={false}
           autoComplete="off"
           autoCorrect="off"
@@ -718,7 +718,7 @@ export function AgentHandleField({
   return (
     <div className="mt-3">
       <label className={`block ${compact ? 'text-[10px]' : 'text-[9px]'} uppercase tracking-wider text-[var(--color-text-muted)] mb-1`}>
-        Handle
+        Agent handle
       </label>
       <div className="flex items-center gap-2">
         <input
@@ -726,7 +726,7 @@ export function AgentHandleField({
           value={draft}
           onChange={(e) => { setDraft(e.target.value); setError(null) }}
           disabled={busy}
-          aria-label="Handle"
+          aria-label="Agent handle"
           spellCheck={false}
           autoComplete="off"
           autoCorrect="off"
@@ -738,7 +738,7 @@ export function AgentHandleField({
           disabled={busy || !dirty}
           className="px-3 py-1.5 text-[10px] font-medium text-[var(--color-accent)] bg-[var(--color-accent)]/10 hover:bg-[var(--color-accent)]/20 border border-[var(--color-accent)]/30 transition-colors no-drag cursor-pointer disabled:opacity-50 flex-shrink-0"
         >
-          {busy ? 'Saving…' : compact ? 'Change…' : 'Change handle…'}
+          {busy ? 'Saving…' : compact ? 'Change…' : 'Change agent handle…'}
         </button>
       </div>
       {handle && tunnelHost && (
@@ -746,13 +746,13 @@ export function AgentHandleField({
       )}
       {handle && !tunnelHost && (
         <p className="text-[9px] text-[var(--color-text-muted)] mt-1 leading-relaxed">
-          Get a subdomain so this agent can talk to other people&apos;s agents on {PRODUCT_NAME}.{' '}
+          Choose a server handle so this agent can talk to other people&apos;s agents on {PRODUCT_NAME}.{' '}
           <button
             type="button"
             className="text-[var(--color-accent)] hover:underline bg-transparent border-none p-0 cursor-pointer no-drag"
             onClick={() => useSettingsStore.getState().openSettings('k2-connect')}
           >
-            Open {PRODUCT_NAME} Connect
+            Open Server handle
           </button>
         </p>
       )}

@@ -170,7 +170,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
     expect(sections).toEqual(['Profile image', 'Color', 'Agent name and handle', 'Permissions'])
 
     await waitFor(() => expect((screen.getByLabelText('Agent Name') as HTMLInputElement).value).toBe('Corvina'))
-    await waitFor(() => expect((screen.getByLabelText('Handle') as HTMLInputElement).value).toBe('corvina'))
+    await waitFor(() => expect((screen.getByLabelText('Agent handle') as HTMLInputElement).value).toBe('corvina'))
     expect(screen.getByText('corvina::rosita.k2.dev')).toBeTruthy()
     expect(screen.getByTestId('agent-picture-tile')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Detect' })).toBeTruthy()
@@ -226,7 +226,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
     const confirm = vi.fn(async (_opts: unknown) => true)
     useConfirmDialogStore.setState({ confirm })
     renderPrimary()
-    const input = screen.getByLabelText('Handle') as HTMLInputElement
+    const input = screen.getByLabelText('Agent handle') as HTMLInputElement
     await waitFor(() => expect(input.value).toBe('corvina'))
     fireEvent.change(input, { target: { value: 'corvina-prime' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change…' }))
@@ -244,7 +244,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
   it('a cancelled handle change sends nothing', async () => {
     useConfirmDialogStore.setState({ confirm: vi.fn(async () => false) })
     renderPrimary()
-    const input = screen.getByLabelText('Handle') as HTMLInputElement
+    const input = screen.getByLabelText('Agent handle') as HTMLInputElement
     await waitFor(() => expect(input.value).toBe('corvina'))
     fireEvent.change(input, { target: { value: 'other' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change…' }))
@@ -477,7 +477,7 @@ describe('Agent tab: roles follow the route floors', () => {
 })
 
 describe('Agent tab: the drawer look (the Files drawer is the bar)', () => {
-  it('section titles take the Files header type; labels are 10px and say Name and Handle', async () => {
+  it('section titles take the Files header type; labels are 10px and say Name and Agent handle', async () => {
     renderPrimary()
     for (const title of ['Profile image', 'Color', 'Permissions']) {
       const section = document.querySelector(`section[aria-label="${title}"]`) as HTMLElement
@@ -487,7 +487,7 @@ describe('Agent tab: the drawer look (the Files drawer is the bar)', () => {
     }
     expect(DRAWER_SECTION_LABEL.split(' ')).toContain('font-semibold')
     const name = screen.getByText('Name', { selector: 'label' })
-    const handle = screen.getByText('Handle', { selector: 'label' })
+    const handle = screen.getByText('Agent handle', { selector: 'label' })
     for (const el of [name, handle]) {
       expect(el.className).toContain('text-[10px]')
       expect(el.className).not.toContain('text-[9px]')
@@ -535,8 +535,8 @@ describe('Agent tab: a room on another server', () => {
     expect(screen.getByTestId('agent-panel-readonly-note').textContent).toContain('b.k2.dev')
     await waitFor(() => expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Bixby Bot'))
     expect(screen.getByTestId('agent-handle-readonly').textContent).toBe('bixby')
-    // The read-only labels match the editable ones: 10px, "Name" and "Handle".
-    for (const label of ['Name', 'Handle']) {
+    // The read-only labels match the editable ones: 10px, "Name" and "Agent handle".
+    for (const label of ['Name', 'Agent handle']) {
       expect(screen.getByText(label, { selector: 'div' }).className).toContain('text-[10px]')
     }
     expect(screen.queryByText('Agent Name')).toBeNull()

@@ -703,7 +703,7 @@ function CreateAgentBody(): React.JSX.Element {
         </div>
         <div>
           <label htmlFor={ids.handle} className={DIALOG_LABEL}>
-            Handle
+            Agent handle
           </label>
           <Input
             id={ids.handle}

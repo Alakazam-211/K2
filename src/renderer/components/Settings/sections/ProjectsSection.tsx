@@ -1764,7 +1764,7 @@ function ProjectDetail({
                   <AgentDisplayNameField
                     scope={primaryScope()}
                     projectPath={project.path}
-                    helpText={`The name ${PRODUCT_NAME} shows for this agent. Doesn't change the handle or address.`}
+                    helpText={`The name ${PRODUCT_NAME} shows for this agent. Doesn't change the agent handle or address.`}
                     card
                   />
                   <AgentHandleField scope={primaryScope()} projectPath={project.path} projectHandle={project.handle} card />

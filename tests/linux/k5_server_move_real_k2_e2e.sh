@@ -320,15 +320,24 @@ UNIT
         || { cat "$S/hb.out" >&2; fail "K2 $v: heartbeat schedule add"; }
     CWD="$ws1" cli k2 heartbeat schedule disable nightly >/dev/null 2>&1 || fail "K2 $v: heartbeat schedule disable"
     CWD="$ws1" cli k2 remind "made on K2 before the move" --on 2030-01-01 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K2 $v: remind"; }
-    tid="$(CWD="$ws1" cli k2 terminal spawn --command bash --agent e2e 2>&1 | python3 -c '
+    # A live terminal (its failures are reported at the end, so the data
+    # checks below always run).
+    local spawn
+    spawn="$(CWD="$ws1" cli k2 terminal spawn --command bash --agent e2e 2>&1)" || true
+    tid="$(printf '%s' "$spawn" | python3 -c '
 import json, sys
-for l in sys.stdin:
-    l = l.strip()
-    if l.startswith("{"):
-        print(json.loads(l).get("terminalId", "")); break')"
-    [ -n "$tid" ] || fail "K2 $v: terminal spawn gave no terminalId"
-    CWD="$ws1" cli k2 terminal write "$tid" "echo made-on-k2-$v" >/dev/null 2>&1 || fail "K2 $v: terminal write"
-    term_read "$tid" "made-on-k2-$v" 20 || fail "K2 $v: the terminal never showed what was written"
+t = sys.stdin.read(); i = t.find("{")
+try:
+    print(json.JSONDecoder().raw_decode(t[i:])[0].get("terminalId", "") if i >= 0 else "")
+except ValueError:
+    print("")')"
+    if [ -z "$tid" ]; then
+        late "K2 $v: terminal spawn gave no terminalId: $spawn"
+    elif ! CWD="$ws1" cli k2 terminal write "$tid" "echo made-on-k2-$v" >"$S/tw.out" 2>&1; then
+        late "K2 $v: terminal write: $(cat "$S/tw.out")"; tid=""
+    elif ! term_read "$tid" "made-on-k2-$v" 20; then
+        late "K2 $v: the terminal never showed what was written: $(cli k2 terminal read "$tid" --lines 20 2>&1 | tail -5)"; tid=""
+    fi
     check_data() { # check_data <who> <want reminder>...
         local who="$1"; shift
         wl="$(cli k2 workspace list --json 2>&1)"; has "$who: workspace list" "$wl" "$ws1"
@@ -352,11 +361,13 @@ $err"; }
     ok "K5 (from $v): k2 and k5 run K5's CLI"
     check_data "K5 (from $v)" "made on K2 before the move"
     ok "K5 (from $v): serves K2 $v's workspace, heartbeat and reminder"
-    if term_read "$tid" "made-on-k2-$v" 20; then
+    if [ -z "$tid" ]; then
+        late "K5 (from $v): no live terminal from K2 to check (see above)"
+    elif term_read "$tid" "made-on-k2-$v" 20; then
         CWD="$ws1" cli k2 terminal write "$tid" "echo written-on-k5-$v" >/dev/null 2>&1 || true
         if term_read "$tid" "written-on-k5-$v" 20; then ok "K5 (from $v): K2's live terminal survived the move and takes input"; else late "K5 (from $v): K2's terminal shows its past but takes no input"; fi
     else
-        late "K5 (from $v): K2's live terminal ($tid) isn't readable after the move"
+        late "K5 (from $v): K2's live terminal ($tid) isn't readable after the move: $(cli k2 terminal read "$tid" --lines 20 2>&1 | tail -5)"
     fi
     # Writes on K5.
     CWD="$ws1" cli k2 remind "made on K5 after the move" --on 2030-01-02 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K5 (from $v): remind"; }
@@ -391,7 +402,7 @@ $(rootside)"
     ok "K2 $v (back): K2 writes and reads back on the database K5 migrated"
     n="$(dbs_sound)" || fail "K2 $v (back): a database under ~/.k2 fails integrity_check"
     ok "K2 $v (back): $n databases under ~/.k2 pass integrity_check"
-    if term_read "$tid" "made-on-k2-$v" 20; then ok "K2 $v (back): the live terminal is still readable"; else late "K2 $v (back): the live terminal ($tid) isn't readable after going back"; fi
+    if [ -n "$tid" ] && term_read "$tid" "made-on-k2-$v" 20; then ok "K2 $v (back): the live terminal is still readable"; else late "K2 $v (back): the live terminal (${tid:-none}) isn't readable after going back"; fi
 
     # Stop this server before the next.
     kill "$(cat "$SD/pid")" 2>/dev/null || true

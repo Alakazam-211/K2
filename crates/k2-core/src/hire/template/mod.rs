@@ -252,6 +252,34 @@ pub fn resolve(id_or_alias: &str) -> Result<Template, HireError> {
     }
 }
 
+/// The name a template goes by in what its agent and person read: the
+/// wiki index line a hire or an upgrade writes, the upgrade's inbox note,
+/// a permission card's words. The server's own agent's template is shown
+/// by the brand's name for that agent (`kessel` is ours: a partner's build
+/// calls it something else), any other by its `name`.
+pub(crate) fn shown_name(t: &Template) -> String {
+    if t.origin == Origin::Builtin && t.meta.id == "kessel" {
+        return server_agent_name();
+    }
+    t.meta.name.clone()
+}
+
+/// The server's own agent's name ([`crate::brand::SERVER_AGENT_NAME`]); a
+/// test may stand in another brand's ([`SERVER_AGENT_FOR_TEST`]).
+pub(crate) fn server_agent_name() -> String {
+    #[cfg(test)]
+    if let Some(n) = SERVER_AGENT_FOR_TEST.with(|c| c.borrow().clone()) {
+        return n;
+    }
+    crate::brand::SERVER_AGENT_NAME.to_string()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Another brand's server agent name, for this test thread only.
+    pub(crate) static SERVER_AGENT_FOR_TEST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 /// `GET /cli/agent-templates`: built-ins first (General first), then the
 /// library ("Yours"). `kind = "system"` only with `all`. Carries
 /// `canSave: true` (the server has the save routes).

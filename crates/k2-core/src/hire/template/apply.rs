@@ -517,7 +517,7 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
         if untouched {
             if !dry {
                 let links = written_notes.iter().map(|n| format!("[[{n}]]")).collect::<Vec<_>>().join(" · ");
-                let text = format!("{}- From the {} template: {links}\n", crate::wiki::SEED_INDEX_MD, t.meta.name);
+                let text = format!("{}- From the {} template: {links}\n", crate::wiki::SEED_INDEX_MD, super::shown_name(t));
                 std::fs::write(Path::new(inp.path).join(idx_rel), &text)
                     .map_err(|e| HireError::internal(format!("{idx_rel}: {e}")))?;
                 files.insert(idx_rel.into(), sha256_text(&text));
@@ -653,10 +653,11 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
     // before is the daemon's record (`hire::permission_records`); the lock's
     // lists below are a copy for people to read, never read back.
     let suggested = t.suggested();
+    let shown = super::shown_name(t);
     let step_in = super::permissions::StepIn {
         caller: inp.caller,
         path: inp.path,
-        template_name: &t.meta.name,
+        template_name: &shown,
         cards: t.meta.permissions.cards,
         suggested: &suggested,
         declined: inp.declined,

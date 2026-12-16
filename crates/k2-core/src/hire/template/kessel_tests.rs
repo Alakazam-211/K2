@@ -26,7 +26,7 @@ pub(super) const NOTES: &[&str] = &[
 ];
 
 /// The brands each Kessel text is rendered in.
-const BRANDS: &[&str] = &["k2", "k5", "xy"];
+const BRANDS: &[&str] = &["k2", "k5", "xy", "xy-nomail"];
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -45,6 +45,18 @@ struct Brand {
 }
 
 fn brand(id: &str) -> Brand {
+    // `xy-nomail`: brand/xy with no support address (a partner may leave
+    // `links.support_email` empty).
+    if id == "xy-nomail" {
+        let mut b = brand("xy");
+        b.id = id.to_string();
+        for (k, v) in b.values.iter_mut() {
+            if *k == "support_email" {
+                v.clear();
+            }
+        }
+        return b;
+    }
     let path = repo().join("brand").join(id).join("brand.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let t: toml::Value = toml::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -203,6 +215,7 @@ fn kessel_reads_its_own_brand_in_k2_k5_and_a_partner_build() {
         let help = texts.iter().find(|(n, _)| n == "Getting help.md").map(|(_, l)| l).expect("the help note");
         let help: String = help.iter().map(|l| format!("{}\n", l.text)).collect();
         assert!(help.contains(&format!("`{cmd} send-feedback")) && help.contains(value(b, "support_email")), "{}: {help}", b.id);
+        assert_eq!(help.contains("write to"), !value(b, "support_email").is_empty(), "{}: {help}", b.id);
         let role: String = texts[0].1.iter().map(|l| format!("{}\n", l.text)).collect();
         assert!(role.contains(&format!("You are {}, {}'s own agent.", b.agent, b.product)), "{}: {role}", b.id);
         match b.id.as_str() {
@@ -216,7 +229,7 @@ fn kessel_reads_its_own_brand_in_k2_k5_and_a_partner_build() {
                 assert!(!update.contains("beta"), "{id}: {update}");
             }
         }
-        if b.id == "xy" {
+        if b.id.starts_with("xy") {
             let every: String = texts.iter().flat_map(|(_, l)| l.iter().map(|l| format!("{}\n", l.text))).collect();
             for ours in ["K2", "K5", "Kessel", "Alakazam", "github", "GitHub"] {
                 assert!(!names_word(&every, ours), "the partner's Kessel names {ours}:\n{every}");
@@ -226,12 +239,75 @@ fn kessel_reads_its_own_brand_in_k2_k5_and_a_partner_build() {
     }
 }
 
+/// One rendered Kessel text in `b`'s names.
+fn rendered(b: &Brand, file: &str) -> String {
+    let all = texts(b);
+    let ls = all.iter().find(|(n, _)| n == file).map(|(_, l)| l).unwrap_or_else(|| panic!("no {file}"));
+    ls.iter().map(|l| format!("{}\n", l.text)).collect()
+}
+
+/// A line an empty brand value drops leaves no gap, and no heading with
+/// nothing under it (a partner with no support address, for one).
+#[test]
+fn kessel_texts_leave_no_gap_or_empty_heading_in_any_brand() {
+    for id in BRANDS {
+        let b = brand(id);
+        for (name, ls) in texts(&b) {
+            let whole: String = ls.iter().map(|l| format!("{}\n", l.text)).collect();
+            assert!(!whole.contains("\n\n\n"), "{id} {name}: a gap where a line was dropped:\n{whole}");
+            // ("About my person" is headings only: the agent fills it.)
+            if name == "About my person.md" {
+                continue;
+            }
+            for (i, l) in ls.iter().enumerate() {
+                if l.text.starts_with("## ") {
+                    let next = ls[i + 1..].iter().find(|n| !n.text.is_empty()).map(|n| n.text.as_str()).unwrap_or_default();
+                    assert!(
+                        !(next.is_empty() || next.starts_with('#') || next.starts_with("See also") || next.starts_with("Commands:")),
+                        "{id} {name}: the heading {:?} is left with nothing under it",
+                        l.text
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A server's Member gets a sign-in in Settings → Admin Access (User
+/// Access is App guests).
+#[test]
+fn kessel_sends_a_member_s_sign_in_to_admin_access() {
+    for id in BRANDS {
+        let note = rendered(&brand(id), "Signing in from elsewhere.md");
+        assert!(note.contains("Settings → Admin Access → Add person") && !note.contains("User Access"), "{id}: {note}");
+    }
+}
+
+/// Test releases: each line stands alone (none refers back to a line
+/// another brand drops, as brand k2 drops the beta setting's), and where
+/// the beta setting exists the note leads with it.
+#[test]
+fn kessel_test_release_lines_stand_alone_and_lead_with_the_setting() {
+    for id in BRANDS {
+        let b = brand(id);
+        let update = rendered(&b, "How updates work.md");
+        for bad in ["by hand from there", "the first one", "After that"] {
+            assert!(!update.contains(bad), "{id}: {bad:?} in the update note:\n{update}");
+        }
+        let first = update.lines().find(|l| l.to_ascii_lowercase().contains("test release"));
+        match value(&b, "beta") {
+            "" => assert!(first.is_none() || first.is_some_and(|l| !l.contains("first")), "{id}: {first:?}"),
+            beta => assert!(first.is_some_and(|l| l.contains(beta)), "{id}: the first test-release line leads with {beta}: {first:?}"),
+        }
+    }
+}
+
 /// This build's brand placeholders are the brand file's (the matrix above
 /// reads the files the same way).
 #[test]
 fn this_build_fills_the_brand_values_from_its_brand_file() {
     let id = crate::brand::BRAND_ID;
-    if !BRANDS.contains(&id) {
+    if !["k2", "k5", "xy"].contains(&id) {
         return;
     }
     assert_eq!(super::render::brand_values(), brand(id).values, "brand {id}");
@@ -268,16 +344,55 @@ fn commands(text: &str, cmd: &str) -> Vec<Vec<String>> {
     out
 }
 
+/// The CLI's commands (brand k2's catalog, `src/shared/cli-catalog.generated.json`):
+/// each name with what its usage and its help file say, and the study
+/// topics.
+fn catalog() -> (BTreeMap<String, String>, BTreeSet<String>) {
+    let path = repo().join("src/shared/cli-catalog.generated.json");
+    let catalog: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).expect("the catalog is JSON");
+    let mut names = BTreeMap::new();
+    for c in catalog["k2"]["commands"].as_array().expect("commands") {
+        let Some(name) = c["name"].as_str() else { continue };
+        let help = repo().join("cli/text/help").join(format!("{}.txt", name.replace(' ', "/")));
+        let text = format!("{}\n{}", c["usage"].as_str().unwrap_or_default(), std::fs::read_to_string(help).unwrap_or_default());
+        names.insert(name.to_string(), text);
+    }
+    let topics: BTreeSet<String> = catalog["study"].as_array().expect("study").iter().filter_map(|s| s["id"].as_str().map(str::to_string)).collect();
+    (names, topics)
+}
+
+/// Whether `words` (after the command's name) are a command of the CLI:
+/// the longest run of them that is a catalog command, and the word after
+/// it, if any, one that command's usage or help names as a word (a
+/// subcommand such as `daemon install`), never a made-up one.
+fn command_known(names: &BTreeMap<String, String>, words: &[String]) -> bool {
+    let Some(n) = (1..=words.len()).rev().find(|n| names.contains_key(&words[..*n].join(" "))) else {
+        return false;
+    };
+    let Some(next) = words.get(n) else { return true };
+    let text = &names[&words[..n].join(" ")];
+    text.split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')).any(|w| w == next)
+}
+
+#[test]
+fn kessel_command_check_takes_real_verb_forms_only() {
+    let (names, _) = catalog();
+    let w = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
+    for real in ["daemon install", "update", "send-feedback settings", "thread secret", "users phones", "llm tokens list"] {
+        assert!(command_known(&names, &w(real)), "k2 {real} is a command");
+    }
+    for made_up in ["daemon bogus", "users bogus", "send-feedback frobnicate", "update now"] {
+        assert!(!command_known(&names, &w(made_up)), "k2 {made_up} is no command");
+    }
+}
+
 /// Every command the `study updates` page and Kessel's texts name is one
 /// the CLI has, and every `study <topic>` a page it has: a renamed or
 /// dropped command fails here.
 #[test]
 fn every_command_kessel_and_the_updates_page_name_exists() {
-    let path = repo().join("src/shared/cli-catalog.generated.json");
-    let catalog: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).expect("the catalog is JSON");
-    let names: BTreeSet<String> = catalog["k2"]["commands"].as_array().expect("commands").iter().filter_map(|c| c["name"].as_str().map(str::to_string)).collect();
-    let topics: BTreeSet<String> = catalog["study"].as_array().expect("study").iter().filter_map(|s| s["id"].as_str().map(str::to_string)).collect();
+    let (names, topics) = catalog();
     assert!(topics.contains("updates"), "the updates page is in the catalog");
     let mut texts: Vec<(String, String)> = Vec::new();
     for f in ["updates.txt", "_updates-ours.txt"] {
@@ -293,7 +408,9 @@ fn every_command_kessel_and_the_updates_page_name_exists() {
     for (name, text) in &texts {
         for words in commands(text, "k2") {
             seen += 1;
-            let known = (1..=words.len()).rev().any(|n| names.contains(&words[..n].join(" ")));
+            // `study <topic>`: the topic is checked against the pages below.
+            let verb = if words[0] == "study" { &words[..1] } else { &words[..] };
+            let known = command_known(&names, verb);
             assert!(known, "{name}: `k2 {}` is no command of the CLI", words.join(" "));
             if words[0] == "study" {
                 if let Some(t) = words.get(1) {
@@ -377,7 +494,7 @@ fn an_older_kessel_gets_the_notes_and_their_index_lines_on_upgrade() {
     let want: String = NOTES
         .iter()
         .filter(|n| **n != "Getting help.md")
-        .map(|n| format!("- [[{}]] (from the Kessel template)\n", n.trim_end_matches(".md")))
+        .map(|n| format!("- [[{}]] (from the {} template)\n", n.trim_end_matches(".md"), crate::brand::SERVER_AGENT_NAME))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -393,4 +510,52 @@ fn an_older_kessel_gets_the_notes_and_their_index_lines_on_upgrade() {
     let again = upgrade(&path, None, "test", false, false).expect("again");
     assert!(!again.changed, "{:?}", again.rows);
     assert_eq!(fs::read_to_string(wiki.join("_Index.md")).unwrap(), now);
+}
+
+/// A partner's build names its server agent its own way: the index line a
+/// hire writes, the line an upgrade adds and the upgrade's inbox note use
+/// that name, never "Kessel" (the template's own name in ours). This build
+/// stands in the partner's name for this test only.
+#[test]
+fn a_partner_s_server_agent_is_never_called_kessel_in_its_index_or_inbox() {
+    use crate::hire::HireCaller;
+    use std::fs;
+
+    let partner = "Server Assistant";
+    super::SERVER_AGENT_FOR_TEST.with(|c| *c.borrow_mut() = Some(partner.to_string()));
+    let home = crate::test_env::TempHome::new();
+    crate::db::init_for_tests();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..10];
+    let path = home.path().join("agents").join(format!("assistant-{tag}")).to_string_lossy().into_owned();
+    let r = ApplyRequest { path: Some(path.clone()), name: Some(partner.into()), ..ApplyRequest::new("kessel") };
+    apply(&r, &HireCaller::Owner).expect("hire");
+    let wiki = Path::new(&path).join(".k2/wiki");
+    let index = fs::read_to_string(wiki.join("_Index.md")).unwrap();
+    assert!(index.contains(&format!("From the {partner} template")), "{index}");
+    assert!(!index.contains("Kessel"), "after the hire:\n{index}");
+
+    // An older version's Kessel: one note it didn't have yet.
+    let mut l = lock::read(&path).unwrap().expect("lock");
+    l.version = 2;
+    fs::remove_file(wiki.join("Backups.md")).unwrap();
+    l.files.remove(".k2/wiki/Backups.md");
+    fs::write(wiki.join("_Index.md"), "# _Index\n").unwrap();
+    lock::write(&path, &l).unwrap();
+    let rep = upgrade(&path, None, "test", false, false).expect("upgrade");
+    let index = fs::read_to_string(wiki.join("_Index.md")).unwrap();
+    assert!(index.contains(&format!("- [[Backups]] (from the {partner} template)")), "{index}");
+    assert!(!index.contains("Kessel"), "after the upgrade:\n{index}");
+    let note = rep.note.expect("an upgrade note");
+    assert!(note.contains(&format!("Your {partner} template went 2 → ")) && !note.contains("Kessel"), "{note}");
+    let inbox = crate::workspace_dot_dir(Path::new(&path)).join("inbox");
+    let mut read = 0;
+    for e in fs::read_dir(&inbox).unwrap_or_else(|e| panic!("{}: {e}", inbox.display())) {
+        let p = e.unwrap().path();
+        if p.is_file() {
+            let text = fs::read_to_string(&p).unwrap_or_default();
+            assert!(!text.contains("Kessel"), "{}: {text}", p.display());
+            read += 1;
+        }
+    }
+    assert!(read > 0, "the upgrade wrote its inbox note");
 }

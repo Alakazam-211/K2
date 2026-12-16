@@ -74142,15 +74142,16 @@ K5'S UPDATE FEED
   sends them there.
 
 TEST RELEASES (K5)
-  A test release (a version like 0.47.6-rc.2) is only on GitHub, as a
-  prerelease, never on the normal update feed:
+  A test release (a version like 0.47.6-rc.2) never reaches the normal
+  update feed. On K5 0.47.5 or later, Settings → General → Advanced → Get
+  beta updates brings them by itself: each test release as it comes out,
+  then the finished release. It is off by default (on by default in a test
+  release), and only an Owner or an Admin can change it. Turning it off
+  keeps the version you have until the next release. A server installed
+  with apt, dnf or pacman gets its updates from there.
+  A computer without K5 0.47.5 or later gets a test release only by hand,
+  from GitHub, where each one is a prerelease:
     https://github.com/Alakazam-211/K2/releases
-  So the first one is downloaded and installed by hand from there.
-  From then on, Settings → General → Advanced → Get beta updates brings
-  each later test release, then the finished release, by itself. It is on
-  by default in a test release; only an Owner or an Admin can change it.
-  Turning it off keeps the version you have until the next release. A
-  server installed with apt, dnf or pacman gets its updates from there.
 
 MOVING FROM K2 TO K5
   K5 is a new app, not a K2 update: K2 never installs it as one. A K2 app

@@ -68,6 +68,9 @@ mod schema_join;
 
 use k2_brand::brand_text;
 
+#[path = "src/study_parts.rs"]
+mod study_parts;
+
 #[path = "src/version_line.rs"]
 mod version_line;
 
@@ -166,7 +169,7 @@ impl Brand {
 /// page's part only our products have, with the move from one to the
 /// other, `src/pages.rs`'s `OURS_PART`): only brand k2 and k5 print them,
 /// so their product names stay as written.
-const KEEPS_PRODUCT_NAMES: &[&str] = &["_updates-ours"];
+const KEEPS_PRODUCT_NAMES: &[&str] = study_parts::OURS_ONLY;
 
 /// `text`, which must hold no slot now: a brand value that is itself a
 /// slot would leave one.
@@ -373,8 +376,11 @@ fn text(manifest: &Path, out: &Path, brand: &Brand) {
     println!("cargo:rerun-if-changed={}", text_dir.display());
     println!("cargo:rerun-if-changed={}", native.display());
 
+    // A build that neither serves nor receives the switch to K5 never
+    // prints the parts only ours have, so it doesn't carry them.
+    let bridge = k2_brand::bridge::SERVE || k2_brand::bridge::RECEIVE;
     let study = built(
-        pages(&text_dir.join("study")),
+        pages(&text_dir.join("study")).into_iter().filter(|(key, _)| study_parts::embeds(key, bridge)).collect(),
         brand,
         &out.join("text/study"),
     );

@@ -397,7 +397,7 @@ pub fn upgrade(ws: &str, target: Option<&Template>, actor: &str, dry: bool, with
 fn run(ws: &str, lock: TemplateLock, t: Option<&Template>, actor: &str, dry: bool, with_diff: bool) -> R<UpgradeReport> {
     let from = lock.version;
     let to = t.map(|t| t.meta.version).filter(|v| *v > from).unwrap_or(from);
-    let name = t.map(|t| t.meta.name.clone()).unwrap_or_else(|| lock.id.clone());
+    let name = t.map(super::shown_name).unwrap_or_else(|| lock.id.clone());
     let kept: BTreeSet<String> = lock.kept.iter().cloned().collect();
     let mut pass = Pass { ws, dry, with_diff, rows: Vec::new(), lock: lock.clone(), kept, wrote: false };
 
@@ -547,7 +547,7 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
         .filter(|r| r.step == "wiki" && r.status == "add")
         .filter_map(|r| r.target.strip_prefix(".k2/wiki/").map(|n| n.trim_end_matches(".md").to_string()))
         .collect();
-    index_lines(pass, &t.meta.name, &added)?;
+    index_lines(pass, &super::shown_name(t), &added)?;
 
     // What this version dropped stays.
     for rel in lock.files.keys() {

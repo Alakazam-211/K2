@@ -25,9 +25,9 @@ tags: [updates]
 ## Downloading by hand
 
 - Only when the app can't update itself: it's too old, broken, or a Linux install it can't update. Then the last lines of `{{cli}} update --app` say where to download it.
-- Test releases (like 1.2.3-rc.2) are only on {{test_releases}}, never on the normal update feed, so the first one is downloaded by hand from there.
-- After that, Settings → General → Advanced → {{beta}} brings each later test release, then the finished release, by itself. It's on by default in a test release; only an Owner or an Admin can change it.
+- Test releases (like 1.2.3-rc.2) never reach the normal update feed. To get them, turn on Settings → General → Advanced → {{beta}} ({{product}} 0.47.5 or later): each test release then comes by itself, then the finished release. It's off by default (on in a test release), and only an Owner or an Admin can change it.
 - Turning {{beta}} off keeps the version you have until the next release.
+- A computer without {{beta}} (older than 0.47.5, or {{product}} not installed yet) gets a test release only by hand, from {{test_releases}}.
 
 See also: [[Getting help]], [[Backups]].
 

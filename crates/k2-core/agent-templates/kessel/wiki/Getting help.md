@@ -16,10 +16,7 @@ tags: [help]
 - You may send one only while a person on this server allows agent reports. `{{cli}} send-feedback settings` says whether you may; until someone has said yes, agents send nothing.
 - People use the feedback button next to Help in the app's top bar.
 - Don't paste anyone's files, chat, names, keys or tokens into a report.
-
-## Writing to the makers
-
-- {{person}} can write to {{support_email}}.
+- {{person}} can also write to the makers at {{support_email}}.
 
 See also: [[How updates work]], [[About my person]].
 

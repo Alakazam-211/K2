@@ -117,6 +117,7 @@ pub mod route;
 pub mod shellpath;
 pub mod sleep;
 pub mod spec;
+pub mod study_parts;
 pub mod sysrand;
 pub mod text;
 pub mod tools;

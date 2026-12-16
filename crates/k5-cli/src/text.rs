@@ -442,7 +442,10 @@ mod tests {
     }
 
     fn same_as_disk(list: &[(&str, &str)], which: &str) {
-        let disk = on_disk(&text_dir(which));
+        let mut disk = on_disk(&text_dir(which));
+        if which == "study" {
+            disk.retain(|k, _| crate::study_parts::embeds(k, crate::pages::OURS_SHOWN));
+        }
         let embedded: BTreeMap<String, Vec<u8>> = list
             .iter()
             .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
@@ -495,6 +498,28 @@ mod tests {
                 }
                 assert!(page.contains("refuses here"), "{page}");
             }
+        }
+    }
+
+    /// A build that neither serves nor receives the switch to K5 (a
+    /// partner's) carries none of the parts only ours have: no study file
+    /// it embeds names dl.k5.dev, and its updates page names no GitHub.
+    /// Other pages may name GitHub for what they teach (CI, compute).
+    #[test]
+    fn a_build_without_the_bridge_carries_no_part_only_ours_have() {
+        let disk = on_disk(&text_dir("study"));
+        for (key, bytes) in &disk {
+            if !crate::study_parts::embeds(key, false) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("dl.k5.dev"), "a partner's build would carry dl.k5.dev in cli/text/study/{key}.txt");
+        }
+        let updates = String::from_utf8_lossy(&disk["updates"]).to_ascii_lowercase();
+        assert!(!updates.contains("github"), "the updates page every build prints names GitHub");
+        // This build: the parts only ours have are carried where printed.
+        for part in crate::study_parts::OURS_ONLY {
+            assert_eq!(STUDY.iter().any(|(k, _)| k == part), crate::pages::OURS_SHOWN, "{part}");
         }
     }
 

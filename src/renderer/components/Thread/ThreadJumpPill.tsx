@@ -133,7 +133,7 @@ const LEAVE = `${LEAVE_MS}ms ease-out`
  *  `--jump-*` variables through its chamfer layers; Glass takes the shared
  *  Frost (styles/glass/overrides.css) and the `--k2-jump-*` tokens. */
 export const THREAD_JUMP_PILL_CSS = `
-${P} { left: 50%; bottom: calc(var(${BASE_VAR}, 0px) + ${THREAD_JUMP_PILL_GAP}px); translate: 0 0; z-index: 3; display: inline-flex; max-width: calc(100% - 2 * var(--zen-gap, 12px)); align-items: center; margin: 0; padding: 0; border-radius: var(--zen-pill-radius, 999px); background: var(--jump-fill); border: 1px solid var(--jump-edge); color: var(--jump-ink); font: inherit; font-size: var(--zen-type-sm, 0.8em); line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 6px); transition: opacity ${FADE}, transform ${FADE}, ${RIDE}, visibility 0s linear var(--motion-duration-fast, 140ms); }
+${P} { left: 50%; bottom: calc(var(${BASE_VAR}, 0px) + ${THREAD_JUMP_PILL_GAP}px); translate: 0 0; z-index: 3; display: inline-flex; max-width: calc(100% - 2 * var(--zen-gap, 12px)); align-items: center; margin: 0; padding: 0; border-radius: var(--zen-pill-radius, 999px); background: var(--jump-fill); border: 1px solid var(--jump-edge); color: var(--jump-ink); font: inherit; font-size: var(--zen-type-sm, 0.8em); line-height: 16px; white-space: nowrap; cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 6px); transition: ${RIDE}, visibility 0s linear var(--motion-duration-fast, 140ms); }
 ${P}[data-shown] { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: ${RIDE}, visibility 0s; animation: k2-jump-in ${FADE} both; }
 ${P}[data-was-shown]:not([data-shown]) { animation: k2-jump-out ${FADE} both; }
 @keyframes k2-jump-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -144,7 +144,7 @@ ${P} [data-jump-clip] { display: block; overflow: hidden; max-width: 100%; }
 ${P} [data-jump-inner] { display: inline-flex; align-items: center; gap: 6px; width: max-content; padding: 4px 10px 4px 12px; }
 ${P} [data-jump-glyph] { display: none; }
 ${P}.${THREAD_JUMP_PILL_ANIMATING} [data-jump-clip] { transition: width ${WIDTH}; }
-${GLASS} ${P} { min-height: var(--k2-jump-h); color: var(--k2-jump-ink); font-size: var(--k2-jump-type); font-weight: 400; transform: translate(-50%, 6px) scale(0.96); transition: opacity ${LEAVE}, ${RIDE}, transform 0s linear ${LEAVE_MS}ms, visibility 0s linear ${LEAVE_MS}ms; }
+${GLASS} ${P} { min-height: var(--k2-jump-h); color: var(--k2-jump-ink); font-size: var(--k2-jump-type); font-weight: 400; transform: translate(-50%, 6px) scale(0.96); transition: ${RIDE}, visibility 0s linear ${LEAVE_MS}ms; }
 ${GLASS} ${P}[data-shown] { transform: translate(-50%, 0) scale(1); transition: ${RIDE}, visibility 0s; animation: k2-jump-in-glass ${ENTER} both; }
 ${GLASS} ${P}[data-was-shown]:not([data-shown]) { animation: k2-jump-out-glass ${LEAVE} both; }
 ${GLASS} ${P} [data-jump-inner] { gap: 0.25em; padding: 0 var(--k2-jump-pad); }

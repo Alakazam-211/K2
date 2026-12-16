@@ -282,7 +282,8 @@ describe('Jump to bottom pill: motion', () => {
   it("Glass enters as the phone's pill does and fades out in 140ms", () => {
     const { pill, rerender } = mount({ style: 'glass' }, { shown: false })
     expect(declared(pill(), 'transform').at(-1)).toBe('translate(-50%, 6px) scale(0.96)')
-    expect(declared(pill(), 'transition').at(-1)).toMatch(/^opacity 140ms ease-out, /)
+    // Hidden, it only waits out the 140ms fade before it goes: the fade itself is the exit animation.
+    expect(declared(pill(), 'transition').at(-1)).toMatch(/, visibility 0s linear 140ms$/)
     rerender({ shown: true })
     expect(declared(pill(), 'transform').at(-1)).toBe('translate(-50%, 0) scale(1)')
     expect(declared(pill(), 'animation').at(-1)).toBe(
@@ -296,6 +297,12 @@ describe('Jump to bottom pill: motion', () => {
   // whatever restyles or doesn't.
   it('guard: the fade in and out are animations that hold their ends, never transitions, in every look', () => {
     const { pill, rerender } = mount({ style: 'glass' }, { shown: false })
+    // No rule of the pill's, shown or hidden, in any look, transitions its opacity or transform: a transition there
+    // would run beside the exit animation, win over it, and end in a transitionend of its own.
+    const noFade = (when: string): void => {
+      for (const t of declared(pill(), 'transition')) expect([when, t]).toEqual([when, expect.not.stringMatching(/(^|, )(opacity|transform) /)])
+    }
+    noFade('never shown')
     // Never shown: no fade-out, so nothing flashes as the page opens.
     expect(pill().hasAttribute('data-was-shown')).toBe(false)
     expect(declared(pill(), 'animation')).toEqual([])
@@ -304,8 +311,10 @@ describe('Jump to bottom pill: motion', () => {
     expect(declared(pill(), 'transition').at(-1)).not.toMatch(/(^|, )(opacity|transform) /)
     for (const a of declared(pill(), 'animation')) expect(a).toMatch(/^k2-jump-in(-glass)? .* both$/)
     expect(declared(pill(), 'animation')).toHaveLength(2)
+    noFade('shown')
     rerender({ shown: false })
     expect(pill().hasAttribute('data-was-shown')).toBe(true)
+    noFade('hidden after being shown')
     expect(declared(pill(), 'animation').at(-1)).toBe('k2-jump-out-glass 140ms ease-out both')
     // Glass fades out where it stands, as before; the other looks drop 6px as they fade.
     for (const name of ['k2-jump-in', 'k2-jump-in-glass', 'k2-jump-out', 'k2-jump-out-glass']) {
@@ -328,6 +337,10 @@ describe('Jump to bottom pill: motion', () => {
     const p = pill()
     expect(declared(p, 'transition', reduced)).toEqual(['none !important'])
     rerender({ shown: true })
+    expect(declared(pill(), 'animation', reduced)).toEqual(['none !important'])
+    // The exit too.
+    rerender({ shown: false })
+    expect(pill().hasAttribute('data-was-shown')).toBe(true)
     expect(declared(pill(), 'animation', reduced)).toEqual(['none !important'])
     p.classList.add(THREAD_JUMP_PILL_ANIMATING)
     expect(declared(p.querySelector('[data-jump-clip]') as Element, 'transition', reduced)).toEqual(['none !important'])

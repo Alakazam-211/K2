@@ -105,7 +105,8 @@ if [ "$rc" = 0 ] \
     && grep -q -- '--shard=3/4 --minWorkers=1 --maxWorkers=4' "$CASE_DIR/job-003-shard.args" \
     && grep -q -- '--shard=4/4 --minWorkers=1 --maxWorkers=4' "$CASE_DIR/job-004-shard.args" \
     && grep -q -- '--avoid node-a --avoid node-b --avoid node-c --avoid node-d ' "$CASE_DIR/job-001-shard.args" \
-    && grep -q -- '--cpus 4+2 --mem 6G --needs node@22,bun' "$CASE_DIR/job-001-shard.args" \
+    && grep -q -- '--cpus 4 --mem 6G --needs node@22,bun' "$CASE_DIR/job-001-shard.args" \
+    && grep -q -- '-- bash -c set -euo pipefail;' "$CASE_DIR/job-001-shard.args" \
     && ! grep -q -- '--cache' "$STUB_CALLS" \
     && grep -q 'PASS (4/4 shards passed' "$CASE_DIR/out.log"; then
     ok "vitest 4 shards: exact --shard=I/4, --avoid dedup expansion, defaults, no --cache"
@@ -142,7 +143,7 @@ bash "$WRAPPER" --suite rust --shards 3 --sha "$SHA" --package k2-core --package
 if [ "$rc" = 0 ] \
     && [ "$(grep -c '^compute run ' "$STUB_CALLS")" = 3 ] \
     && grep -q -- '--partition hash:2/3 --no-tests=pass -p k2-core -p k2-daemon' "$CASE_DIR/job-002-shard.args" \
-    && grep -q -- '--cpus 4+4 --mem 24G' "$CASE_DIR/job-001-shard.args" \
+    && grep -q -- '--cpus 6 --mem 24G' "$CASE_DIR/job-001-shard.args" \
     && grep -q -- '--cache rust-target' "$CASE_DIR/job-001-shard.args" \
     && ! grep -q 'rust@stable' "$STUB_CALLS"; then
     ok "rust 3 shards: nextest --partition hash:I/3, -p packages, --cache allowed, no rust@stable"

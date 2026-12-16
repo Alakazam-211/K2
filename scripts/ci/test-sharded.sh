@@ -7,7 +7,8 @@
 #   --suite vitest|rust   Suite to run (required)
 #   --shards N            Number of shards, 1..16 (default: 4)
 #   --sha <commit>        Commit SHA to run (default: HEAD)
-#   --cpus <spec>         Compute --cpus spec (default: 4+2 vitest, 4+4 rust)
+#   --cpus <spec>         Compute --cpus spec (default: 4 vitest, 6 rust;
+#                         pass N+M explicitly when ciPreview is enabled)
 #   --mem <spec>          Compute --mem spec (default: 6G vitest, 24G rust)
 #   --avoid <node>        Avoid node (repeatable; also reads K2_COMPUTE_AVOID)
 #   --k2-bin <bin>        Compute CLI binary (default: K2_BIN, else k5 or k2)
@@ -130,12 +131,12 @@ if [ "$SUITE" = "vitest" ]; then
                 ;;
         esac
     done
-    [ -n "$CPUS" ] || CPUS="4+2"
+    [ -n "$CPUS" ] || CPUS="4"
     [ -n "$MEM" ] || MEM="6G"
     [ -n "$NEEDS" ] || NEEDS="node@22,bun"
     [ -n "$TIMEOUT" ] || TIMEOUT="45m"
 else
-    [ -n "$CPUS" ] || CPUS="4+4"
+    [ -n "$CPUS" ] || CPUS="6"
     [ -n "$MEM" ] || MEM="24G"
     [ -n "$NEEDS" ] || NEEDS="cargo-nextest,cmake@3,sys:pkg-config,sys:zlib1g-dev,sys:libssl-dev,sys:libasound2-dev"
     [ -n "$TIMEOUT" ] || TIMEOUT="60m"
@@ -261,7 +262,7 @@ echo "test-sharded: submitting $SHARDS $SUITE shard(s) at ${SHA:0:12} (cpus=$CPU
 
 for ((i = 1; i <= SHARDS; i++)); do
     cmd="$(build_shard_cmd "$i")"
-    run_args=(compute run --os linux --arch x86_64)
+    run_args=(compute run --any --os linux --arch x86_64)
     if [ "${#AVOID_ARGS[@]}" -gt 0 ]; then
         run_args+=("${AVOID_ARGS[@]}")
     fi
@@ -269,7 +270,7 @@ for ((i = 1; i <= SHARDS; i++)); do
     [ -n "$TIER" ] && run_args+=(--tier "$TIER")
     [ -n "$WORKSPACE" ] && run_args+=(--workspace "$WORKSPACE")
     [ -n "$CACHE_NAME" ] && run_args+=(--cache "$CACHE_NAME")
-    if ! out="$("$K2_CLI" "${run_args[@]}" -- sh -c "$cmd" </dev/null 2>"$WORK/$i.submit.err")"; then
+    if ! out="$("$K2_CLI" "${run_args[@]}" -- bash -c "set -euo pipefail; $cmd" </dev/null 2>"$WORK/$i.submit.err")"; then
         echo "test-sharded: FAIL: shard $i/$SHARDS submit failed: $(head -c 400 "$WORK/$i.submit.err")" >&2
         exit 1
     fi

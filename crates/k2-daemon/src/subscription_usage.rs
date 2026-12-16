@@ -2190,6 +2190,7 @@ impl UsageIo for LiveIo {
         }
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(20))
+            .redirect(k2_core::control_hosts::same_host_redirects())
             .build()
             .map_err(|e| format!("http client: {e}"))?;
         let response = client

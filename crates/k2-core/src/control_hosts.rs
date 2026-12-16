@@ -43,6 +43,33 @@ pub fn refuse_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| attempt.error(RedirectRefused))
 }
 
+/// The redirect policy of a client that carries a credential to a vendor
+/// that isn't ours (the AI vendor's login and usage APIs, Microsoft Graph,
+/// Google Calendar): a redirect is followed only to the same scheme, host
+/// and port as the request it answers (at most [`SAME_HOST_MAX_HOPS`]),
+/// and any other is refused as an error, so a token never leaves the
+/// vendor's own host whatever a 3xx says.
+pub fn same_host_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let same = attempt.previous().last().is_some_and(|prev| same_origin(prev, attempt.url()));
+        if same && attempt.previous().len() <= SAME_HOST_MAX_HOPS {
+            attempt.follow()
+        } else {
+            attempt.error(RedirectRefused)
+        }
+    })
+}
+
+/// How many same-host redirects [`same_host_redirects`] follows.
+pub const SAME_HOST_MAX_HOPS: usize = 5;
+
+/// Whether `next` is on the same scheme, host and port as `prev`.
+pub fn same_origin(prev: &reqwest::Url, next: &reqwest::Url) -> bool {
+    prev.scheme() == next.scheme()
+        && prev.host_str().map(str::to_ascii_lowercase) == next.host_str().map(str::to_ascii_lowercase)
+        && prev.port_or_known_default() == next.port_or_known_default()
+}
+
 /// The error a refused redirect carries.
 #[derive(Debug)]
 pub struct RedirectRefused;
@@ -352,6 +379,45 @@ mod tests {
             assert_eq!(second_hits.load(Ordering::SeqCst), 1, "{status}");
             assert_eq!(third_hits.load(Ordering::SeqCst), 0, "{status}: the redirect's target is never asked");
         }
+    }
+
+    /// The vendor policy: a redirect to the same host (here the same
+    /// loopback server's other path) is followed; one to another host is
+    /// refused and its target never asked.
+    #[test]
+    fn same_host_redirects_follow_only_the_same_origin() {
+        let client = |p| reqwest::blocking::Client::builder().timeout(Duration::from_secs(10)).redirect(p).build().unwrap();
+        // Another host (another port is another origin): refused.
+        let (third, third_hits) = server("200 OK");
+        let (first, _) = redirecting("302 Found", &third);
+        let e = client(same_host_redirects()).get(format!("{first}/x")).send().expect_err("another host is refused");
+        assert!(e.is_redirect(), "{e}");
+        assert_eq!(third_hits.load(Ordering::SeqCst), 0, "the other host is never asked");
+        // The same origin: followed to the answer.
+        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}", l.local_addr().expect("addr"));
+        let to = url.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                let mut buf = [0u8; 4096];
+                let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                if req.starts_with("GET /next") {
+                    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone");
+                } else {
+                    let _ = write!(s, "HTTP/1.1 307 Temporary Redirect\r\nLocation: {to}/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                }
+            }
+        });
+        let r = client(same_host_redirects()).get(format!("{url}/x")).send().expect("the same host is followed");
+        assert_eq!((r.status().as_u16(), r.text().unwrap()), (200, "done".to_string()));
+        let parse = |u: &str| reqwest::Url::parse(u).unwrap();
+        assert!(same_origin(&parse("https://api.example.com/a"), &parse("https://API.example.com:443/b")));
+        assert!(!same_origin(&parse("https://api.example.com/a"), &parse("http://api.example.com/a")));
+        assert!(!same_origin(&parse("https://api.example.com/a"), &parse("https://evil.example/a")));
+        assert!(!same_origin(&parse("https://api.example.com/a"), &parse("https://api.example.com:8443/a")));
     }
 
     /// A refused redirect on the last host is returned as the redirect

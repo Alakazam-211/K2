@@ -136,6 +136,7 @@ impl GraphHttp for RealGoogleHttp {
         let token = self.bearer_token()?;
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
+            .redirect(k2_core::control_hosts::same_host_redirects())
             .build()
             .map_err(|e| format!("google http client: {e}"))?;
         let mut req = match method {

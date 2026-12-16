@@ -2,7 +2,9 @@
 //! (outside tests) says what it does with a redirect (`.redirect(…)` in its
 //! builder: `control_hosts::refuse_redirects()` for our control endpoints
 //! and anything carrying a K2 credential, `Policy::none()` where the caller
-//! reads the 3xx itself), or is listed below with why it may follow one.
+//! reads the 3xx itself, `control_hosts::same_host_redirects()` for a
+//! credential sent to a vendor that isn't ours), or is listed below with
+//! why it may follow one.
 //! A new client that names no policy, or one more in a listed file, fails
 //! here: our tokens never ride a redirect by default.
 //!
@@ -23,16 +25,12 @@ const MAY_FOLLOW: &[(&str, usize, &str)] = &[
     ("crates/k2-daemon/src/apps/engine_install.rs", 1, "release downloads, checked by signature"),
     ("crates/k2-daemon/src/apps/podman_install.rs", 1, "release downloads, checked by signature"),
     ("crates/k2-daemon/src/compute_admin.rs", 1, "k2-node release downloads, checked by signature"),
-    ("crates/k2-daemon/src/llm_accounts_runtime.rs", 1, "the AI vendor's own OAuth refresh endpoint (not ours)"),
-    ("crates/k2-daemon/src/mail/calendar_google.rs", 1, "Google's calendar API (not ours)"),
     ("crates/k2-daemon/src/mail/doctor.rs", 1, "mail probes of the person's own domain"),
-    ("crates/k2-daemon/src/mail/graph.rs", 1, "Microsoft Graph (not ours)"),
     ("crates/k2-daemon/src/mail/jmap.rs", 1, "the box's own mail server"),
     ("crates/k2-daemon/src/mail/preflight.rs", 1, "mail probes of the person's own domain"),
     ("crates/k2-daemon/src/mail/sysops.rs", 1, "mail server release downloads"),
     ("crates/k2-daemon/src/root_helper/heal.rs", 1, "root helper release downloads, checked by signature"),
-    ("crates/k2-daemon/src/subscription_usage.rs", 1, "the AI vendor's own usage API (not ours)"),
-    ("crates/k2-daemon/src/token_usage_scan.rs", 1, "the AI vendor's own usage API (not ours)"),
+    ("crates/k2-daemon/src/token_usage_scan.rs", 1, "the public model price list (no credential)"),
     ("crates/k2-daemon/src/voice/bff.rs", 2, "the box's own voice server over loopback http"),
 ];
 

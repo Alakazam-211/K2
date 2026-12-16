@@ -1671,6 +1671,7 @@ pub fn apply_spawn_login(
 fn post_json(url: &str, body: &Value) -> Result<Value, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
+        .redirect(k2_core::control_hosts::same_host_redirects())
         .build()
         .map_err(|e| format!("http client: {e}"))?;
     let resp = client

@@ -33,18 +33,25 @@ export const COMPUTE_ENROLL_TICKET_URL = `${CONNECT_BASE}${COMPUTE_ENROLL_TICKET
  *  whatever its status (a 4xx or 5xx too). The next URL only when a fetch
  *  rejects: the browser's network failure (the name, the connect, TLS), or
  *  a redirect, which is never followed (`redirect: 'error'`: the account
- *  token never goes where a forwarded name points). A CORS refusal also
+ *  token never goes where a forwarded name points), or when it answers a
+ *  3xx anyway (a 300, a 3xx with no Location). A CORS refusal also
  *  rejects and so also moves on; the twin serves the same answer. The last
  *  URL's rejection is thrown as it is. */
 export async function fetchInOrder(urls: readonly string[], init: RequestInit): Promise<Response> {
   if (urls.length === 0) throw new Error('fetchInOrder: no URL to fetch')
   const noRedirect: RequestInit = { ...init, redirect: 'error' }
   for (let i = 0; i < urls.length - 1; i++) {
+    let res: Response
     try {
-      return await fetch(urls[i], noRedirect)
+      res = await fetch(urls[i], noRedirect)
     } catch {
       // Didn't connect, or a redirect: the next URL.
+      continue
     }
+    // A 3xx the browser hands back as an answer (a 300, one with no
+    // Location) is not the answer either: the next URL.
+    if (res.status >= 300 && res.status < 400) continue
+    return res
   }
   return fetch(urls[urls.length - 1], noRedirect)
 }

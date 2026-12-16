@@ -94,6 +94,33 @@ pub fn is_redirect_status(status: u16) -> bool {
     (300..400).contains(&status)
 }
 
+/// What a control send answered, as far as [`InOrder::send`] needs it: its
+/// HTTP status, so a 3xx moves on to the next host.
+pub trait Answer {
+    /// The answer's HTTP status code.
+    fn status_code(&self) -> u16;
+}
+
+impl Answer for reqwest::blocking::Response {
+    fn status_code(&self) -> u16 {
+        self.status().as_u16()
+    }
+}
+
+/// `(status, body)`: what a send that reads its body at once returns.
+impl Answer for (u16, String) {
+    fn status_code(&self) -> u16 {
+        self.0
+    }
+}
+
+/// A bare status.
+impl Answer for u16 {
+    fn status_code(&self) -> u16 {
+        *self
+    }
+}
+
 /// Overrides the switch in debug builds: `1`, `true` or `on` turn it on;
 /// `0`, `false` or `off` turn it off (any case, spaces trimmed); anything
 /// else leaves it to the setting.
@@ -171,17 +198,32 @@ impl InOrder {
 
     /// `send` to each endpoint in turn until one connects and answers
     /// something other than a redirect; that send's result is returned,
-    /// whatever it is. Only a send that failed to connect
-    /// ([`reqwest::Error::is_connect`]: name lookup, TCP connect, TLS
-    /// handshake) or was answered with a redirect its client refused
-    /// ([`refuse_redirects`], [`reqwest::Error::is_redirect`]) moves on to
-    /// the next endpoint ([`moves_on`]); the last endpoint's result is
-    /// returned as it is.
-    pub fn send<T>(
+    /// whatever it is. A send moves on to the next endpoint when it failed
+    /// to connect ([`reqwest::Error::is_connect`]: name lookup, TCP connect,
+    /// TLS handshake), when its client refused a redirect
+    /// ([`refuse_redirects`], [`reqwest::Error::is_redirect`]), or when it
+    /// came back as a 3xx answer the client never treats as a redirect to
+    /// follow (a 300, a 304, a 3xx with no `Location`: [`Answer`]) ([`moves_on`],
+    /// [`is_redirect_status`]). Nothing is ever sent to a redirect's target.
+    /// The last endpoint's result is returned as it is: a 3xx there is the
+    /// answer, and every caller reads anything but a 2xx as a failure.
+    pub fn send<T: Answer>(
         &self,
         mut send: impl FnMut(&str) -> Result<T, reqwest::Error>,
     ) -> Result<T, reqwest::Error> {
-        self.send_when(moves_on, &mut send)
+        let (last, before) = self.0.split_last().expect("InOrder is never empty");
+        for ep in before {
+            match send(ep) {
+                Err(e) if moves_on(&e) => {
+                    crate::log_debug!("[control_hosts] {ep} did not connect or answered a redirect; trying the next host");
+                }
+                Ok(a) if is_redirect_status(a.status_code()) => {
+                    crate::log_debug!("[control_hosts] {ep} answered {}; never followed, trying the next host", a.status_code());
+                }
+                other => return other,
+            }
+        }
+        send(last)
     }
 
     /// [`Self::send`] for any error type: `moves_on` says which errors
@@ -418,6 +460,27 @@ mod tests {
         assert!(!same_origin(&parse("https://api.example.com/a"), &parse("http://api.example.com/a")));
         assert!(!same_origin(&parse("https://api.example.com/a"), &parse("https://evil.example/a")));
         assert!(!same_origin(&parse("https://api.example.com/a"), &parse("https://api.example.com:8443/a")));
+    }
+
+    /// A 3xx the client returns as an answer (a 300, a 304, a 302 with no
+    /// Location) is not the answer: the twin is asked next. On the last
+    /// host it is returned as it is (a failure to every caller); its body
+    /// never names a host that gets asked.
+    #[test]
+    fn a_3xx_answer_that_is_not_followed_moves_on_too() {
+        for status in ["300 Multiple Choices", "302 Found", "304 Not Modified", "307 Temporary Redirect"] {
+            // `server` answers with no Location header at all.
+            let (first, first_hits) = server(status);
+            let (second, second_hits) = server("200 OK");
+            let list = InOrder::new(vec![first, second]);
+            let got = list.send(get_refusing).expect("the twin answers");
+            assert_eq!(got.0, 200, "{status}");
+            assert_eq!(first_hits.load(Ordering::SeqCst), 1, "{status}");
+            assert_eq!(second_hits.load(Ordering::SeqCst), 1, "{status}");
+            let (only, _) = server(status);
+            let got = InOrder::new(vec![only]).send(get_refusing).expect("the last host's answer");
+            assert_eq!(got.0, status[..3].parse::<u16>().unwrap(), "{status}: returned as it is on the last host");
+        }
     }
 
     /// A refused redirect on the last host is returned as the redirect

@@ -296,6 +296,15 @@ describe('fetchInOrder', () => {
     expect(fetchMock.mock.calls.every((c) => (c[1] as RequestInit).redirect === 'error')).toBe(true)
   })
 
+  for (const status of [300, 302, 304]) {
+    it(`an HTTP ${status} answer (not followed) moves on to the twin`, async () => {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status })).mockResolvedValueOnce(new Response('ok', { status: 200 }))
+      const res = await fetchInOrder(urls, {})
+      expect(res.status).toBe(200)
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(urls)
+    })
+  }
+
   for (const status of [500, 503, 404, 401]) {
     it(`an HTTP ${status} is the answer: the twin is never asked`, async () => {
       fetchMock.mockResolvedValueOnce(new Response('no', { status })).mockResolvedValueOnce(new Response('ok', { status: 200 }))

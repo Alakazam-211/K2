@@ -755,9 +755,19 @@ impl Gens {
         let mut from = from;
         if let Some((l, seq, _)) = &from {
             let src = gen_dir(&ask.set.lineage_dir(l)?, *seq);
-            *self.inner.lock().unwrap().cloning.entry(src.clone()).or_default() += 1;
-            let r = clone_tree(self.fs.clone, &src, ask.dst);
-            {
+            // Under the commit lock (0.47.6): eviction holds it too, so it
+            // either sees this clone and leaves the source alone, or has
+            // already moved the source away and this fork builds cold.
+            let held = {
+                let _c = self.commit.lock().unwrap();
+                let there = src.is_dir();
+                if there {
+                    *self.inner.lock().unwrap().cloning.entry(src.clone()).or_default() += 1;
+                }
+                there
+            };
+            let r = if held { clone_tree(self.fs.clone, &src, ask.dst) } else { Err("it was evicted before the clone".to_string()) };
+            if held {
                 let mut g = self.inner.lock().unwrap();
                 if let Some(n) = g.cloning.get_mut(&src) {
                     *n -= 1;
@@ -939,19 +949,19 @@ impl Gens {
         res.committed = true;
         res.commit_lineage = Some(lineage.clone());
         res.why = format!("saved as {lineage} #{seq}");
-        let old = self.prune(&ldir, seq);
+        let old = self.prune(&ldir, Some(seq));
         (res, old)
     }
 
     /// The generations of a lineage below the newest
     /// [`k2_node_proto::gens::KEEP_GENERATIONS`] that no clone is reading,
     /// renamed aside (`.del-g<n>`) for deletion.
-    fn prune(&self, ldir: &Path, head: u64) -> Vec<PathBuf> {
+    fn prune(&self, ldir: &Path, head: Option<u64>) -> Vec<PathBuf> {
         let keep = k2_node_proto::gens::KEEP_GENERATIONS as u64;
         let cloning = self.inner.lock().unwrap().cloning.clone();
         let mut out = Vec::new();
         for (seq, p) in gen_dirs(ldir) {
-            if seq + keep <= head && !cloning.contains_key(&p) {
+            if head.is_none_or(|h| seq + keep <= h) && !cloning.contains_key(&p) {
                 let aside = ldir.join(format!(".del-g{seq}"));
                 if std::fs::rename(&p, &aside).is_ok() {
                     out.push(aside);
@@ -1032,12 +1042,16 @@ impl Gens {
     /// over [`k2_node_proto::gens::COPY_LINEAGE_MAX_BYTES`]) resets (its
     /// next job builds cold); over the budget (or under disk pressure),
     /// scratch goes first, least recently used first, then the others
-    /// reset. A lineage with a running fork is never touched, but its
-    /// bytes count toward the budget (0.47.6), and so do `p.other_bytes`.
-    /// Returns what it did (one line each) and the folders to delete.
-    pub fn evict(&self, root: &Path, p: &EvictPolicy) -> (Vec<String>, Vec<PathBuf>) {
+    /// reset. A lineage with a running fork, or a generation being cloned,
+    /// is never touched, but its bytes count toward the budget (0.47.6), and
+    /// so do `p.other_bytes` and the generations under `others` (the other
+    /// servers' roots, read under the commit lock, so a pass sees what an
+    /// earlier pass already freed). Only what really moved aside counts as
+    /// freed. Returns what it did (one line each) and the folders to delete.
+    pub fn evict(&self, root: &Path, others: &[PathBuf], p: &EvictPolicy) -> (Vec<String>, Vec<PathBuf>) {
         use k2_node_proto::gens::{CloneMethod, COPY_LINEAGE_MAX_BYTES, LINEAGE_SCRATCH, SCRATCH_IDLE_SECS};
         let _g = self.commit.lock().unwrap();
+        let other_bytes = others.iter().map(|r| self.usage(r)).fold(p.other_bytes, u64::saturating_add);
         let mut lines = Vec::new();
         let mut doomed = leftovers(root);
         let cap = if self.fs.clone == CloneMethod::Copy { p.lineage_max_bytes.min(COPY_LINEAGE_MAX_BYTES) } else { p.lineage_max_bytes };
@@ -1045,28 +1059,34 @@ impl Gens {
         // Lineages with a running fork: untouchable, but on the disk.
         let mut busy: u64 = 0;
         for e in lineages_in(root) {
-            if self.forks_of(&e.dir) > 0 {
+            if self.untouchable(&e.dir) {
                 busy = busy.saturating_add(self.lineage_bytes(&e));
                 continue;
             }
-            let head_seq = e.head.seq;
-            doomed.extend(self.prune(&e.dir, head_seq));
+            // A lineage with no head generation keeps none (a reset whose
+            // older folders didn't move goes on here).
+            doomed.extend(self.prune(&e.dir, e.head.gen.as_ref().map(|_| e.head.seq)));
             let scratch = e.head.lineage.starts_with(LINEAGE_SCRATCH);
             if scratch && p.now - e.head.last_used > SCRATCH_IDLE_SECS {
-                lines.push(format!("{} of {}: unused for 3 days, removed", e.head.lineage, e.set.key));
-                doomed.extend(aside(&e.dir));
-                continue;
+                let moved = aside(&e.dir);
+                if !moved.is_empty() {
+                    lines.push(format!("{} of {}: unused for 3 days, removed", e.head.lineage, e.set.key));
+                    doomed.extend(moved);
+                    continue;
+                }
             }
             let bytes = e.head.gen.as_ref().map(|g| g.bytes).unwrap_or(0);
             if bytes > cap {
-                lines.push(format!("{} of {}: head is {} GB, over {} GB, reset (its next job builds cold)", e.head.lineage, e.set.key, bytes >> 30, cap >> 30));
-                doomed.extend(self.reset(&e));
-                continue;
+                if let Some(moved) = self.reset(&e) {
+                    lines.push(format!("{} of {}: head is {} GB, over {} GB, reset (its next job builds cold)", e.head.lineage, e.set.key, bytes >> 30, cap >> 30));
+                    doomed.extend(moved);
+                    continue;
+                }
             }
             let b = self.lineage_bytes(&e);
             live.push((e, b));
         }
-        let mut total: u64 = live.iter().map(|(_, b)| *b).sum::<u64>().saturating_add(busy).saturating_add(p.other_bytes);
+        let mut total: u64 = live.iter().map(|(_, b)| *b).fold(busy, u64::saturating_add).saturating_add(other_bytes);
         // Scratch first, least recently used first; then the rest the same way.
         live.sort_by_key(|(e, _)| (!e.head.lineage.starts_with(LINEAGE_SCRATCH), e.head.last_used));
         for (e, b) in live {
@@ -1076,11 +1096,20 @@ impl Gens {
                 continue;
             }
             if scratch {
+                let moved = aside(&e.dir);
+                if moved.is_empty() {
+                    lines.push(format!("{} of {}: couldn't be moved aside; kept", e.head.lineage, e.set.key));
+                    continue;
+                }
                 lines.push(format!("{} of {}: removed ({})", e.head.lineage, e.set.key, if over { "over the cache budget" } else { "disk low" }));
-                doomed.extend(aside(&e.dir));
+                doomed.extend(moved);
             } else if e.head.gen.is_some() {
+                let Some(moved) = self.reset(&e) else {
+                    lines.push(format!("{} of {}: its head couldn't be moved aside; kept", e.head.lineage, e.set.key));
+                    continue;
+                };
                 lines.push(format!("{} of {}: reset, over the cache budget (its next job builds cold)", e.head.lineage, e.set.key));
-                doomed.extend(self.reset(&e));
+                doomed.extend(moved);
             } else {
                 continue;
             }
@@ -1089,18 +1118,28 @@ impl Gens {
         (lines, doomed)
     }
 
-    /// Reset a lineage: every generation aside, the head says none (the
-    /// seq keeps counting). Under the commit lock.
-    fn reset(&self, e: &LineageEntry) -> Vec<PathBuf> {
+    /// Reset a lineage: the head's generation aside first, then the head
+    /// says none (the seq keeps counting), then the older ones aside (one
+    /// that doesn't move goes at a later pass: a lineage with no head
+    /// keeps none). `None` when the head's generation didn't move: nothing
+    /// changed. Under the commit lock.
+    fn reset(&self, e: &LineageEntry) -> Option<Vec<PathBuf>> {
+        let head = gen_dir(&e.dir, e.head.seq);
         let mut out = Vec::new();
-        for (seq, p) in gen_dirs(&e.dir) {
-            let a = e.dir.join(format!(".del-g{seq}"));
-            if std::fs::rename(&p, &a).is_ok() {
-                out.push(a);
-            }
+        if head.exists() {
+            let a = e.dir.join(format!(".del-g{}", e.head.seq));
+            std::fs::rename(&head, &a).ok()?;
+            out.push(a);
         }
-        let _ = write_head(&e.dir, &Head { gen: None, ..e.head.clone() });
-        out
+        write_head(&e.dir, &Head { gen: None, ..e.head.clone() }).ok()?;
+        out.extend(self.prune(&e.dir, None));
+        Some(out)
+    }
+
+    /// A lineage eviction must not touch: a running fork's, or one with a
+    /// generation being cloned now. Under the commit lock.
+    fn untouchable(&self, lineage_dir: &Path) -> bool {
+        self.forks_of(lineage_dir) > 0 || self.inner.lock().unwrap().cloning.keys().any(|p| p.starts_with(lineage_dir))
     }
 }
 
@@ -1716,7 +1755,7 @@ mod lineage_tests {
     }
 
     fn evict(g: &Gens, root: &Path, p: &EvictPolicy) -> Vec<String> {
-        let (lines, doomed) = g.evict(root, p);
+        let (lines, doomed) = g.evict(root, &[], p);
         for d in doomed {
             remove_tree(&d).unwrap();
         }
@@ -1840,6 +1879,112 @@ mod lineage_tests {
         let lines = evict(&g, &root, &EvictPolicy { budget_bytes: tb * 2, other_bytes: tb * 2, ..policy(300) });
         assert!(lines.iter().any(|l| l.starts_with("trusted") && l.contains("budget")), "{lines:?}");
         assert!(read_head(&set.lineage_dir("trusted").unwrap()).unwrap().unwrap().gen.is_none());
+    }
+
+    /// Another server's root on the same node (the same `Gens`).
+    fn another_root(tag: &str) -> (PathBuf, SetId) {
+        let root = crate::util::temp_dir(tag);
+        ensure_closed(&gens_root(&root)).unwrap();
+        std::fs::create_dir_all(forks_root(&root)).unwrap();
+        let set = SetId::target(&root, "0123456789abcdef0123456789abcdef", "0123456789abcdef").unwrap();
+        (root, set)
+    }
+
+    fn trusted_with_bytes(g: &Gens, set: &SetId, name: &str) {
+        let t = fork(g, set, CacheCommit::Trusted, None, name);
+        put(&t.target().join("big"), &"x".repeat(64 << 10));
+        done(g, t, &ok_end(&sha('a'), &yes));
+    }
+
+    /// 0.47.6 (review): two servers' passes at once over a shared budget:
+    /// each reads the other's generations under the commit lock, so only
+    /// one evicts for the one overage (each alone fits).
+    #[test]
+    fn two_servers_passes_never_both_evict_for_one_overage() {
+        let (ra, g, sa) = setup("gens-evict-two-a");
+        let (rb, sb) = another_root("gens-evict-two-b");
+        trusted_with_bytes(&g, &sa, "a");
+        trusted_with_bytes(&g, &sb, "b");
+        let (ta, tb) = (g.usage(&ra), g.usage(&rb));
+        assert!(ta > 0 && tb > 0, "{ta} {tb}");
+        let p = EvictPolicy { budget_bytes: ta + tb - 1, ..policy(300) };
+        let gate = std::sync::Barrier::new(2);
+        std::thread::scope(|s| {
+            for (root, other) in [(&ra, &rb), (&rb, &ra)] {
+                let (g, gate, p) = (&g, &gate, &p);
+                s.spawn(move || {
+                    gate.wait();
+                    let (_, doomed) = g.evict(root, std::slice::from_ref(other), p);
+                    for d in doomed {
+                        remove_tree(&d).unwrap();
+                    }
+                });
+            }
+        });
+        let kept = |s: &SetId| read_head(&s.lineage_dir("trusted").unwrap()).unwrap().unwrap().gen.is_some();
+        assert_eq!([kept(&sa), kept(&sb)].iter().filter(|k| !**k).count(), 1, "exactly one reset: a {} b {}", kept(&sa), kept(&sb));
+    }
+
+    /// 0.47.6 (review): a generation being cloned is never moved away, even
+    /// far over the budget; its bytes still count.
+    #[test]
+    fn a_generation_being_cloned_is_never_evicted() {
+        let (root, g, set) = setup("gens-evict-cloning");
+        trusted_with_bytes(&g, &set, "t");
+        let ldir = set.lineage_dir("trusted").unwrap();
+        let src = gen_dir(&ldir, read_head(&ldir).unwrap().unwrap().seq);
+        g.inner.lock().unwrap().cloning.insert(src.clone(), 1);
+        let lines = evict(&g, &root, &EvictPolicy { budget_bytes: 0, lineage_max_bytes: 1, ..policy(300) });
+        assert!(lines.is_empty(), "{lines:?}");
+        assert!(src.is_dir() && read_head(&ldir).unwrap().unwrap().gen.is_some(), "the clone's source stays");
+        g.inner.lock().unwrap().cloning.remove(&src);
+        let lines = evict(&g, &root, &EvictPolicy { budget_bytes: 0, ..policy(300) });
+        assert!(lines.iter().any(|l| l.starts_with("trusted") && l.contains("reset")), "once the clone is done: {lines:?}");
+    }
+
+    /// 0.47.6 (review): a reset whose head folder doesn't move changes
+    /// nothing (the head still names it, nothing counts as freed); a
+    /// scratch lineage that can't be moved aside stays and says so.
+    #[test]
+    fn what_did_not_move_is_neither_cleared_nor_counted() {
+        assert_ne!(unsafe { libc::geteuid() }, 0, "these tests never run as root (root can always rename)");
+        let (root, g, set) = setup("gens-evict-stuck-rename");
+        trusted_with_bytes(&g, &set, "t");
+        let ldir = set.lineage_dir("trusted").unwrap();
+        let seq = read_head(&ldir).unwrap().unwrap().seq;
+        // `.del-g<seq>` already there and not empty: the rename fails.
+        std::fs::create_dir_all(ldir.join(format!(".del-g{seq}")).join("x")).unwrap();
+        let (lines, _doomed) = g.evict(&root, &[], &EvictPolicy { budget_bytes: 0, ..policy(300) });
+        assert!(lines.iter().any(|l| l.starts_with("trusted") && l.contains("kept")) && !lines.iter().any(|l| l.contains("reset")), "{lines:?}");
+        let h = read_head(&ldir).unwrap().unwrap();
+        assert!(h.gen.is_some() && gen_dir(&ldir, h.seq).is_dir(), "the head still names its folder: {h:?}");
+        // A scratch lineage in a set folder that can't change.
+        use std::os::unix::fs::PermissionsExt;
+        done(&g, fork(&g, &set, CacheCommit::Scratch, Some("pr"), "pr"), &ok_end(&sha('b'), &yes));
+        std::fs::set_permissions(set.dir(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let (lines, _) = g.evict(&root, &[], &EvictPolicy { pressure: true, ..policy(300) });
+        std::fs::set_permissions(set.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(lines.iter().any(|l| l.contains("scratch/pr") && l.contains("kept")) && !lines.iter().any(|l| l.contains("removed")), "{lines:?}");
+        assert!(set.lineage_dir("scratch/pr").unwrap().join(HEAD_FILE).exists());
+    }
+
+    /// 0.47.6 (review): a damaged head with a huge byte count never
+    /// overflows the budget sum.
+    #[test]
+    fn huge_head_sizes_saturate() {
+        let (root, mut g, set) = setup("gens-evict-huge");
+        trusted_with_bytes(&g, &set, "t");
+        done(&g, fork(&g, &set, CacheCommit::Scratch, Some("pr"), "pr"), &ok_end(&sha('b'), &yes));
+        // Cloning: no per-lineage copy cap gets in the way.
+        g.fs.clone = CloneMethod::Reflink;
+        for l in ["trusted", "scratch/pr"] {
+            let d = set.lineage_dir(l).unwrap();
+            let mut h = read_head(&d).unwrap().unwrap();
+            h.gen.as_mut().unwrap().bytes = u64::MAX - 1;
+            write_head(&d, &h).unwrap();
+        }
+        let lines = evict(&g, &root, &EvictPolicy { budget_bytes: u64::MAX, lineage_max_bytes: u64::MAX, ..policy(300) });
+        assert!(lines.is_empty(), "u64::MAX fits a u64::MAX budget: {lines:?}");
     }
 
     /// Disk pressure: every scratch lineage without a running fork goes,

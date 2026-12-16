@@ -309,14 +309,15 @@ impl Node {
 
     /// Evict in one server's root (in the background; logs each step).
     /// The node's warm slots and every other server's generations count
-    /// toward the same budget (0.47.6, one disk).
+    /// toward the same budget (0.47.6, one disk); the others are read under
+    /// the commit lock ([`crate::gens::Gens::evict`]), so two servers'
+    /// passes never both evict for the same overage.
     pub(super) fn gens_evict(&self, root: &std::path::Path) {
         let Some(g) = self.gens.clone() else { return };
-        let (mut p, root) = (self.gens_policy(), root.to_path_buf());
+        let (p, root) = (self.gens_policy(), root.to_path_buf());
         let others: Vec<std::path::PathBuf> = self.tenants().iter().map(|t| t.paths.root()).filter(|r| *r != root).collect();
         tokio::task::spawn_blocking(move || {
-            p.other_bytes = others.iter().map(|r| g.usage(r)).fold(p.other_bytes, u64::saturating_add);
-            let (lines, doomed) = g.evict(&root, &p);
+            let (lines, doomed) = g.evict(&root, &others, &p);
             for l in lines {
                 crate::nlog!("cache generations: {l}");
             }

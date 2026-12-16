@@ -87,6 +87,14 @@ async function openCog(section: SettingsSection, panelOn: boolean | 'default'): 
   })
 }
 
+/** General's Advanced tab (Reset all has been there since 0.47.6). */
+async function openGeneralAdvanced(): Promise<void> {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }))
+    await Promise.resolve()
+  })
+}
+
 function navIds(): string[] {
   return Array.from(document.querySelectorAll('[data-settings-nav]')).map((el) => el.getAttribute('data-settings-nav') ?? '')
 }
@@ -232,9 +240,11 @@ describe('the cog with the panel switch on', () => {
     await openCog('general', true)
     // Brand k5 has no command card (K5_CLI_IS_DEFAULT): its PATH row shows only when missing.
     const cli = K5_CLI_IS_DEFAULT ? [] : ['general.cli-version']
-    for (const id of ['general.app-version', ...cli, 'general.start-page', 'general.owner-timezone', 'general.reset-all']) {
+    for (const id of ['general.app-version', ...cli, 'general.start-page', 'general.owner-timezone']) {
       expect(rowIds(), id).toContain(id)
     }
+    await openGeneralAdvanced()
+    expect(rowIds()).toContain('general.reset-all')
     cleanup()
     await openCog('terminal', true)
     for (const id of ['terminal.font-family', 'terminal.font-size', 'terminal.painter', 'terminal.link-click-mode']) expect(rowIds(), id).toContain(id)
@@ -282,6 +292,7 @@ describe('guard: confirms intact', () => {
     const reset = vi.fn(async () => undefined)
     useSettingsStore.setState({ resetAllSettings: reset })
     await openCog('general', true)
+    await openGeneralAdvanced()
     const row = document.querySelector<HTMLElement>('[data-settings-id="general.reset-all"]')!
     await act(async () => {
       fireEvent.click(within(row).getByRole('button', { name: 'Reset…' }))

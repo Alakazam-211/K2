@@ -50,6 +50,27 @@ rc="$(run "$T/clean" selftest)"
 [ "$rc" = 0 ] && grep -q '^checks: selftest passed$' "$T/clean" && [ -f "$MARK/two" ] \
     && ok "a clean part: exit 0, passed" || bad "clean: exit $rc: $(tail -3 "$T/clean")"
 
+part_selftest() {
+    step "parallel web batch"
+    run_web_parallel_cmds \
+        "touch '$MARK/p1'" \
+        "echo 'boom-p2' >&2; exit 17" \
+        "touch '$MARK/p3'"
+}
+export -f part_selftest
+rm -rf "$MARK"; mkdir -p "$MARK"
+rc=0; K2_CHECKS_WEB_JOBS=2 bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par" 2>&1 || rc=$?
+[ "$rc" = 1 ] && [ -f "$MARK/p1" ] && [ -f "$MARK/p3" ] \
+    && grep -q "boom-p2" "$T/par" \
+    && grep -q "^checks: selftest FAILED, 1 step(s):$" "$T/par" \
+    && grep -q "(exit 17)" "$T/par" \
+    && ok "run_web_parallel_cmds runs siblings, keeps logs, reports exact exit code" \
+    || bad "run_web_parallel_cmds fail: rc=$rc $(cat "$T/par")"
+
+rc=0; K2_CHECKS_WEB_JOBS=0 bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par-bad" 2>&1 || rc=$?
+[ "$rc" = 2 ] && grep -q "K2_CHECKS_WEB_JOBS must be a positive integer" "$T/par-bad" \
+    && ok "K2_CHECKS_WEB_JOBS=0 refused loudly (exit 2)" || bad "bad web jobs: rc=$rc $(cat "$T/par-bad")"
+
 export -nf part_selftest
 rc="$(run "$T/none" selftest)"
 [ "$rc" = 2 ] && ok "no part_selftest: usage, exit 2" || bad "no part_selftest: exit $rc"

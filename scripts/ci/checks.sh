@@ -87,16 +87,18 @@ checks_finish() {
     return 1
 }
 
-# Run independent commands in parallel with bounded concurrency (default: CPU
-# count capped at 8, overridable via K2_CI_PARALLEL_JOBS). Output is buffered
-# per command and printed in deterministic input order. Fails loudly if any
-# command exits non-zero (in default run-to-end mode each failed command is
-# recorded in CHECKS_FAILED without double-counting; under --fail-fast returns
-# 1 to stop immediately). Compatible with macOS bash 3.2 (no `wait -n`).
+# Run independent commands in parallel with bounded concurrency (default:
+# K2_JOB_CPUS or CPU count capped at 8, overridable via K2_CI_PARALLEL_JOBS;
+# part_web also reads K2_CHECKS_WEB_JOBS). Output is buffered per command and
+# printed in deterministic input order. Fails loudly if any command exits
+# non-zero (in default run-to-end mode each failed command is recorded in
+# CHECKS_FAILED without double-counting; under --fail-fast returns 1 to stop
+# immediately). Compatible with macOS bash 3.2 (no `wait -n`).
 run_parallel_cmds() {
     local max_jobs="${K2_CI_PARALLEL_JOBS:-}"
     if [ -z "$max_jobs" ]; then
-        max_jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+        max_jobs="${K2_JOB_CPUS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+        max_jobs="${max_jobs%%+*}"
         if [ "$max_jobs" -gt 8 ]; then
             max_jobs=8
         fi
@@ -164,139 +166,160 @@ run_parallel_cmds() {
     fi
 }
 
+run_web_parallel_cmds() {
+    if [ -n "${K2_CHECKS_WEB_JOBS:-}" ]; then
+        case "$K2_CHECKS_WEB_JOBS" in
+            ''|*[!0-9]*|0) echo "checks: K2_CHECKS_WEB_JOBS must be a positive integer (got $K2_CHECKS_WEB_JOBS)" >&2; exit 2 ;;
+        esac
+        K2_CI_PARALLEL_JOBS="$K2_CHECKS_WEB_JOBS" run_parallel_cmds "$@"
+    else
+        run_parallel_cmds "$@"
+    fi
+}
+
 part_web() {
-    step "Arch/Omarchy packaging lock";            bash tests/packaging/arch-omarchy-bundle.sh
-    step "third-party notices ship in every output (no build)"; bash scripts/check-third-party-notices.sh
-    step "third-party notices check on broken copies"; bash tests/packaging/third-party-notices.sh
-    step "release source archives (stub curl)";    bash tests/packaging/release-source-archives.sh
-    step "Arch PKGBUILD sources, sums, syntax";    bash scripts/check-arch-pkgbuild.sh
-    step "Arch PKGBUILD check on broken fixtures"; bash tests/packaging/check-arch-pkgbuild.sh
-    step "Published Arch package never changes (stubbed)"; bash tests/packaging/arch-upload-pkg.sh
-    step "Omarchy k2-bin recipe";                  bash scripts/check-omarchy-recipe.sh
-    step "Omarchy recipe check on broken fixtures"; bash tests/packaging/check-omarchy-recipe.sh
-    step "X socket folder tmpfiles entry (real systemd-tmpfiles)"; bash tests/packaging/x11-tmpfiles.sh
-    step "Linux SHA256SUMS (stubbed)";             bash tests/packaging/linux-sums.sh
-    step "Step 10.6, failed Arch build (stubbed)"; bash tests/packaging/linux-sums-step.sh
-    step "Release lock (stub k2-node)";            bash tests/packaging/release-lock.sh
-    step "Release step timings (temp dirs)";       bash tests/packaging/release-timer.sh
-    step "Release k2-ptyd checks (dry)";           bash tests/packaging/release-ptyd-checks.sh
-    step "Windows signing broker (stubbed)";       bash tests/packaging/windows-sign-broker.sh
-    step "Windows release build, stub box";        bash tests/packaging/windows-nsis-build-flow.sh
-    step "Windows setup added after a release";    bash tests/packaging/windows-sign-after-release.sh
-    step "Linux builds on K2 Compute (stubbed)";   bash tests/packaging/compute-release.sh
-    step "Update signing on the signing host (stubbed)";     bash tests/packaging/updater-signing.sh
-    step "CI gate scripts (stubbed)";              bash tests/packaging/ci-gate.sh
-    step "checks.sh runs every step and lists every red"; bash tests/packaging/checks-collect.sh
-    step "release-profile gate (no undocumented --release in CI/test scripts)"; python3 -B scripts/ci/release-profile-gate.py
-    step "release-profile gate self-test";         bash tests/packaging/release-profile-gate.sh
-    step "k2-daemon test groups (no cargo)";       bash scripts/check-daemon-test-targets.sh
-    step "Test-group check on broken layouts";     bash tests/packaging/daemon-test-targets.sh
-    step "k2-node Mac wall test list (no cargo)";  bash scripts/ci/k2-node-mac-tests.sh check
-    step "Mac wall test list check on broken lists"; bash tests/garden/k2-node-mac-tests.sh
-    step "k2-daemon Mac login-shell test list (no cargo)"; bash scripts/ci/k2-daemon-mac-tests.sh check
-    step "Mac login-shell test list check on broken lists"; bash tests/garden/k2-daemon-mac-tests.sh
-    step "macOS test run script (stubbed)";        bash tests/garden/mac-tests.sh
-    step "macOS test run build-jobs isolation (stubbed)"; bash tests/packaging/mac-tests-build-jobs.sh
-    step "Embedded Python compiles (cli/k2, tests, scripts)"; bash tests/check-embedded-python.sh
-    step "Rust pin (rust-toolchain.toml)";         bash tests/packaging/rust-pin.sh
-    step "bundled libraries check on made-up trees (offline)"; bash tests/packaging/bundled-libs.sh
-    step "cargo-deny policy and git pins (no cargo)"; bash tests/packaging/cargo-deny-policy.sh
-    step "advisory build guards on broken trees (no cargo)"; bash tests/packaging/audit-build-guard.sh
-    step "release.sh compute mode (stubbed)";      bash tests/packaging/release-compute-mode.sh
-    step "Linux build gate on K2 Compute (stubbed)"; bash tests/packaging/linux-gate.sh
-    step "Release gates on K2 Compute (stubbed)";  bash tests/packaging/release-gates.sh
-    step "verb-list gate: a release fails without the private list"; bash tests/packaging/verb-list-gate.sh
-    step "release.sh refuses K5_REHEARSAL";         bash tests/packaging/release-refuses-rehearsal.sh
-    step "brand k5's root-helper installer: dl.k5.dev first, GitHub fallback"; bash tests/packaging/root-helper-k5-fallback.sh
-    step "brand k5's install-mail-helper.sh: dl.k5.dev first, GitHub fallback"; bash tests/packaging/mail-helper-k5-fallback.sh
-    step "release.sh waits + Step 0.5 env (stubbed)"; bash tests/packaging/release-wait-and-preflight.sh
-    step "macOS sidecars build once (stubbed)";    bash tests/packaging/build-once.sh
-    step "Release path maps and build-path gate";  bash tests/packaging/build-paths.sh
-    step "Release Step 8 check-to-sign SHA-256 pins"; bash tests/packaging/release-r3-sign-pin.sh
-    step "Release Step 8 TTL preflight, CARGO_INCREMENTAL=0, free-space check"; bash tests/packaging/release-r3-preflight-and-ttl.sh
+    step "packaging and release checks (parallel)"
+    run_web_parallel_cmds \
+        "bash tests/packaging/arch-omarchy-bundle.sh" \
+        "bash scripts/check-third-party-notices.sh" \
+        "bash tests/packaging/third-party-notices.sh" \
+        "bash tests/packaging/release-source-archives.sh" \
+        "bash scripts/check-arch-pkgbuild.sh" \
+        "bash tests/packaging/check-arch-pkgbuild.sh" \
+        "bash tests/packaging/arch-upload-pkg.sh" \
+        "bash scripts/check-omarchy-recipe.sh" \
+        "bash tests/packaging/check-omarchy-recipe.sh" \
+        "bash tests/packaging/x11-tmpfiles.sh" \
+        "bash tests/packaging/linux-sums.sh" \
+        "bash tests/packaging/linux-sums-step.sh" \
+        "bash tests/packaging/release-lock.sh" \
+        "bash tests/packaging/release-timer.sh" \
+        "bash tests/packaging/release-ptyd-checks.sh" \
+        "bash tests/packaging/windows-sign-broker.sh" \
+        "bash tests/packaging/windows-nsis-build-flow.sh" \
+        "bash tests/packaging/windows-sign-after-release.sh" \
+        "bash tests/packaging/compute-release.sh" \
+        "bash tests/packaging/updater-signing.sh" \
+        "bash tests/packaging/ci-gate.sh" \
+        "bash tests/packaging/checks-collect.sh" \
+        "python3 -B scripts/ci/release-profile-gate.py" \
+        "bash tests/packaging/release-profile-gate.sh" \
+        "bash scripts/check-daemon-test-targets.sh" \
+        "bash tests/packaging/daemon-test-targets.sh" \
+        "bash scripts/ci/k2-node-mac-tests.sh check" \
+        "bash tests/garden/k2-node-mac-tests.sh" \
+        "bash scripts/ci/k2-daemon-mac-tests.sh check" \
+        "bash tests/garden/k2-daemon-mac-tests.sh" \
+        "bash tests/garden/mac-tests.sh" \
+        "bash tests/packaging/mac-tests-build-jobs.sh" \
+        "bash tests/check-embedded-python.sh" \
+        "bash tests/packaging/rust-pin.sh" \
+        "bash tests/packaging/bundled-libs.sh" \
+        "bash tests/packaging/cargo-deny-policy.sh" \
+        "bash tests/packaging/audit-build-guard.sh" \
+        "bash tests/packaging/release-compute-mode.sh" \
+        "bash tests/packaging/linux-gate.sh" \
+        "bash tests/packaging/release-gates.sh" \
+        "bash tests/packaging/verb-list-gate.sh" \
+        "bash tests/packaging/release-refuses-rehearsal.sh" \
+        "bash tests/packaging/root-helper-k5-fallback.sh" \
+        "bash tests/packaging/mail-helper-k5-fallback.sh" \
+        "bash tests/packaging/release-wait-and-preflight.sh" \
+        "bash tests/packaging/build-once.sh" \
+        "bash tests/packaging/build-paths.sh" \
+        "bash tests/packaging/release-r3-sign-pin.sh" \
+        "bash tests/packaging/release-r3-preflight-and-ttl.sh"
     step "bun install";                            bun install --frozen-lockfile
-    step "third-party notices' npm licence copies"; bash scripts/check-third-party-notices.sh --npm
-    step "k2-home gate";                           bash scripts/k2-home-gate.sh
-    step "k2-home gate's .k2 half on broken trees"; bash tests/garden/k2-home-dot-gate.sh
-    step "brand inventory script";                 bash tests/garden/brand-inventory.sh
-    step "brand gate (no new product or command name, or k2.dev)"; bash scripts/brand-gate.sh
-    step "zone gate on broken trees";              bash tests/garden/zone-gate.sh
-    step "brand gate on broken trees";             bash tests/garden/brand-gate.sh
-    step "brand output judges on small corpora";   bash tests/garden/brand-output-judges.sh
-    step "brand corpus collection, stand-in binary"; bash tests/garden/collect-outputs.sh
-    step "k2.dev report on a stand-in corpus";     bash tests/garden/k2dev-report.sh
-    step "no code fetches a provenance id";        bash tests/garden/provenance-no-fetch.sh
-    step "private-names gate on made-up lists";    bash tests/garden/private-names-gate.sh
-    step "partner update lines, stand-in binary";  bash tests/garden/update-output.sh
-    step "ceiling-zero gate on scratch repos";     bash tests/garden/ceiling-zero-gate.sh
-    step "licence gate on fixture lockfiles";      bash tests/garden/licence-gate.sh
-    step "the brand mark is static data (only its reader reads it)"; bash scripts/brand/mark-static-gate.sh
-    step "release brand-mark check on made-up binaries"; bash tests/garden/brand-mark.sh
-    step "bridge release strings check on made-up binaries"; bash tests/packaging/bridge-release-strings.sh --self-test
-    step "no-bash check on made-up files";         bash tests/garden/no-bash-check.sh
-    step "no-MPL-touch check: its list is current, and on made-up trees"; bash tests/garden/no-mpl-touch.sh
-    step "brand name policy (brand.sh lint), offline"; bash tests/garden/brand-lint.sh
-    step "brand/k5's ASSETS.sha256 is current (every file, brand.toml too)"; bash brand/k5/make-assets-sha256.sh --check
-    step "no placeholder key in a build to ship, offline"; bash tests/garden/no-placeholder-key.sh
-    step "k2-literal gate on broken trees";        bash tests/garden/k2-literal-gate.sh
-    step "distributor pipeline template, offline"; bash tests/garden/distributor-template.sh
-    step "interop wire comparer on fixtures";     python3 -B tests/interop/test_wire_compare.py
-    step "interop Postal test plane, no sockets";  python3 -B tests/interop/test_postal_plane.py
-    step "private-docs gate";                      bash scripts/private-docs-gate.sh
+    step "brand, home, licence and interop gates (parallel)"
+    run_web_parallel_cmds \
+        "bash scripts/check-third-party-notices.sh --npm" \
+        "bash scripts/k2-home-gate.sh" \
+        "bash tests/garden/k2-home-dot-gate.sh" \
+        "bash tests/garden/brand-inventory.sh" \
+        "bash scripts/brand-gate.sh" \
+        "bash tests/garden/zone-gate.sh" \
+        "bash tests/garden/brand-gate.sh" \
+        "bash tests/garden/brand-output-judges.sh" \
+        "bash tests/garden/collect-outputs.sh" \
+        "bash tests/garden/k2dev-report.sh" \
+        "bash tests/garden/provenance-no-fetch.sh" \
+        "bash tests/garden/private-names-gate.sh" \
+        "bash tests/garden/update-output.sh" \
+        "bash tests/garden/ceiling-zero-gate.sh" \
+        "bash tests/garden/licence-gate.sh" \
+        "bash scripts/brand/mark-static-gate.sh" \
+        "bash tests/garden/brand-mark.sh" \
+        "bash tests/packaging/bridge-release-strings.sh --self-test" \
+        "bash tests/garden/no-bash-check.sh" \
+        "bash tests/garden/no-mpl-touch.sh" \
+        "bash tests/garden/brand-lint.sh" \
+        "bash brand/k5/make-assets-sha256.sh --check" \
+        "bash tests/garden/no-placeholder-key.sh" \
+        "bash tests/garden/k2-literal-gate.sh" \
+        "bash tests/garden/distributor-template.sh" \
+        "python3 -B tests/interop/test_wire_compare.py" \
+        "python3 -B tests/interop/test_postal_plane.py" \
+        "bash scripts/private-docs-gate.sh"
     step "typecheck:web";                          bun run typecheck:web
-    step "vitest";                                 bash scripts/ci/vitest.sh
+    if [ "${K2_CHECKS_SKIP_VITEST:-0}" = 1 ]; then
+        step "vitest (skipped: K2_CHECKS_SKIP_VITEST=1)"
+    else
+        step "vitest";                             bash scripts/ci/vitest.sh
+    fi
     step "App server SDK typecheck";               bunx tsc -p sdk/server/tsconfig.json
     # Every generated file this part can check: the App server SDK dist,
     # the CLI explorer catalog, the styles and the CLI goldens. No cargo
     # here, so contract-gen's outputs are checked in rust-test ("verb
     # catalog": k2-core's contract:: freshness test).
     step "generated files are fresh (regen.sh)";   bash scripts/regen.sh --check --no-cargo
-    step "CLI tests take their k2 from _cli_under_test.sh"; bash tests/cli/cli_under_test_gate.sh
-    step "every urlopen in cli/src carries the hand-over headers"; bash tests/cli/k5_urlopen_gate.sh
-    step "k2 study prints cli/text/study byte for byte"; bash tests/cli/study_text.sh
-    step "k2 study k5-move: the bridge's page, on, in every list"; bash tests/cli/k5_bridge_study.sh
-    step "the bridge's WHATS_NEW and study texts are the ruled ones"; bash tests/garden/bridge-texts.sh
-    step "k2 help prints cli/text/help byte for byte"; bash tests/cli/help_text.sh
-    step "the CLI test helper picks the program";  bash tests/cli/cli_under_test_helper.sh
-    step "CLI help names no machine of ours";      bash tests/cli/help_node_names.sh
-    step "k2 answers the same under every name";   bash tests/cli/called_as.sh
-    step "k2 finds the files shipped beside it";   bash tests/cli/cli_script_dir.sh
-    step "k5-cli ships, off by default";           bash tests/packaging/k5_cli_shipped_off_by_default.sh
-    step "k5-cli is signed and checked as itself";  bash tests/packaging/k5_cli_signing_pins.sh
-    step "k2 picks a workspace's dot-dir as the daemon does"; bash tests/cli/ws_dot_dir.sh
-    step "urlencode never sends a value raw"; bash tests/cli/urlencode_bytes.sh
-    step "no daemon call through a proxy or with a query token (lint)"; bash tests/cli/no_proxy_lint.sh
-    step "a POST that tried the cell socket is sent once (lint)"; bash tests/cli/post_no_resend_lint.sh
-    step "no daemon answer reaches python3 in argv (lint)"; bash tests/cli/python_argv_answer_lint.sh
-    step "no shell value is pasted into a python3 or node program (lint)"; bash tests/cli/python_code_values_lint.sh
-    step "no K2_CJ_ field or password in a child's argv or environment (lint)"; bash tests/cli/secret_argv_env_lint.sh
-    step "a test guest's password stays off every child's argv and environment (stub daemon)"; bash tests/cli/app_test_guest_password_off_argv.sh
-    step "the typed-back recovery words stay off every child's argv and environment (stub vault)"; bash tests/cli/vault_recovery_words_off_argv.sh
-    step "k2 hostchat open keeps the owner link off every child's argv and environment (stub daemon and vault)"; bash tests/cli/hostchat_open_link_off_argv.sh
-    step "k2 ci signer add takes the pairing code on stdin (stub daemon and vault)"; bash tests/cli/ci_signer_code_stdin.sh
-    step "a value flag as the last word is a usage error on the most-used verbs (stub daemon)"; bash tests/cli/need_value.sh
-    step "k2 compute local enable takes the enroll code and ticket on stdin (stub daemon)"; bash tests/cli/compute_local_enable_stdin.sh
-    step "remote tokens have a stdin form and stay off every child's argv and environment (stub server)"; bash tests/cli/remote_token_stdin.sh
-    step "k2 connect login says live only when the tunnel started (stub server)"; bash tests/cli/connect_login_live.sh
-    step "k2 compute fetch gets every file of a job with many (stub daemon)"; bash tests/cli/compute_fetch_many_artifacts.sh
-    step "--json verbs print only JSON on stdout with a bulletin unread (stub daemon)"; bash tests/cli/json_stdout_bulletin.sh
-    step "k2 never sends a daemon request through a proxy (stub daemon)"; bash tests/cli/no_proxy_to_daemon.sh
-    step "one proxy rule in Rust, the CLI's curl and its Python (parity table)"; bash tests/cli/proxy_rule_parity.sh
-    step "k2 names a body file the Windows way in Git Bash"; bash tests/cli/windows_curl_body_path.sh
-    step "k2 heartbeat wake sends the session passport"; bash tests/cli/heartbeat_wake_passport.sh
-    step "k2 heartbeat wake says why when it cannot run (stub daemon)"; bash tests/cli/heartbeat_wake_errors.sh
-    step "k2 heartbeat log says why when it cannot show the log (stub daemon)"; bash tests/cli/heartbeat_log_errors.sh
-    step "k2 fed never sends the owner token from a session"; bash tests/cli/fed_passport.sh
-    step "a socket-first sender's TCP fallback never carries the owner token in a session (stub daemon)"; bash tests/cli/socket_first_no_owner.sh
-    step "a socket-first sender's TCP fallback never carries the owner token in a session (lint)"; bash tests/cli/socket_first_no_owner_lint.sh
-    step "the CLI name rewrite, on a copy";        bash tests/garden/cli-name-flip.sh
-    step "the dispatcher arm reader";              bash tests/garden/dispatcher-arms.sh
-    step "k2 zen widget CLI (no daemon)";          bash tests/cli/zen_widget_offline.sh
-    step "Zen library licence banners (the rule)"; node scripts/zen-lib/check-banners.mjs --self-test
-    step "Zen library licence banners (each file)"; node scripts/zen-lib/check-banners.mjs
-    step "k2 on a virtual desktop never acts as the owner"; bash tests/cli/virtual_desktop_owner_guard.sh
-    step "k2 desktop on a Linux server (stub daemon)"; bash tests/cli/desktop_virtual_cli.sh
-    step "k2 desktop ask and the Mac's permission steps (stub daemon)"; bash tests/cli/desktop_ask_cli.sh
+    step "CLI, desktop and Zen offline checks (parallel)"
+    run_web_parallel_cmds \
+        "bash tests/cli/cli_under_test_gate.sh" \
+        "bash tests/cli/k5_urlopen_gate.sh" \
+        "bash tests/cli/study_text.sh" \
+        "bash tests/cli/k5_bridge_study.sh" \
+        "bash tests/garden/bridge-texts.sh" \
+        "bash tests/cli/help_text.sh" \
+        "bash tests/cli/cli_under_test_helper.sh" \
+        "bash tests/cli/help_node_names.sh" \
+        "bash tests/cli/called_as.sh" \
+        "bash tests/cli/cli_script_dir.sh" \
+        "bash tests/packaging/k5_cli_shipped_off_by_default.sh" \
+        "bash tests/packaging/k5_cli_signing_pins.sh" \
+        "bash tests/cli/ws_dot_dir.sh" \
+        "bash tests/cli/urlencode_bytes.sh" \
+        "bash tests/cli/no_proxy_lint.sh" \
+        "bash tests/cli/post_no_resend_lint.sh" \
+        "bash tests/cli/python_argv_answer_lint.sh" \
+        "bash tests/cli/python_code_values_lint.sh" \
+        "bash tests/cli/secret_argv_env_lint.sh" \
+        "bash tests/cli/app_test_guest_password_off_argv.sh" \
+        "bash tests/cli/vault_recovery_words_off_argv.sh" \
+        "bash tests/cli/hostchat_open_link_off_argv.sh" \
+        "bash tests/cli/ci_signer_code_stdin.sh" \
+        "bash tests/cli/need_value.sh" \
+        "bash tests/cli/compute_local_enable_stdin.sh" \
+        "bash tests/cli/remote_token_stdin.sh" \
+        "bash tests/cli/connect_login_live.sh" \
+        "bash tests/cli/compute_fetch_many_artifacts.sh" \
+        "bash tests/cli/json_stdout_bulletin.sh" \
+        "bash tests/cli/no_proxy_to_daemon.sh" \
+        "bash tests/cli/proxy_rule_parity.sh" \
+        "bash tests/cli/windows_curl_body_path.sh" \
+        "bash tests/cli/heartbeat_wake_passport.sh" \
+        "bash tests/cli/heartbeat_wake_errors.sh" \
+        "bash tests/cli/heartbeat_log_errors.sh" \
+        "bash tests/cli/fed_passport.sh" \
+        "bash tests/cli/socket_first_no_owner.sh" \
+        "bash tests/cli/socket_first_no_owner_lint.sh" \
+        "bash tests/garden/cli-name-flip.sh" \
+        "bash tests/garden/dispatcher-arms.sh" \
+        "bash tests/cli/zen_widget_offline.sh" \
+        "node scripts/zen-lib/check-banners.mjs --self-test" \
+        "node scripts/zen-lib/check-banners.mjs" \
+        "bash tests/cli/virtual_desktop_owner_guard.sh" \
+        "bash tests/cli/desktop_virtual_cli.sh" \
+        "bash tests/cli/desktop_ask_cli.sh"
     step "vite build hosted web";                  bun run vite:build:web
     step "the web build carries the third-party notices"
     bash scripts/check-third-party-notices.sh --web-out "out/web/app/$(node -p 'require("./package.json").version')"

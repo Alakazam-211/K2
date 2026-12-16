@@ -74154,12 +74154,12 @@ TEST RELEASES (K5)
     https://github.com/Alakazam-211/K2/releases
 
 MOVING FROM K2 TO K5
-  K5 is a new app, not a K2 update: K2 never installs it as one. A K2 app
-  on 0.46.21 or later shows "K5 is ready" in its top bar, and a Download
-  K5 row in Settings → General, once K2's update feed offers K5. The
-  person confirms the switch with Touch ID, their password or Windows
-  Hello. A K2 older than 0.46.21 updates to it first (Settings → General,
-  Check for updates), then offers K5.
+  K5 is a new app, not a K2 update: K2 never installs it as one.
+  A K2 app on 0.46.21 or later shows "K5 is ready" in its top bar, and a
+  Download K5 row in Settings → General, once K2's update feed offers K5.
+  The person confirms the switch with Touch ID, their password or Windows
+  Hello. A K2 older than 0.46.21 updates first, then offers K5
+  (Settings → General, Check for updates).
   A headless Linux server moves with its own steps: k2 study server-move.
 EOF
 }

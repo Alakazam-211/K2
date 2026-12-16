@@ -523,6 +523,27 @@ mod tests {
         }
     }
 
+    /// Each line of the updates page's part only ours have that names K2
+    /// also names K5: a brand's copy of the shell keeps K2 only on such a
+    /// line, so a K2 alone on a line would read as K5 there.
+    #[test]
+    fn every_line_of_the_part_only_ours_have_that_names_k2_names_k5() {
+        let disk = on_disk(&text_dir("study"));
+        let text = String::from_utf8_lossy(&disk["_updates-ours"]).into_owned();
+        let word = |l: &str, w: &str| {
+            l.match_indices(w).any(|(i, _)| {
+                let b = l[..i].chars().next_back();
+                let a = l[i + w.len()..].chars().next();
+                !b.is_some_and(|c| c.is_alphanumeric() || "_-./~$".contains(c)) && !a.is_some_and(|c| c.is_alphanumeric() || "_-/~".contains(c))
+            })
+        };
+        for l in text.lines() {
+            if word(l, "K2") {
+                assert!(word(l, "K5"), "names K2 without K5: {l:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_embedded_pages_are_the_files_on_disk() {
         same_as_disk(STUDY, "study");

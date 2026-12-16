@@ -616,8 +616,13 @@ check_commands() { # check_commands <name>: k5 and k2 run K5's CLI, in the unit'
             v="$(PATH="$path"; type -P "$c")" || fail "$name: no $c on PATH=$path"
             # K5's daemon here stages its own copy at the node's real
             # /usr/local/bin/k5 (not the stand-in's), so it falls back to
-            # ~/.local/bin/k5: the same bytes, K5's CLI.
-            cmp -s "$(readlink -f "$v")" "$ROOT/usr/local/bin/k5" || fail "$name: $c on PATH=$path is $v, not K5's CLI"
+            # ~/.local/bin/k5: K5's CLI at the release's version (its
+            # daemon's build of the script, not byte for byte the k5
+            # program's). On a server /usr/local/bin/k5 is there and
+            # current, and the daemon writes no second copy.
+            v="$(readlink -f "$v")"
+            [ "$(head -n 1 "$v")" = "#!/bin/bash" ] && grep -qx "K2_CLI_VERSION=\"$VER\"" "$v" \
+                || fail "$name: $c on PATH=$path is $v, not K5 $VER's CLI"
         done
         # As the daemon user (its HOME, K5's connection files in ~/.k2).
         v="$(env -i PATH="$path" HOME="$H" k2 --version 2>&1)" || fail "$name: k2 --version failed on PATH=$path: $v"

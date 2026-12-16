@@ -1,0 +1,53 @@
+# cargo-deny policy for kessel-wire (the Kessel Steward's per-crate gate):
+#   cargo deny --manifest-path crates/kessel-wire/Cargo.toml \
+#     --config "$PWD/crates/kessel-wire/deny.toml" check advisories licenses bans sources
+# scripts/kessel/standalone-check.sh --deny <cargo-deny> runs the same check
+# on the crate copied out of the workspace. The published crate's tree only
+# (dev-dependencies are test-only). Not in the .crate (Cargo.toml's include).
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+exclude-dev = true
+
+[advisories]
+# The RustSec database, fetched at check time. Any advisory against a crate
+# in the tree fails the check; none is ignored.
+ignore = []
+
+[licenses]
+# The Kessel licence allowlist (the root deny.toml's list), with none of the
+# app's crate-scoped exceptions. A dual (OR) licence passes when one of its
+# options is here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "0BSD",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.93
+# The org list, not this tree's: a licence on it that this tree doesn't use
+# is expected, not a finding.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

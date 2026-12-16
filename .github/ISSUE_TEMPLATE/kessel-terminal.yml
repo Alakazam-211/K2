@@ -1,5 +1,5 @@
 name: kessel terminal crates
-description: A bug, wrong screen or question about kessel-pty, kessel-grid or kessel-wire.
+description: A bug, wrong screen or question about kessel-pty, kessel-grid, kessel-wire or kessel-term.
 title: "kessel: "
 labels: ["kessel-terminal"]
 body:
@@ -15,6 +15,7 @@ body:
         - kessel-pty (or the kessel-ptyd host)
         - kessel-grid
         - kessel-wire
+        - kessel-term
         - Not sure
     validations:
       required: true

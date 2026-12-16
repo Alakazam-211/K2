@@ -871,62 +871,66 @@ impl Node {
         // The main checkout (`src/`, or `src/<src_path>` with `--with`).
         let mut main_checkout = dirs.src.clone();
         if let Some(src) = &a.plan.src {
-            let synced = self.sync_src(&t, &a, &dirs, &mut journal, &mut stop).await;
-            let synced = match synced {
-                Ok((ran, main_dir)) => {
-                    let own_uid_secret = secret_job && unit_mode && uid_share == UidShare::Own;
-                    // `--cold-slot`: no fork (it would hold a generation's
-                    // build); the job builds on a cleaned warm slot instead.
-                    let fork = if src.cold_slot { None } else { self.gens_fork(&t, &a, &dirs.root, own_uid_secret).await };
-                    match fork {
-                        Some(Ok(f)) => {
-                            sys(&mut journal, &f.line());
-                            gens_fork = Some(f);
-                        }
-                        Some(Err(e)) => sys(&mut journal, &format!("cache generations: no fork ({e}); this job builds as it would without them")),
-                        None => {}
-                    }
-                    Ok((ran, main_dir))
+            // The build's target first, the checkout after (0.47.6): every
+            // file of the checkout is then newer than anything a job built
+            // into the target it gets (the warm slot is this job's alone
+            // from here; a fork's generation was built before the fork).
+            // A checkout made first could be older than another job's
+            // build that finished into the slot meanwhile, and cargo would
+            // keep that build: with one checkout path for every job (the
+            // fixed `/work/src`) nothing else tells them apart.
+            // Their log lines go after the sync's, where they always were
+            // (an older server's job log reads as it did).
+            let mut early: Vec<String> = Vec::new();
+            let own_uid_secret = secret_job && unit_mode && uid_share == UidShare::Own;
+            // `--cold-slot`: no fork (it would hold a generation's build);
+            // the job builds on a cleaned warm slot instead.
+            let fork = if src.cold_slot { None } else { self.gens_fork(&t, &a, &dirs.root, own_uid_secret).await };
+            match fork {
+                Some(Ok(f)) => {
+                    early.push(f.line());
+                    gens_fork = Some(f);
                 }
-                Err(e) => Err(e),
+                Some(Err(e)) => early.push(format!("cache generations: no fork ({e}); this job builds as it would without them")),
+                None => {}
+            }
+            let (slot, warmth): (Option<u32>, String) = if gens_fork.is_some() {
+                (None, if gens_fork.as_ref().is_some_and(|f| f.from.is_some()) { k2_node_proto::gens::WARMTH_GEN.into() } else { "cold".into() })
+            } else if private_build {
+                // No warm slot: the build's outputs may hold the value.
+                early.push(if secret_job { "target dir: job-private (a secret job never uses a warm slot)" } else { "target dir: job-private (a release build never uses a warm slot)" }.to_string());
+                if src.cold_slot {
+                    early.push("a clean target (--cold-slot)".to_string());
+                }
+                (None, "private".into())
+            } else {
+                // 0.46.20: the folder is this server's and this workspace's (`warm`).
+                let fk = t.folder_key(&a.plan.workspace_id, &src.project_key);
+                let pc = t.paths.project_cache(&fk);
+                let _ = std::fs::create_dir_all(&pc);
+                let mut l = self.slots.lock().unwrap().lease(&pc, &fk, src.slots, &src.commit, dirs.private_target.clone());
+                // `--cold-slot` (protocol 12): an empty target, cleaned first.
+                if src.cold_slot {
+                    let line = self.clean_leased_slot(&t, &mut l, &job).await;
+                    early.push(line);
+                }
+                // Never a slot over the warm cap (module `disk`, rule 1).
+                for line in self.fit_leased_slot(&t, &mut l, &job, gen, &a.plan.workspace_id).await {
+                    early.push(line);
+                }
+                early.push(format!("target dir: {} ({})", l.slot.map(|n| format!("slot {n}")).unwrap_or_else(|| "job-private".into()), l.warmth));
+                let sw = (l.slot, l.warmth.to_string());
+                lease = Some(l);
+                sw
             };
-            match synced {
-                Ok((ran, main_dir)) if gens_fork.is_some() => {
-                    main_checkout = main_dir.clone();
-                    cwd = main_dir;
-                    let warmth = if gens_fork.as_ref().is_some_and(|f| f.from.is_some()) { k2_node_proto::gens::WARMTH_GEN } else { "cold" };
-                    src_ran = Some(SrcRan { slot: None, warmth: Some(warmth.into()), ..ran });
-                }
-                Ok((ran, main_dir)) if private_build => {
-                    // No warm slot: the build's outputs may hold the value.
-                    main_checkout = main_dir.clone();
-                    cwd = main_dir;
-                    sys(&mut journal, if secret_job { "target dir: job-private (a secret job never uses a warm slot)" } else { "target dir: job-private (a release build never uses a warm slot)" });
-                    if src.cold_slot {
-                        sys(&mut journal, "a clean target (--cold-slot)");
-                    }
-                    src_ran = Some(SrcRan { slot: None, warmth: Some("private".into()), ..ran });
-                }
+            match self.sync_src(&t, &a, &dirs, &mut journal, &mut stop).await {
                 Ok((ran, main_dir)) => {
+                    for line in early {
+                        sys(&mut journal, &line);
+                    }
                     main_checkout = main_dir.clone();
                     cwd = main_dir;
-                    // 0.46.20: the folder is this server's and this workspace's (`warm`).
-                    let fk = t.folder_key(&a.plan.workspace_id, &src.project_key);
-                    let pc = t.paths.project_cache(&fk);
-                    let _ = std::fs::create_dir_all(&pc);
-                    let mut l = self.slots.lock().unwrap().lease(&pc, &fk, src.slots, &src.commit, dirs.private_target.clone());
-                    // `--cold-slot` (protocol 12): an empty target, cleaned first.
-                    if src.cold_slot {
-                        let line = self.clean_leased_slot(&t, &mut l, &job).await;
-                        sys(&mut journal, &line);
-                    }
-                    // Never a slot over the warm cap (module `disk`, rule 1).
-                    for line in self.fit_leased_slot(&t, &mut l, &job, gen, &a.plan.workspace_id).await {
-                        sys(&mut journal, &line);
-                    }
-                    sys(&mut journal, &format!("target dir: {} ({})", l.slot.map(|n| format!("slot {n}")).unwrap_or_else(|| "job-private".into()), l.warmth));
-                    src_ran = Some(SrcRan { slot: l.slot, warmth: Some(l.warmth.to_string()), ..ran });
-                    lease = Some(l);
+                    src_ran = Some(SrcRan { slot, warmth: Some(warmth), ..ran });
                 }
                 Err((code, detail)) => {
                     let stopped = stop.borrow().clone();
@@ -935,7 +939,7 @@ impl Node {
                         None => (JobState::Failed, code),
                     };
                     sys(&mut journal, &format!("sync failed: {detail}"));
-                    self.finish_job(&t, &a, Some(&dirs), state, Some(&reason), Some(&detail), None, None, Some(journal), None, None).await;
+                    self.finish_job(&t, &a, Some(&dirs), state, Some(&reason), Some(&detail), None, None, Some(journal), lease, None).await;
                     return;
                 }
             }

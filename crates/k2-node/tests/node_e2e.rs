@@ -790,6 +790,60 @@ async fn a_working_folder_missing_from_the_checkout_fails_with_its_own_reason() 
     assert!(!detail.contains("No such file or directory"), "{detail}");
 }
 
+/// 0.47.6: a job's target is its own before its checkout is made, so
+/// nothing in the target is newer than the job's sources (cargo trusts
+/// exactly that). Job B's main checkout is made, then B waits for its
+/// `--with` repo; job A of the same project runs and writes into a target
+/// meanwhile. When B starts, nothing in B's target is newer than its
+/// checkout. (Before: B took the warm slot after its checkout, after A had
+/// built into it, and cargo kept A's build for B's sources.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jobs_target_holds_nothing_newer_than_its_checkout() {
+    let mut fake = Fake::start().await;
+    let n = start_node(&fake, "e2e-lease-order", "max_parallel = 2\n", |_| {}).await;
+    let (main, _, head) = temp_repo();
+    let dep = k2_node::util::temp_dir("e2e-lease-dep").join("dep");
+    std::fs::create_dir_all(&dep).unwrap();
+    git_out(&dep, &["init", "-q", "-b", "main"]);
+    std::fs::write(dep.join("d.txt"), "dep\n").unwrap();
+    git_out(&dep, &["add", "."]);
+    git_out(&dep, &["commit", "-q", "-m", "dep"]);
+    let dep_head = git_out(&dep, &["rev-parse", "HEAD"]);
+    let mut c = fake.next_conn().await;
+    ready(&mut c).await;
+    let src = Src { project_key: "pk-order".into(), remote_url: None, commit: head.clone(), dirty: None, slots: 1, cold_slot: false };
+    // B: its main checkout, then it waits for its sibling's bundle.
+    let mut b = plan("lb", &["/bin/sh", "-c", "find \"$CARGO_TARGET_DIR\" -newer a.txt -type f; echo END"]);
+    b.src = Some(src.clone());
+    b.src_path = Some("main".into());
+    b.with = vec![frames::SrcWith { path: "dep".into(), project_key: "pk-order-dep".into(), remote_url: None, commit: dep_head.clone() }];
+    c.send(Frame::Assign(assign(b, 1)));
+    let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
+    let Frame::Need(need) = fr.last().unwrap() else { unreachable!() };
+    assert_eq!(need.want, head);
+    send_blob(&c, "lb", TransferKind::Bundle, &bundle_for(&main, "lb", &head, &n.dir.join("lb.bundle")), 1 << 16);
+    let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
+    let Frame::Need(need) = fr.last().unwrap() else { unreachable!() };
+    assert_eq!(need.want, dep_head, "B's main checkout is made; it waits for its sibling");
+    assert!(n.layout.job_dir("lb", 1).join("src/main/a.txt").exists());
+    // A, the same project, builds into a target meanwhile, later than B's
+    // checkout.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let mut a = plan("la", &["/bin/sh", "-c", "mkdir -p \"$CARGO_TARGET_DIR\" && echo built > \"$CARGO_TARGET_DIR/out\""]);
+    a.src = Some(src.clone());
+    c.send(Frame::Assign(assign(a, 1)));
+    let fr = run_to_receipt(&mut c, "la").await;
+    assert_eq!(states_of(&fr, "la").last().unwrap().state, JobState::Done);
+    // B goes on.
+    send_blob(&c, "lb", TransferKind::Bundle, &bundle_for(&dep, "lb", &dep_head, &n.dir.join("lb-dep.bundle")), 1 << 16);
+    let fr = run_to_receipt(&mut c, "lb").await;
+    let out = text(&logs_of(&fr, "lb"), LogStream::Out);
+    assert_eq!(states_of(&fr, "lb").last().unwrap().state, JobState::Done, "{out}\n{}", text(&logs_of(&fr, "lb"), LogStream::Sys));
+    assert_eq!(out, "END\n", "B's target holds output newer than B's checkout (another job built into it after the checkout): {out}");
+    let ran = states_of(&fr, "lb").into_iter().rev().find_map(|s| s.src).unwrap();
+    assert_eq!(ran.slot, Some(1), "B has the warm slot");
+}
+
 /// `--with` (protocol 6): sibling repos laid out as in the workspace, each
 /// at its own commit from its own mirror; the job starts in the main repo,
 /// so `../base` reaches the sibling. A layout that escapes never syncs.

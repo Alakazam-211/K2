@@ -66,7 +66,7 @@ mod tests {
         assert_eq!(spelled_for("server-move", true, false), Some(Spelled::AsWritten), "K5's build");
         assert_eq!(spelled_for("server-move", false, true), Some(Spelled::AsWritten), "K2's build");
         assert_eq!(spelled_for("server-move", false, false), Some(Spelled::Elsewhere), "a partner's build");
-        assert_eq!(spelled("server-move").is_some(), true);
+        assert!(spelled("server-move").is_some());
     }
 
     /// The stand-in names no product, no zone and no home: a partner's

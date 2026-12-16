@@ -87,21 +87,36 @@ fn shell_cli_caches_and_reuses_one_copy_without_temp_leaks() {
     }
 }
 
+struct DirCleanupGuard(std::path::PathBuf);
+
+impl Drop for DirCleanupGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn resolve_shell_cli_honors_override_and_deduplicates_concurrent_builds() {
     let root = common::cli_src().join("../..");
+    let root = root.canonicalize().unwrap_or(root);
     let scratch = std::env::temp_dir().join(format!("k5-shell-cache-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).expect("create scratch dir");
+    let _cleanup = DirCleanupGuard(scratch.clone());
 
-    // Explicit override file is returned verbatim.
+    // Explicit absolute override file is returned canonicalized and absolute.
     let fake_cli = scratch.join("override-cli");
     std::fs::write(&fake_cli, b"#!/bin/sh\necho ok\n").expect("write fake cli");
-    let got_override = resolve_shell_cli_with("k5", Some(fake_cli.as_os_str().to_os_string()), &root, &scratch);
-    assert_eq!(got_override, fake_cli);
+    let got_override =
+        resolve_shell_cli_with("k5", Some(fake_cli.as_os_str().to_os_string()), &root, &scratch);
+    assert!(got_override.is_absolute(), "override must be absolute: {}", got_override.display());
+    assert_eq!(
+        got_override,
+        fake_cli.canonicalize().unwrap_or(fake_cli)
+    );
 
     // Concurrent builders racing on an empty cache root converge on one cached file
-    // with no leftover temporary files or lockfiles.
+    // with no leftover temporary files or lockfiles inside the entry directory.
     let cache_root = scratch.join("cache");
     let mut handles = Vec::new();
     for _ in 0..4 {
@@ -118,14 +133,61 @@ fn resolve_shell_cli_honors_override_and_deduplicates_concurrent_builds() {
     for p in &paths[1..] {
         assert_eq!(p, &paths[0], "every caller must get the same cached path");
     }
+    assert!(paths[0].is_absolute(), "cached path must be absolute: {}", paths[0].display());
     let entry_dir = paths[0].parent().expect("entry dir");
     let entries: Vec<String> = std::fs::read_dir(entry_dir)
         .expect("read entry dir")
         .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(entries, vec!["k2".to_string()], "only the renamed k2 binary remains");
+}
 
-    let _ = std::fs::remove_dir_all(&scratch);
+#[test]
+fn relative_cargo_target_dir_and_override_resolve_to_absolute_paths() {
+    let root = common::cli_src().join("../..");
+    let root = root.canonicalize().unwrap_or(root);
+
+    // Relative CARGO_TARGET_DIR resolves against repo root, not caller CWD.
+    let cache_from_rel =
+        parity_shell_cache_root_from(Some(std::ffi::OsString::from("target-k5")), &root);
+    assert!(
+        cache_from_rel.is_absolute(),
+        "relative CARGO_TARGET_DIR must resolve to absolute cache root: {}",
+        cache_from_rel.display()
+    );
+    assert_eq!(
+        cache_from_rel,
+        root.join("target-k5").join("k5-parity-shell-cache")
+    );
+
+    // Relative K5_PARITY_SHELL_CLI (relative to repo root, e.g. `./cli/k2`)
+    // resolves to an absolute existing path so Rig::run_on works from $TMPDIR.
+    let rel_root_override =
+        resolve_shell_cli_with("k5", Some(std::ffi::OsString::from("./cli/k2")), &root, &root);
+    assert!(
+        rel_root_override.is_absolute(),
+        "relative override must return an absolute path: {}",
+        rel_root_override.display()
+    );
+    assert!(
+        rel_root_override.is_file(),
+        "resolved override must exist: {}",
+        rel_root_override.display()
+    );
+    assert_eq!(
+        rel_root_override,
+        root.join("cli/k2").canonicalize().expect("canonical cli/k2")
+    );
+
+    // Relative K5_PARITY_SHELL_CLI relative to current_dir (`../../cli/k2` from
+    // `crates/k5-cli` or `Cargo.toml` in current_dir) also resolves cleanly.
+    let rel_cwd_override =
+        resolve_shell_cli_with("k5", Some(std::ffi::OsString::from("Cargo.toml")), &root, &root);
+    assert!(
+        rel_cwd_override.is_absolute() && rel_cwd_override.is_file(),
+        "cwd-relative override must resolve to an absolute existing file: {}",
+        rel_cwd_override.display()
+    );
 }
 
 #[test]

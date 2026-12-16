@@ -115,12 +115,29 @@ fn repo_root() -> PathBuf {
     root.canonicalize().unwrap_or(root)
 }
 
-/// Cache root for built parity shell copies: prefers `CARGO_TARGET_DIR`,
-/// then the target directory inferred from the running test binary
-/// (`<target>/<profile>/deps/<exe>`), then `<repo_root>/target`.
+/// Cache root for built parity shell copies: prefers `CARGO_TARGET_DIR`
+/// (resolved against `root` when relative), then the target directory
+/// inferred from the running test binary (`<target>/<profile>/deps/<exe>`),
+/// then `<repo_root>/target`. Always returns an absolute path when `root`
+/// is absolute.
 pub fn parity_shell_cache_root(root: &std::path::Path) -> PathBuf {
-    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR").filter(|v| !v.is_empty()) {
-        return PathBuf::from(target).join("k5-parity-shell-cache");
+    parity_shell_cache_root_from(std::env::var_os("CARGO_TARGET_DIR"), root)
+}
+
+/// Testable helper for [`parity_shell_cache_root`] accepting an explicit
+/// `CARGO_TARGET_DIR` value.
+pub fn parity_shell_cache_root_from(
+    cargo_target_dir: Option<OsString>,
+    root: &std::path::Path,
+) -> PathBuf {
+    if let Some(raw) = cargo_target_dir.filter(|v| !v.is_empty()) {
+        let target = PathBuf::from(raw);
+        let abs = if target.is_relative() {
+            root.join(target)
+        } else {
+            target
+        };
+        return abs.join("k5-parity-shell-cache");
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(deps) = exe.parent().filter(|p| p.file_name().is_some_and(|n| n == "deps")) {
@@ -134,29 +151,49 @@ pub fn parity_shell_cache_root(root: &std::path::Path) -> PathBuf {
 
 /// Resolve or build the parity shell CLI for `brand`, honoring an explicit
 /// `override_path` (`K5_PARITY_SHELL_CLI`) first and otherwise caching under
-/// `cache_root` by content fingerprint.
+/// `cache_root` by content fingerprint. Always returns an absolute path so
+/// callers running in scratch working directories (like `Rig::run_on`) can
+/// execute it directly.
 pub fn resolve_shell_cli_with(
     brand: &str,
     override_path: Option<OsString>,
     root: &std::path::Path,
     cache_root: &std::path::Path,
 ) -> PathBuf {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if let Some(raw) = override_path.filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(raw);
+        let p = PathBuf::from(&raw);
+        let resolved = if p.is_absolute() {
+            p
+        } else if let Some(in_cwd) = std::env::current_dir()
+            .ok()
+            .map(|cwd| cwd.join(&p))
+            .filter(|cand| cand.is_file())
+        {
+            in_cwd
+        } else {
+            root.join(&p)
+        };
         assert!(
-            p.is_file(),
+            resolved.is_file(),
             "K5_PARITY_SHELL_CLI points to a missing file: {}",
-            p.display()
+            resolved.display()
         );
-        return p;
+        return resolved.canonicalize().unwrap_or(resolved);
     }
     let repo = root.join("cli/k2");
     assert!(repo.is_file(), "no shell CLI at {}", repo.display());
     if brand == "k2" {
         return repo;
     }
-    let hash = shell_cli_inputs_hash(root, brand);
-    let entry_dir = cache_root.join(format!("k5-parity-shell-{brand}-{}", &hash[..24]));
+    let cache_root = if cache_root.is_relative() {
+        root.join(cache_root)
+    } else {
+        cache_root.to_path_buf()
+    };
+    let hash = shell_cli_inputs_hash(&root, brand);
+    let entry_name = format!("k5-parity-shell-{brand}-{}", &hash[..24]);
+    let entry_dir = cache_root.join(&entry_name);
     let out = entry_dir.join("k2");
     if is_nonempty_file(&out) {
         return out;
@@ -164,11 +201,8 @@ pub fn resolve_shell_cli_with(
 
     std::fs::create_dir_all(&entry_dir)
         .unwrap_or_else(|e| panic!("create {}: {e}", entry_dir.display()));
-    let lock_path = entry_dir.join(".lock");
-    let _lock = match acquire_shell_lock(&lock_path, &out) {
-        LockOutcome::Ready => return out,
-        LockOutcome::Acquired(guard) => guard,
-    };
+    let lock_path = cache_root.join(format!("{entry_name}.lock"));
+    let _lock = acquire_shell_lock(&lock_path);
 
     if is_nonempty_file(&out) {
         return out;
@@ -204,11 +238,6 @@ fn is_nonempty_file(path: &std::path::Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-enum LockOutcome {
-    Ready,
-    Acquired(FileCleanupGuard),
-}
-
 struct FileCleanupGuard {
     path: Option<PathBuf>,
 }
@@ -231,44 +260,28 @@ impl Drop for FileCleanupGuard {
     }
 }
 
-fn acquire_shell_lock(lock_path: &std::path::Path, ready_out: &std::path::Path) -> LockOutcome {
-    const WAIT_LIMIT: Duration = Duration::from_secs(180);
-    const STALE_AFTER: Duration = Duration::from_secs(120);
-    let started = Instant::now();
+/// Acquire an exclusive advisory flock on `lock_path`. Because the kernel
+/// releases the lock immediately if the holder exits or is killed, waiters
+/// never stall on stale lockfiles and never race on unlinking lock inodes.
+fn acquire_shell_lock(lock_path: &std::path::Path) -> std::fs::File {
+    use std::os::unix::io::AsRawFd as _;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path)
+        .unwrap_or_else(|e| panic!("open lock {}: {e}", lock_path.display()));
     loop {
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(lock_path)
-        {
-            Ok(mut f) => {
-                use std::io::Write as _;
-                let _ = writeln!(f, "{}", std::process::id());
-                return LockOutcome::Acquired(FileCleanupGuard::new(lock_path.to_path_buf()));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if is_nonempty_file(ready_out) {
-                    return LockOutcome::Ready;
-                }
-                if started.elapsed() > WAIT_LIMIT {
-                    panic!(
-                        "timed out waiting for parity shell build lock {}",
-                        lock_path.display()
-                    );
-                }
-                let stale = std::fs::metadata(lock_path)
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|age| age > STALE_AFTER);
-                if stale {
-                    let _ = std::fs::remove_file(lock_path);
-                    continue;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => panic!("lock {}: {e}", lock_path.display()),
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc == 0 {
+            return file;
         }
+        let err = std::io::Error::last_os_error();
+        if err.kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        panic!("flock {}: {err}", lock_path.display());
     }
 }
 

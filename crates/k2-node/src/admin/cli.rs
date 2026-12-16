@@ -142,6 +142,31 @@ pub fn pin(config_dir: &Path, home: &Path) -> Result<String, String> {
     Ok(format!("pinned controller {fp}"))
 }
 
+/// After an enrol: a note when root's admin.toml in `config_dir` pins a
+/// controller other than `enrolled_fp`, the one the node just enrolled
+/// with (a re-enrol without `admin pin`). Jobs run on the node's own pin,
+/// but root refuses every remote admin command and update until someone
+/// runs `sudo k2-node admin pin`. `None` when root pins this controller,
+/// pins none yet (`admin init` pins it) or has no admin.toml.
+pub fn enroll_pin_note(config_dir: &Path, enrolled_fp: &str) -> Option<String> {
+    let path = config_dir.join(config::ADMIN_FILE);
+    match config::read(&path) {
+        Ok(Some(c)) => match c.file.controller_fp.as_deref() {
+            Some(fp) if fp != enrolled_fp => Some(format!(
+                "note: root's {} pins another controller ({}), so it will refuse remote admin and updates from this one.\n\
+                 Run once at this machine: sudo k2-node admin pin",
+                path.display(),
+                fp.get(..16).unwrap_or(fp),
+            )),
+            _ => None,
+        },
+        Ok(None) => None,
+        Err(e) => Some(format!(
+            "note: couldn't check which controller root pins ({e}). If remote admin or updates are refused, run once at this machine: sudo k2-node admin pin"
+        )),
+    }
+}
+
 /// `admin level off|policy|full` (raising is only possible here).
 pub fn level(config_dir: &Path, l: Level) -> Result<String, String> {
     need_root("admin level")?;
@@ -339,5 +364,28 @@ mod init_tests {
         let f = config::read(&path).unwrap().unwrap().file;
         assert_eq!(f.controller_fp.as_deref(), Some(new.fingerprint().as_str()));
         assert!(f.approval_keys.is_empty(), "init with a new controller kept the old owner's approval keys: {:?}", f.approval_keys);
+    }
+
+    /// A re-enrol to another controller with root still pinning the old
+    /// one: the enrol says to run `admin pin`. The same controller, no
+    /// pin yet, or no admin.toml: nothing to say.
+    #[test]
+    fn enrol_notes_a_root_pin_of_another_controller() {
+        let d = crate::util::temp_dir("admin-enrol-note");
+        let cfg = d.join("etc");
+        std::fs::create_dir_all(&cfg).unwrap();
+        let (old, new) = (SigningKey::generate().unwrap(), SigningKey::generate().unwrap());
+        assert_eq!(enroll_pin_note(&cfg, &new.fingerprint()), None, "no admin.toml");
+        let path = cfg.join(config::ADMIN_FILE);
+        config::write(&path, &AdminFile::default()).unwrap();
+        assert_eq!(enroll_pin_note(&cfg, &new.fingerprint()), None, "nothing pinned yet: admin init pins it");
+        config::write(&path, &AdminFile { controller_fp: Some(old.fingerprint()), controller_key: Some(crypto::b64(old.spki_der())), ..Default::default() }).unwrap();
+        assert_eq!(enroll_pin_note(&cfg, &old.fingerprint()), None, "root pins this controller");
+        let note = enroll_pin_note(&cfg, &new.fingerprint()).expect("a stale root pin is named");
+        assert!(note.contains("sudo k2-node admin pin"), "{note}");
+        assert!(note.contains(&old.fingerprint()[..16]), "{note}");
+        std::fs::write(&path, "remote_admin = \"root\"\n").unwrap();
+        let note = enroll_pin_note(&cfg, &new.fingerprint()).expect("an unreadable admin.toml is said");
+        assert!(note.contains("couldn't check") && note.contains("sudo k2-node admin pin"), "{note}");
     }
 }

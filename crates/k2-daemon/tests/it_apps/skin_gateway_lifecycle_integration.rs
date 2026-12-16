@@ -1,17 +1,22 @@
 //! 0.47.6: a `--skin` site's helper (`k2-daemon --skin-gateway`) follows
-//! the daemon's lifecycle. A helper an earlier daemon left that this one
-//! must not adopt (another binary, an orphan on the site's port, a stopped
-//! site's) is stopped at the start and the site runs again from this
-//! binary, once, on its port; the site's own helper from this binary is
-//! kept; another daemon's is left alone; a quit stops them.
+//! the daemon's lifecycle, and only a process positively this home's helper
+//! is ever stopped or adopted. A helper an earlier daemon of this home left
+//! that this one must not adopt (another binary, an orphan on the site's
+//! port, a stopped site's) is stopped at the start and the site runs again
+//! from this binary, once, on its port; the site's own helper from this
+//! binary is kept; another home's helper with the same service id, an
+//! unstamped one forwarding to another live daemon, a copy of the binary
+//! under another name and a recycled pid are left alone; a quit stops this
+//! home's helpers and nothing else.
 //!
 //! Field finding: a helper on a binary an update had deleted, 54 days old,
 //! still serving its site, because the start re-adopted any live helper.
 #![cfg(unix)]
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
-use std::path::PathBuf;
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
@@ -23,6 +28,7 @@ use rusqlite::params;
 
 const OWNER_TOKEN: &str = "owner-token-gateway-lifecycle";
 const NAME: &str = "agents";
+const OTHER_HOME: &str = "ffeeddccbbaa9988";
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
@@ -30,9 +36,9 @@ fn lock() -> k2_core::test_env::SerialGuard {
     k2_core::test_env::serial(&TEST_LOCK)
 }
 
-/// Temp `HOME`; on the way out (a panic too) every helper this process
-/// started is killed and the env restored.
-fn with_temp_home<F: FnOnce(&std::path::Path)>(f: F) {
+/// Temp `HOME` (and no home override); on the way out (a panic too) every
+/// helper this process started is killed and the env restored.
+fn with_temp_home<F: FnOnce(&Path)>(f: F) {
     struct Restore {
         prev: Vec<(&'static str, Option<std::ffi::OsString>)>,
         tmp: PathBuf,
@@ -49,11 +55,22 @@ fn with_temp_home<F: FnOnce(&std::path::Path)>(f: F) {
             let _ = std::fs::remove_dir_all(&self.tmp);
         }
     }
-    const NAMES: [&str; 4] = ["HOME", "K2_PUBLISH_HELPER_EXIT_WITH_PARENT", "K2_PUBLISH_PROBE_MS", "K2_PUBLISH_NEW_SKIN"];
+    const NAMES: [&str; 7] = [
+        "HOME",
+        "K2_HOME_OVERRIDE",
+        "K5_HOME_OVERRIDE",
+        "K2_SKIN_GATEWAY_EXE",
+        "K2_PUBLISH_HELPER_EXIT_WITH_PARENT",
+        "K2_PUBLISH_PROBE_MS",
+        "K2_PUBLISH_NEW_SKIN",
+    ];
     let tmp = std::env::temp_dir().join(format!("k2-gwl-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&tmp).expect("temp HOME");
     let _restore = Restore { prev: NAMES.iter().map(|n| (*n, std::env::var_os(n))).collect(), tmp: tmp.clone() };
     std::env::set_var("HOME", &tmp);
+    for n in ["K2_HOME_OVERRIDE", "K5_HOME_OVERRIDE", "K2_SKIN_GATEWAY_EXE"] {
+        std::env::remove_var(n);
+    }
     std::env::set_var("K2_PUBLISH_HELPER_EXIT_WITH_PARENT", "1");
     std::env::set_var("K2_PUBLISH_PROBE_MS", "8000");
     // Only this debug switch still makes a new --skin site.
@@ -101,7 +118,7 @@ fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String
 }
 
 /// A workspace and a running `--skin` site on `gport`: (workspace id, service id).
-fn publish_site(dport: u16, home: &std::path::Path, gport: u16) -> (String, String) {
+fn publish_site(dport: u16, home: &Path, gport: u16) -> (String, String) {
     let ws = uuid::Uuid::new_v4().to_string();
     let path = home.join(format!("ws-{}", &ws[..8]));
     std::fs::create_dir_all(&path).expect("ws dir");
@@ -140,33 +157,62 @@ fn set_row_pid(ws: &str, pid: Option<i64>) {
 }
 
 /// What a restart leaves: the daemon's own helper ended and forgotten, so
-/// the test can put a helper of its choosing on the port.
+/// the test can put a process of its choosing on the port.
 fn drop_daemons_helper(gport: u16) {
     pr::kill_all_live_children();
     assert!(wait_until(5000, || !port_up(gport)), "the daemon's helper let go of {gport}");
 }
 
-/// A helper as a daemon starts one for workspace `ws`'s site (service
-/// `id`, with the row's frame policy), from `exe`.
-fn spawn_helper(exe: &std::path::Path, gport: u16, dport: u16, ws: Option<&str>, id: &str) -> Child {
-    let stored = ws.map(|w| row(w).frame_ancestors).unwrap_or_default();
-    let frame = k2_core::frame_policy::FramePolicy::from_stored(&stored).expect("frame policy");
-    let args = k2_daemon::skin_gateway::helper_argv(gport, dport, None, &frame, id);
+fn spawn_retrying(cmd: &mut Command, exe: &Path) -> Child {
     let mut tries = 0;
-    let child = loop {
-        match Command::new(exe).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
-            Ok(c) => break c,
+    loop {
+        match cmd.spawn() {
+            Ok(c) => return c,
             // A binary copied a moment ago: another thread's fork may still
             // hold its write handle (ETXTBSY) for an instant.
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 20 => {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 40 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(e) => panic!("spawn helper {}: {e}", exe.display()),
+            Err(e) => panic!("spawn {}: {e}", exe.display()),
         }
-    };
+    }
+}
+
+/// A helper as a daemon starts one: from `exe`, in its own session, for
+/// service `id` on `gport`, forwarding to `upstream`, with `stamp` (None:
+/// as before 0.47.6). `ws` gives the row's frame policy.
+fn spawn_helper(exe: &Path, gport: u16, upstream: u16, ws: Option<&str>, id: &str, stamp: Option<Vec<String>>) -> Child {
+    let stored = ws.map(|w| row(w).frame_ancestors).unwrap_or_default();
+    let frame = k2_core::frame_policy::FramePolicy::from_stored(&stored).expect("frame policy");
+    let mut args = k2_daemon::skin_gateway::helper_argv(gport, upstream, None, &frame, id);
+    args.extend(stamp.unwrap_or_default());
+    let mut cmd = Command::new(exe);
+    cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // SAFETY: setsid only, between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = spawn_retrying(&mut cmd, exe);
     assert!(wait_until(8000, || port_up(gport)), "the helper listens on {gport}");
     child
+}
+
+/// This home's stamps for a helper started from `exe`.
+fn ours(exe: &Path) -> Option<Vec<String>> {
+    Some(gateways::stamp_args(exe))
+}
+
+/// Another home's (a copied or restored home: the same service ids).
+fn another_homes(exe: &Path) -> Option<Vec<String>> {
+    let mut v = gateways::stamp_args(exe);
+    v[1] = OTHER_HOME.into();
+    Some(v)
 }
 
 /// Waits for `child` to end (it is this process's, so reap it).
@@ -174,47 +220,58 @@ fn ended(child: &mut Child) -> bool {
     wait_until(8000, || matches!(child.try_wait(), Ok(Some(_))))
 }
 
-fn helpers_of(id: &str) -> Vec<gateways::GatewayProc> {
-    gateways::gateway_processes().into_iter().filter(|g| g.app.as_deref() == Some(id)).collect()
+fn running(child: &mut Child) -> bool {
+    matches!(child.try_wait(), Ok(None))
 }
 
-fn current_exe() -> PathBuf {
-    pr::resolve_skin_gateway_exe().expect("the daemon binary")
+fn stop(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
-/// The field case: the site's recorded helper runs a binary an update has
-/// replaced. The start stops it and runs the site from this binary, once.
+/// The helpers serving `id` on `port`.
+fn helpers_on(id: &str, port: u16) -> Vec<gateways::GatewayProc> {
+    gateways::gateway_processes().into_iter().filter(|g| g.app() == id && g.ident.listen_port == port).collect()
+}
+
+fn daemon_exe() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_k2-daemon"))
+}
+
+fn copy_exe(to: &Path) {
+    std::fs::create_dir_all(to.parent().expect("dir")).expect("dir");
+    std::fs::copy(daemon_exe(), to).expect("copy the binary");
+}
+
+/// The field case: the site's recorded helper, from before the stamp, runs
+/// a binary an update has since replaced at the same path. The start stops
+/// it and runs the site from the new binary, once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_helper_on_an_old_binary_is_replaced_at_the_start() {
+async fn a_helper_on_a_replaced_binary_is_replaced_at_the_start() {
     let _g = lock();
     with_temp_home(|home| {
+        // The daemon starts helpers from this path (as an install does).
+        let installed = home.join("install").join("k2-daemon");
+        copy_exe(&installed);
+        std::env::set_var("K2_SKIN_GATEWAY_EXE", &installed);
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
         let dport = daemon.port;
         let gport = k2_core::test_env::loopback_test_port();
         let (ws, id) = publish_site(dport, home, gport);
         drop_daemons_helper(gport);
 
-        // An older daemon's helper: its own copy of the binary, which the
-        // update then removed (Linux shows the image as deleted; a Mac
-        // names the old path, which is kept there so the kernel can).
-        let old_dir = home.join("old-release");
-        std::fs::create_dir_all(&old_dir).expect("old dir");
-        let old_exe = old_dir.join("k2-daemon");
-        std::fs::copy(current_exe(), &old_exe).expect("copy the binary");
-        let mut old = spawn_helper(&old_exe, gport, dport, Some(&ws), &id);
-        let old_pid = old.id() as i64;
-        #[cfg(target_os = "linux")]
-        std::fs::remove_file(&old_exe).expect("the update replaces it");
+        // An older daemon's helper, unstamped, from the installed binary;
+        // then the update puts a new file over that path.
+        let mut old = spawn_helper(&installed, gport, dport, Some(&ws), &id, None);
+        let old_pid = i64::from(old.id());
         set_row_pid(&ws, Some(old_pid));
-        assert!(
-            matches!(gateways::exe_state(old_pid as i32, &current_exe()), gateways::ExeState::Other(_)),
-            "the stand-in runs another binary: {:?}",
-            gateways::exe_state(old_pid as i32, &current_exe())
-        );
+        let staged = home.join("install").join("k2-daemon.new");
+        copy_exe(&staged);
+        std::fs::rename(&staged, &installed).expect("the update");
 
         pr::boot_desired_running();
 
-        assert!(ended(&mut old), "the old binary's helper was stopped");
+        assert!(ended(&mut old), "the replaced binary's helper was stopped");
         let r = row(&ws);
         let new_pid = r.pid.expect("the site runs again");
         assert_ne!(new_pid, old_pid, "a new helper");
@@ -222,39 +279,39 @@ async fn a_helper_on_an_old_binary_is_replaced_at_the_start() {
         assert!(wait_until(8000, || port_up(gport)), "the site answers on {gport}");
         let (status, body) = http(gport, "GET", "/login", None);
         assert_eq!(status, 200, "the App's web answers: {body}");
-        let now = helpers_of(&id);
+        let now = helpers_on(&id, gport);
         assert_eq!(now.len(), 1, "one helper for the site: {now:?}");
         assert_eq!(i64::from(now[0].pid), new_pid);
-        assert_eq!(gateways::exe_state(now[0].pid, &current_exe()), gateways::ExeState::Current);
-        assert_eq!(now[0].upstream_port, Some(dport));
+        assert_eq!(now[0].ident.home_id.as_deref(), Some(gateways::home_id().as_str()), "stamped with this home");
+        assert_eq!(gateways::binary_of(&now[0], &installed), gateways::Binary::Daemon { state: gateways::ExeState::Current, old: false });
+        assert_eq!(now[0].ident.upstream_port, dport);
         drop(daemon);
     });
 }
 
-/// A helper on the site's port that isn't its recorded one (the row's pid
-/// is gone) was a "bind clash" that left the orphan serving. Now it is
-/// replaced. A helper of a stopped site is stopped. Another daemon's
-/// helper (its `--app` isn't here) is left alone.
+/// An orphan of this home on the site's port (the row's pid is gone) was a
+/// "bind clash" that left it serving: now it is replaced. A stopped site's
+/// helper is stopped. Left alone: another home's helper with the same
+/// service id, an unstamped one forwarding to another live daemon, and a
+/// copy of the daemon binary under another name.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn orphans_and_stopped_sites_helpers_go_and_another_daemons_stays() {
+async fn only_this_homes_helpers_are_stopped_at_the_start() {
     let _g = lock();
     with_temp_home(|home| {
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
         let dport = daemon.port;
-        let exe = current_exe();
+        let exe = daemon_exe();
 
-        // Orphan on a running site's port.
         let gport = k2_core::test_env::loopback_test_port();
         let (ws, id) = publish_site(dport, home, gport);
         drop_daemons_helper(gport);
-        let mut orphan = spawn_helper(&exe, gport, dport, Some(&ws), &id);
+        let mut orphan = spawn_helper(&exe, gport, dport, Some(&ws), &id, ours(&exe));
         set_row_pid(&ws, None);
 
-        // A stopped site whose helper still runs.
         let sport = k2_core::test_env::loopback_test_port();
         let (sws, sid) = publish_site(dport, home, sport);
         drop_daemons_helper(sport);
-        let mut stale = spawn_helper(&exe, sport, dport, Some(&sws), &sid);
+        let mut stale = spawn_helper(&exe, sport, dport, Some(&sws), &sid, ours(&exe));
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
@@ -262,10 +319,18 @@ async fn orphans_and_stopped_sites_helpers_go_and_another_daemons_stays() {
         }
         set_row_pid(&sws, Some(i64::from(stale.id())));
 
-        // Another daemon's helper.
-        let fport = k2_core::test_env::loopback_test_port();
-        let foreign_id = uuid::Uuid::new_v4().to_string();
-        let mut foreign = spawn_helper(&exe, fport, dport, None, &foreign_id);
+        // Another home's helper for the same service id (a copied home).
+        let hport = k2_core::test_env::loopback_test_port();
+        let mut other_home = spawn_helper(&exe, hport, dport, Some(&ws), &id, another_homes(&exe));
+        // An unstamped helper for the same id forwarding to another live daemon.
+        let other_daemon = TcpListener::bind("127.0.0.1:0").expect("another daemon");
+        let uport = k2_core::test_env::loopback_test_port();
+        let mut other_upstream = spawn_helper(&exe, uport, other_daemon.local_addr().expect("addr").port(), Some(&ws), &id, None);
+        // A copy of the binary under another name, stamped as ours.
+        let renamed = home.join("elsewhere").join("not-the-daemon");
+        copy_exe(&renamed);
+        let rport = k2_core::test_env::loopback_test_port();
+        let mut renamed_one = spawn_helper(&renamed, rport, dport, Some(&ws), &id, ours(&exe));
 
         pr::boot_desired_running();
 
@@ -275,7 +340,7 @@ async fn orphans_and_stopped_sites_helpers_go_and_another_daemons_stays() {
         let new_pid = r.pid.expect("the site runs again");
         assert!(wait_until(8000, || port_up(gport)), "the site answers");
         assert_eq!(http(gport, "GET", "/login", None).0, 200);
-        let now = helpers_of(&id);
+        let now = helpers_on(&id, gport);
         assert_eq!(now.len(), 1, "{now:?}");
         assert_eq!(i64::from(now[0].pid), new_pid);
 
@@ -283,19 +348,22 @@ async fn orphans_and_stopped_sites_helpers_go_and_another_daemons_stays() {
         assert!(!port_up(sport), "nothing serves the stopped site");
         assert_eq!(row(&sws).desired, DESIRED_STOPPED, "the site stays stopped");
 
-        assert!(matches!(foreign.try_wait(), Ok(None)), "another daemon's helper is left running");
-        assert!(port_up(fport));
-        let _ = foreign.kill();
-        let _ = foreign.wait();
+        assert!(running(&mut other_home) && port_up(hport), "another home's helper is left running");
+        assert!(running(&mut other_upstream) && port_up(uport), "another live daemon's helper is left running");
+        assert!(running(&mut renamed_one) && port_up(rport), "another program is left running");
+        stop(other_home);
+        stop(other_upstream);
+        stop(renamed_one);
+        drop(other_daemon);
         drop(daemon);
     });
 }
 
-/// The site's own helper from this binary is kept by the start (guests
-/// stay signed in across a restart); a quit stops it, the row still wants
-/// it running, and the next start brings it back.
+/// A recorded pid that now belongs to an unrelated process is never
+/// adopted or signalled: with something else on the port the site reports
+/// a bind clash; with the port free the site starts again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_restart_keeps_the_helper_and_a_quit_stops_it() {
+async fn a_recycled_pid_is_never_adopted_or_signalled() {
     let _g = lock();
     with_temp_home(|home| {
         let daemon = futures_block(test_harness::start(OWNER_TOKEN));
@@ -303,15 +371,57 @@ async fn a_restart_keeps_the_helper_and_a_quit_stops_it() {
         let gport = k2_core::test_env::loopback_test_port();
         let (ws, id) = publish_site(dport, home, gport);
         drop_daemons_helper(gport);
+
+        let sleep = ["/bin/sleep", "/usr/bin/sleep"].iter().map(Path::new).find(|p| p.is_file()).expect("a sleep binary");
+        let mut unrelated = Command::new(sleep).arg("60").spawn().expect("spawn sleep");
+        set_row_pid(&ws, Some(i64::from(unrelated.id())));
+
+        // Something else listens on the site's port.
+        let squatter = TcpListener::bind(("127.0.0.1", gport)).expect("bind the site's port");
+        pr::boot_desired_running();
+        assert!(running(&mut unrelated), "the unrelated process was not signalled");
+        let r = row(&ws);
+        assert!(r.error.as_deref().is_some_and(|e| e.contains("bind clash")), "{:?}", r.error);
+        assert!(!pr::live_children().iter().any(|(_, _, p)| i64::from(*p) == i64::from(unrelated.id())), "not adopted");
+        assert!(helpers_on(&id, gport).is_empty());
+        drop(squatter);
+
+        // The port is free: the site starts; the unrelated process stays.
+        set_row_pid(&ws, Some(i64::from(unrelated.id())));
+        pr::boot_desired_running();
+        assert!(running(&mut unrelated), "still not signalled");
+        assert!(wait_until(8000, || port_up(gport)), "the site runs again");
+        assert_eq!(http(gport, "GET", "/login", None).0, 200);
+        assert_eq!(helpers_on(&id, gport).len(), 1);
+        stop(unrelated);
+        drop(daemon);
+    });
+}
+
+/// The site's own helper from this binary is kept by the start (guests
+/// stay signed in across a restart); a quit stops it and leaves another
+/// home's; the row still wants it running and the next start brings it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_keeps_the_helper_and_a_quit_stops_only_this_homes() {
+    let _g = lock();
+    with_temp_home(|home| {
+        let daemon = futures_block(test_harness::start(OWNER_TOKEN));
+        let dport = daemon.port;
+        let exe = daemon_exe();
+        let gport = k2_core::test_env::loopback_test_port();
+        let (ws, id) = publish_site(dport, home, gport);
+        drop_daemons_helper(gport);
         // As a restart finds it: this binary's helper, recorded, not held.
-        let mut kept = spawn_helper(&current_exe(), gport, dport, Some(&ws), &id);
+        let mut kept = spawn_helper(&exe, gport, dport, Some(&ws), &id, ours(&exe));
         let kept_pid = i64::from(kept.id());
         set_row_pid(&ws, Some(kept_pid));
+        let hport = k2_core::test_env::loopback_test_port();
+        let mut other_home = spawn_helper(&exe, hport, dport, Some(&ws), &id, another_homes(&exe));
 
         pr::boot_desired_running();
         assert_eq!(row(&ws).pid, Some(kept_pid), "the same helper");
-        assert!(matches!(kept.try_wait(), Ok(None)), "kept running");
-        assert_eq!(helpers_of(&id).len(), 1);
+        assert!(running(&mut kept), "kept running");
+        assert_eq!(helpers_on(&id, gport).len(), 1);
 
         assert!(gateways::has_live_skin_helpers(), "the start re-adopted it");
         let n = gateways::stop_skin_helpers_on_quit();
@@ -319,12 +429,14 @@ async fn a_restart_keeps_the_helper_and_a_quit_stops_it() {
         assert!(ended(&mut kept), "a quit stops it");
         assert!(wait_until(5000, || !port_up(gport)));
         assert_eq!(row(&ws).desired, DESIRED_RUNNING, "the site still wants to run");
-        assert!(helpers_of(&id).is_empty());
+        assert!(helpers_on(&id, gport).is_empty());
+        assert!(running(&mut other_home) && port_up(hport), "another home's helper outlives this home's quit");
 
         pr::boot_desired_running();
         assert!(wait_until(8000, || port_up(gport)), "the next start runs it again");
         assert_eq!(http(gport, "GET", "/login", None).0, 200);
-        assert_eq!(helpers_of(&id).len(), 1);
+        assert_eq!(helpers_on(&id, gport).len(), 1);
+        stop(other_home);
         drop(daemon);
     });
 }

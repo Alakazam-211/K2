@@ -5,132 +5,211 @@
 //! sign-in lives only in its memory, so it outlives a daemon restart (on
 //! Linux the unit's `KillMode=process`, which k2-ptyd needs anyway; on a
 //! Mac launchd ends only the daemon's own process group) and the next daemon
-//! re-adopts it by pid + port. Before this, that re-adoption took any live
-//! helper whatever binary it ran, so a helper from a binary an update had
-//! deleted kept serving its site through every later restart and update.
+//! re-adopts it. Before this, the re-adoption took any live recorded pid
+//! whose port answered, whatever it ran, so a helper from a binary an update
+//! had deleted kept serving its site through every later restart and update.
+//!
+//! **Only a process that is positively this home's helper is ever stopped
+//! or adopted** ([`verify`]). All of these must hold:
+//! - it runs as this user, isn't a zombie, and isn't inside an agent scope;
+//! - its argv is a helper's, read with the helper's own grammar
+//!   (`skin_gateway::helper_identity`: the mode flag once, no flag twice,
+//!   `--listen`, `--upstream` and `--app` present and valid);
+//! - its binary is the daemon's: the current file (Linux: the same device
+//!   and inode), or a daemon binary since deleted or replaced;
+//! - its `--app` is a service in this home's database;
+//! - it is this home's: its `--home-id` stamp (from 0.47.6, a hash of this
+//!   home's path, so a copied or restored home differs) is ours. A helper
+//!   from before the stamp counts only when it forwards to this daemon's
+//!   port or to a port nobody listens on any more; one that forwards to
+//!   another live daemon is that daemon's and is left alone.
+//!
+//! Each signal is sent only after checking the pid is still that process
+//! (its start time and argv), so a recycled pid is never signalled.
 //!
 //! **Start** ([`boot_sweep`], the first step of
-//! `publish_runtime::boot_desired_running`): every helper of this uid whose
-//! `--app` is a service in this daemon's database is checked, and stopped
-//! when it
-//! - belongs to a site that no longer runs (stopped, or not a `--skin` site);
-//! - isn't the site's recorded helper, or listens on another port than the
-//!   site's (an orphan: it would hold the port against the real one);
-//! - runs another binary than the one this daemon starts helpers from (on
-//!   Linux `/proc/<pid>/exe` is deleted or another file; on a Mac its path
-//!   differs, or the file changed on disk after the helper started);
-//! - forwards to another port than this daemon listens on.
-//!
-//! The boot then starts each site that should run from this daemon's binary,
-//! after its port has closed, so there are never two on one port. A helper
-//! from this binary that is the site's own is kept: a plain restart keeps
-//! guests signed in. A helper whose `--app` isn't in this database is
-//! another daemon's (tests, a second home): it is left alone and logged.
+//! `publish_runtime::boot_desired_running`): a verified helper is stopped
+//! when its site no longer runs (stopped, or not a `--skin` site), when it
+//! isn't the site's recorded helper or listens on another port, when it
+//! runs another binary than this daemon starts helpers from (Linux:
+//! `/proc/<pid>/exe`; a Mac: its path, and the `--exe-id DEV:INO` stamp it
+//! was started with; an unstamped one there is from an older build), or
+//! when it forwards to another port than this daemon's. The boot then starts
+//! each site that should run from this binary, after its port has closed,
+//! so there are never two on one port. The site's own helper from this
+//! binary is kept: a plain restart keeps guests signed in. After the sweep
+//! the boot adopts a recorded pid only when it verifies as that site's
+//! helper; anything else on the port is a bind clash, and is left alone.
 //!
 //! **Stop** ([`stop_skin_helpers_on_quit`], from `daemon_stop::on_shutdown`):
 //! a quit (the daemon isn't coming back on its own: `k2 daemon stop`, a
-//! systemd stop job, the menu's Quit) stops this daemon's helpers too; their
+//! systemd stop job, the menu's Quit) stops this home's helpers too; their
 //! rows keep `desired=running`, so the next start starts them again. A
 //! restart, an update, a crash and a `--keep-agents` maintenance stop leave
 //! them running for the next daemon's [`boot_sweep`] to keep or replace.
 //! Windows helpers sit in a job object that ends with the daemon either way.
 
-use super::*;
+use std::collections::HashSet;
 
-/// One `k2-daemon --skin-gateway` process of this uid.
+use super::*;
+use crate::skin_gateway::{helper_identity, HelperIdentity};
+
+/// One process whose argv is a helper's (not yet verified as ours).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayProc {
     pub pid: i32,
-    pub argv: Vec<String>,
-    /// `--app`: the service id it serves.
-    pub app: Option<String>,
-    /// `--listen 127.0.0.1:N`.
-    pub listen_port: Option<u16>,
-    /// `--upstream http://127.0.0.1:N`: the daemon it forwards to.
-    pub upstream_port: Option<u16>,
-    /// Linux: its cgroup (logged, so a leftover outside the unit shows).
+    pub ident: HelperIdentity,
+    /// argv[0] (a Mac whose kernel no longer names a deleted binary).
+    pub argv0: String,
+    /// Its start (Linux: clock ticks since boot; a Mac: microseconds since
+    /// the epoch): with argv, how a later signal knows it's the same process.
+    pub start: u64,
+    /// Linux: its cgroup (logged).
     pub cgroup: Option<String>,
+    argv: Vec<String>,
 }
 
-/// A flag's value in a helper's argv (`--flag value` or `--flag=value`).
-pub fn flag_value(argv: &[String], name: &str) -> Option<String> {
-    let eq = format!("{name}=");
-    argv.iter().enumerate().find_map(|(i, a)| {
-        if a == name {
-            argv.get(i + 1).cloned()
-        } else {
-            a.strip_prefix(&eq).map(str::to_string)
-        }
-    })
-}
-
-/// Is this argv a skin helper's? The mode flag counts only before a `--`
-/// (after it come another program's arguments, as `daemon_main` reads it).
-pub fn is_gateway_argv(argv: &[String]) -> bool {
-    argv.iter().skip(1).take_while(|a| a.as_str() != "--").any(|a| a == "--skin-gateway")
-}
-
-/// The port of `127.0.0.1:N` or `http://127.0.0.1:N[/]`.
-pub fn port_of(addr: &str) -> Option<u16> {
-    addr.trim().trim_end_matches('/').rsplit_once(':')?.1.parse().ok()
-}
-
-/// The helper `argv` describes, or `None` when it isn't one.
-pub fn gateway_of(pid: i32, argv: Vec<String>, cgroup: Option<String>) -> Option<GatewayProc> {
-    if !is_gateway_argv(&argv) {
-        return None;
+impl GatewayProc {
+    pub fn app(&self) -> &str {
+        &self.ident.app
     }
-    Some(GatewayProc {
-        pid,
-        app: flag_value(&argv, "--app"),
-        listen_port: flag_value(&argv, "--listen").as_deref().and_then(port_of),
-        upstream_port: flag_value(&argv, "--upstream").as_deref().and_then(port_of),
-        argv,
-        cgroup,
-    })
 }
 
-/// Every skin helper running as this uid (this process excluded). Empty
-/// where processes can't be listed (Windows: its helpers end with the
-/// daemon's job object).
-pub fn gateway_processes() -> Vec<GatewayProc> {
-    let me = std::process::id() as i32;
-    let mut out = Vec::new();
+/// What the kernel says about a process of this user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProcFacts {
+    argv: Vec<String>,
+    start: u64,
+    cgroup: Option<String>,
+}
+
+/// `/proc/<pid>/cmdline` as argv: NUL-separated, one trailing NUL, empty
+/// arguments kept in place.
+pub fn split_cmdline(raw: &[u8]) -> Vec<String> {
+    let raw = raw.strip_suffix(&[0]).unwrap_or(raw);
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    raw.split(|b| *b == 0).map(|s| String::from_utf8_lossy(s).into_owned()).collect()
+}
+
+/// Field 22 (`starttime`) of `/proc/<pid>/stat`, and whether it's a zombie.
+pub fn stat_start(stat: &str) -> Option<(u64, bool)> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let mut f = rest.split_whitespace();
+    let state = f.next()?;
+    // After the state come fields 4..: starttime is field 22, the 19th here.
+    let start = f.nth(18)?.parse().ok()?;
+    Some((start, state == "Z"))
+}
+
+/// The facts of `pid`, or `None`: gone, a zombie, or another user's.
+fn proc_facts(pid: i32) -> Option<ProcFacts> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::MetadataExt;
+        let dir = PathBuf::from(format!("/proc/{pid}"));
         // SAFETY: geteuid has no failure mode.
-        let uid = unsafe { libc::geteuid() };
-        let Ok(procs) = fs::read_dir("/proc") else { return out };
-        for p in procs.flatten() {
-            let Some(pid) = p.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
-            if pid == me || !fs::metadata(p.path()).is_ok_and(|m| m.uid() == uid) {
-                continue;
-            }
-            let Ok(raw) = fs::read(p.path().join("cmdline")) else { continue };
-            let argv: Vec<String> = raw.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-            if !is_gateway_argv(&argv) {
-                continue;
-            }
-            let cgroup = fs::read_to_string(p.path().join("cgroup")).ok().and_then(|s| s.lines().next().map(|l| l.rsplit(':').next().unwrap_or(l).to_string()));
-            out.extend(gateway_of(pid, argv, cgroup));
+        if fs::metadata(&dir).ok()?.uid() != unsafe { libc::geteuid() } {
+            return None;
         }
+        let (start, zombie) = stat_start(&fs::read_to_string(dir.join("stat")).ok()?)?;
+        if zombie {
+            return None;
+        }
+        let argv = split_cmdline(&fs::read(dir.join("cmdline")).ok()?);
+        let cgroup = fs::read_to_string(dir.join("cgroup")).ok().and_then(|s| s.lines().next().map(|l| l.rsplit(':').next().unwrap_or(l).to_string()));
+        Some(ProcFacts { argv, start, cgroup })
     }
     #[cfg(target_os = "macos")]
     {
-        for pid in k2_core::mac_proc::all_pids().unwrap_or_default() {
-            if pid == me {
-                continue;
-            }
-            // Another uid's process answers OtherUser and is skipped.
-            if let Ok(argv) = k2_core::mac_proc::argv(pid) {
-                out.extend(gateway_of(pid, argv, None));
-            }
+        let info = k2_core::mac_proc::bsd_info(pid)?;
+        // SAFETY: geteuid has no failure mode.
+        if info.zombie || info.uid != unsafe { libc::geteuid() } {
+            return None;
         }
+        let argv = k2_core::mac_proc::argv(pid).ok()?;
+        Some(ProcFacts { argv, start: info.start_sec * 1_000_000 + info.start_usec, cgroup: None })
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let _ = me;
-    out
+    {
+        let _ = pid;
+        None
+    }
+}
+
+fn all_pids() -> Vec<i32> {
+    #[cfg(target_os = "linux")]
+    {
+        fs::read_dir("/proc")
+            .map(|d| d.flatten().filter_map(|e| e.file_name().to_str().and_then(|s| s.parse().ok())).collect())
+            .unwrap_or_default()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        k2_core::mac_proc::all_pids().unwrap_or_default()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+/// `pid` as a helper by its argv, or `None`.
+fn gateway_at(pid: i32) -> Option<GatewayProc> {
+    let f = proc_facts(pid)?;
+    if !f.argv.iter().any(|a| a == "--skin-gateway") {
+        return None;
+    }
+    let ident = helper_identity(&f.argv).ok()?;
+    Some(GatewayProc { pid, ident, argv0: f.argv.first().cloned().unwrap_or_default(), start: f.start, cgroup: f.cgroup, argv: f.argv })
+}
+
+/// Every process of this user whose argv is a helper's (this process
+/// excluded). Not proof it's ours: see [`verify`]. Empty where processes
+/// can't be listed (Windows: its helpers end with the daemon's job object).
+pub fn gateway_processes() -> Vec<GatewayProc> {
+    let me = std::process::id() as i32;
+    all_pids().into_iter().filter(|p| *p != me).filter_map(gateway_at).collect()
+}
+
+/// Is `pid` still exactly the process `g` was (not gone, not recycled)?
+fn still(g: &GatewayProc) -> bool {
+    proc_facts(g.pid).is_some_and(|f| f.start == g.start && f.argv == g.argv)
+}
+
+/// This home's identity for `--home-id`: a hash of its canonical path, so
+/// a copied or restored-beside home differs.
+pub fn home_id() -> String {
+    use sha2::{Digest, Sha256};
+    let home = k2_core::paths::k2_home();
+    let home = dunce::canonicalize(&home).unwrap_or(home);
+    let digest = Sha256::digest(home.to_string_lossy().as_bytes());
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// `DEV:INO` of a file, the `--exe-id` stamp.
+pub fn exe_id_of(path: &Path) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(path).ok().map(|m| format!("{:x}:{:x}", m.dev(), m.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The stamps a helper started from `exe` carries (after `helper_argv`).
+pub fn stamp_args(exe: &Path) -> Vec<String> {
+    let mut v = vec!["--home-id".to_string(), home_id()];
+    if let Some(id) = exe_id_of(exe) {
+        v.push("--exe-id".into());
+        v.push(id);
+    }
+    v
 }
 
 /// Whether a helper runs the binary this daemon starts helpers from.
@@ -143,60 +222,191 @@ pub enum ExeState {
     Unknown(String),
 }
 
-/// What [`ExeState`] `pid` is in, against `current` (the binary
+/// What a helper's binary is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Binary {
+    /// A daemon binary; `old` = deleted or replaced since it started.
+    Daemon { state: ExeState, old: bool },
+    /// Not the daemon's binary: never ours.
+    NotDaemon(String),
+}
+
+#[cfg_attr(not(unix), allow(dead_code))]
+fn file_name(p: &str) -> &str {
+    let p = p.trim_end_matches(" (deleted)");
+    p.rsplit('/').next().unwrap_or(p)
+}
+
+/// The daemon binary's file name: `current`'s, or `k2-daemon`.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn is_daemon_name(name: &str, current: &Path) -> bool {
+    name == "k2-daemon" || current.file_name().and_then(|n| n.to_str()) == Some(name)
+}
+
+/// What binary `g` runs, against `current` (the binary
 /// `resolve_skin_gateway_exe` names).
-pub fn exe_state(pid: i32, current: &Path) -> ExeState {
+pub fn binary_of(g: &GatewayProc, current: &Path) -> Binary {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::MetadataExt;
-        let link = format!("/proc/{pid}/exe");
+        let link = format!("/proc/{}/exe", g.pid);
         let Ok(target) = fs::read_link(&link) else {
-            return ExeState::Unknown(format!("{link} can't be read"));
+            return Binary::NotDaemon(format!("{link} can't be read"));
         };
         let shown = target.to_string_lossy().into_owned();
-        if shown.ends_with(" (deleted)") {
-            return ExeState::Other(format!("it runs {shown}, a binary since replaced on disk"));
+        if !is_daemon_name(file_name(&shown), current) {
+            return Binary::NotDaemon(format!("it runs {shown}"));
         }
+        let deleted = shown.ends_with(" (deleted)");
         // The magic link opens the very file it runs, deleted or not.
-        let (Ok(running), Ok(ours)) = (fs::metadata(&link), fs::metadata(current)) else {
-            return ExeState::Unknown(format!("couldn't compare {shown} with {}", current.display()));
+        let same = match (fs::metadata(&link), fs::metadata(current)) {
+            (Ok(r), Ok(c)) => (r.dev(), r.ino()) == (c.dev(), c.ino()),
+            _ => false,
         };
-        if (running.dev(), running.ino()) != (ours.dev(), ours.ino()) {
-            return ExeState::Other(format!("it runs {shown}, not {}", current.display()));
+        if same && !deleted {
+            return Binary::Daemon { state: ExeState::Current, old: false };
         }
-        ExeState::Current
+        let why = if deleted { format!("it runs {shown}, a binary since replaced on disk") } else { format!("it runs {shown}, not {}", current.display()) };
+        Binary::Daemon { state: ExeState::Other(why), old: deleted }
     }
     #[cfg(target_os = "macos")]
     {
-        use std::os::unix::fs::MetadataExt;
-        // The kernel may not name a binary deleted since it started.
-        let path = k2_core::terminal::ptyd::client::exe_of(pid);
         let canon = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        if let Some(path) = path.as_deref().filter(|p| canon(p) != canon(current)) {
-            return ExeState::Other(format!("it runs {}, not {}", path.display(), current.display()));
-        }
-        // Same path (or none): an update puts a new file there. Changed
-        // after the helper started = it runs the file that was there before.
-        let (Some(info), Ok(meta)) = (k2_core::mac_proc::bsd_info(pid), fs::metadata(current)) else {
-            return ExeState::Unknown(format!("couldn't compare pid {pid}'s start with {}", current.display()));
+        let stamp = |current_id: Option<String>| match (&g.ident.exe_id, current_id) {
+            (Some(had), Some(now)) if *had == now => ExeState::Current,
+            (Some(_), Some(_)) => ExeState::Other(format!("{} was replaced since it started", current.display())),
+            (Some(_), None) => ExeState::Unknown(format!("{} can't be read", current.display())),
+            (None, _) => ExeState::Other("it was started by a build without the binary stamp".into()),
         };
-        let changed = meta.mtime().max(meta.ctime());
-        if changed > 0 && (changed as u64) > info.start_sec {
-            return ExeState::Other(format!("{} changed on disk after it started", current.display()));
+        match k2_core::terminal::ptyd::client::exe_of(g.pid) {
+            Some(path) => {
+                let shown = path.to_string_lossy().into_owned();
+                if !is_daemon_name(file_name(&shown), current) {
+                    return Binary::NotDaemon(format!("it runs {shown}"));
+                }
+                if canon(&path) != canon(current) {
+                    return Binary::Daemon { state: ExeState::Other(format!("it runs {shown}, not {}", current.display())), old: false };
+                }
+                let state = stamp(exe_id_of(current));
+                let old = matches!(state, ExeState::Other(_));
+                Binary::Daemon { state, old }
+            }
+            // The kernel no longer names it (deleted). Only a helper stamped
+            // with this home and started as the daemon binary counts.
+            None if g.ident.home_id.is_some() && is_daemon_name(file_name(&g.argv0), current) => {
+                let state = match stamp(exe_id_of(current)) {
+                    ExeState::Current => ExeState::Unknown("its binary can't be named".into()),
+                    s => s,
+                };
+                Binary::Daemon { state, old: true }
+            }
+            None => Binary::NotDaemon("its binary can't be named".into()),
         }
-        if path.is_none() {
-            return ExeState::Unknown(format!("pid {pid}'s binary can't be read"));
-        }
-        ExeState::Current
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = (pid, current);
-        ExeState::Unknown("this OS doesn't say which binary a process runs".into())
+        let _ = (g, current);
+        Binary::NotDaemon("this OS doesn't say which binary a process runs".into())
     }
 }
 
-/// What the start does with one helper.
+/// What the start and the quit know about this home.
+pub struct Home {
+    pub current: Option<PathBuf>,
+    pub home_id: String,
+    pub daemon_port: u16,
+    /// Every service id in this home's database.
+    pub ids: HashSet<String>,
+}
+
+impl Home {
+    pub fn now(rows: &[ps::PublishedService]) -> Home {
+        Home {
+            current: resolve_skin_gateway_exe().ok(),
+            home_id: home_id(),
+            daemon_port: loopback_port(),
+            ids: rows.iter().map(|r| r.id.clone()).collect(),
+        }
+    }
+}
+
+/// A helper verified as this home's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verified {
+    pub g: GatewayProc,
+    pub exe: ExeState,
+}
+
+/// The ownership rule (pure past the process facts): `Err` says why `g`
+/// isn't positively this home's helper. `upstream_live` answers whether
+/// something listens on a port (asked only for an unstamped helper).
+pub fn owner_check(g: &GatewayProc, bin: &Binary, home: &Home, upstream_live: impl Fn(u16) -> bool) -> Result<ExeState, String> {
+    let state = match bin {
+        Binary::NotDaemon(why) => return Err(format!("not the daemon binary: {why}")),
+        Binary::Daemon { state, old } => {
+            if g.ident.home_id.is_none() && !old && *state != ExeState::Current {
+                // An unstamped helper of a daemon binary still on disk
+                // elsewhere: another install's, as far as anyone can tell.
+                return Err("an unstamped helper of another daemon binary".into());
+            }
+            state.clone()
+        }
+    };
+    if !home.ids.contains(g.app()) {
+        return Err("its --app is not a service of this home".into());
+    }
+    match &g.ident.home_id {
+        Some(h) if *h == home.home_id => Ok(state),
+        Some(h) => Err(format!("another home's helper (--home-id {h})")),
+        None if g.ident.upstream_port == home.daemon_port => Ok(state),
+        None if upstream_live(g.ident.upstream_port) => {
+            Err(format!("an unstamped helper forwarding to another live daemon (port {})", g.ident.upstream_port))
+        }
+        None => Ok(state),
+    }
+}
+
+/// [`owner_check`] on a live process, plus the agent-scope rule.
+pub fn verify(g: GatewayProc, home: &Home) -> Result<Verified, String> {
+    #[cfg(unix)]
+    if k2_core::agent_scope::scope_of_pid(g.pid as u32).is_some() {
+        return Err("it runs inside an agent scope".into());
+    }
+    let Some(current) = home.current.as_deref() else {
+        return Err("this daemon's binary can't be resolved".into());
+    };
+    let bin = binary_of(&g, current);
+    let exe = owner_check(&g, &bin, home, port_accepts)?;
+    Ok(Verified { g, exe })
+}
+
+/// Is `pid` positively `row`'s helper (this home's, its `--app`, its port)?
+/// What the boot and a start need before adopting a recorded pid.
+pub fn is_sites_helper(pid: i32, row: &ps::PublishedService) -> bool {
+    sites_helper(pid, row).is_some()
+}
+
+fn sites_helper(pid: i32, row: &ps::PublishedService) -> Option<Verified> {
+    let g = gateway_at(pid)?;
+    if g.app() != row.id || i64::from(g.ident.listen_port) != row.port {
+        return None;
+    }
+    verify(g, &Home::now(std::slice::from_ref(row))).ok()
+}
+
+/// Stop `pid` only if it verifies as `row`'s helper (a recorded pid that
+/// may have been recycled since). `false` when it wasn't, or still runs.
+pub fn stop_sites_helper(pid: i32, row: &ps::PublishedService) -> bool {
+    match sites_helper(pid, row) {
+        Some(v) => stop_verified(&v),
+        None => {
+            log_debug!("[publish] {}/{}: recorded pid {pid} is not its helper; not signalled", row.project_id, row.name);
+            false
+        }
+    }
+}
+
+/// What the start does with one verified helper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// The site's own helper, from this binary: kept (guests stay signed in).
@@ -207,9 +417,8 @@ pub enum Verdict {
     NotOurs,
 }
 
-/// The rule (pure): `row` is the service the helper's `--app` names in
-/// this daemon's database, `daemon_port` this daemon's loopback port (0 =
-/// unknown, not checked).
+/// The rule (pure) for a verified helper: `row` is the service its `--app`
+/// names, `daemon_port` this daemon's loopback port (0 = unknown).
 pub fn verdict(g: &GatewayProc, row: Option<&ps::PublishedService>, exe: &ExeState, daemon_port: u16) -> Verdict {
     let Some(row) = row else { return Verdict::NotOurs };
     if row.kind != KIND_SKIN {
@@ -222,31 +431,68 @@ pub fn verdict(g: &GatewayProc, row: Option<&ps::PublishedService>, exe: &ExeSta
         let rec = row.pid.map_or_else(|| "none".to_string(), |p| p.to_string());
         return Verdict::Stop(format!("it isn't the site's recorded helper (pid {rec})"));
     }
-    if g.listen_port != Some(row.port as u16) {
-        return Verdict::Stop(format!("it listens on {:?}, the site's port is {}", g.listen_port, row.port));
+    if i64::from(g.ident.listen_port) != row.port {
+        return Verdict::Stop(format!("it listens on {}, the site's port is {}", g.ident.listen_port, row.port));
     }
     if let ExeState::Other(why) = exe {
         return Verdict::Stop(why.clone());
     }
-    if daemon_port != 0 && g.upstream_port != Some(daemon_port) {
-        return Verdict::Stop(format!("it forwards to {:?}, this daemon listens on {daemon_port}", g.upstream_port));
+    if daemon_port != 0 && g.ident.upstream_port != daemon_port {
+        return Verdict::Stop(format!("it forwards to {}, this daemon listens on {daemon_port}", g.ident.upstream_port));
     }
     Verdict::Keep
 }
 
-/// The longest the start waits for a stopped helper's port to close.
+/// How long a helper gets to end on TERM, and its port to close after.
+const TERM_GRACE: Duration = Duration::from_secs(2);
 const PORT_FREE_WAIT: Duration = Duration::from_secs(5);
 
-/// End `pid` (its process group when it leads one) and wait until `port`
-/// no longer answers. `false` when it still does.
-fn stop_and_wait(pid: i32, port: Option<u16>) -> bool {
-    kill_pid_tree(pid);
-    let Some(port) = port else { return true };
+/// Signal `v` (its group when it leads one), checking before each signal
+/// that the pid is still that process; TERM, then KILL if it outlives the
+/// grace. Then wait for its port to close. `false` when the port still
+/// answers.
+pub fn stop_verified(v: &Verified) -> bool {
+    #[cfg(unix)]
+    {
+        let pid = v.g.pid;
+        let send = |sig: libc::c_int| {
+            if !still(&v.g) {
+                return false;
+            }
+            // SAFETY: plain signal calls on a pid just checked to be the helper.
+            unsafe {
+                if libc::getpgid(pid) == pid {
+                    libc::killpg(pid, sig);
+                } else {
+                    libc::kill(pid, sig);
+                }
+            }
+            true
+        };
+        if send(libc::SIGTERM) {
+            let deadline = Instant::now() + TERM_GRACE;
+            while still(&v.g) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            send(libc::SIGKILL);
+        }
+    }
+    let port = v.g.ident.listen_port;
     let deadline = Instant::now() + PORT_FREE_WAIT;
     while port_accepts(port) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(50));
     }
     !port_accepts(port)
+}
+
+fn load_by_id(id: &str) -> Option<ps::PublishedService> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    ps::get_by_id(&conn, id).ok().flatten()
+}
+
+fn held_pids() -> HashSet<i32> {
+    live_children().into_iter().map(|(_, _, pid)| pid).collect()
 }
 
 /// The start's check of every running helper (see the module doc). Runs
@@ -263,90 +509,111 @@ pub fn boot_sweep() -> usize {
             }
         }
     };
-    if !rows.iter().any(|r| r.kind == KIND_SKIN) {
-        return 0; // no --skin site here: no helper of ours to look for
+    if rows.is_empty() {
+        return 0; // no service here: no helper of ours to look for
     }
-    let current = resolve_skin_gateway_exe();
-    let daemon_port = loopback_port();
-    // This daemon's own helpers (a start racing the boot) are never touched.
-    let own: Vec<i32> = live_children().into_iter().map(|(_, _, pid)| pid).collect();
+    let home = Home::now(&rows);
     let mut stopped = 0;
-    for g in gateway_processes().into_iter().filter(|g| !own.contains(&g.pid)) {
-        let row = g.app.as_deref().and_then(|id| rows.iter().find(|r| r.id == id));
-        let exe = match &current {
-            Ok(c) => exe_state(g.pid, c),
-            Err(e) => ExeState::Unknown(e.clone()),
-        };
-        let cg = g.cgroup.as_deref().map(|c| format!(" cgroup={c}")).unwrap_or_default();
-        match verdict(&g, row, &exe, daemon_port) {
-            Verdict::Keep => {
-                if let ExeState::Unknown(why) = &exe {
-                    log_debug!("[publish] gateway pid={} kept; its binary is unchecked: {why}", g.pid);
-                }
-            }
-            Verdict::NotOurs => log_debug!(
-                "[publish] gateway pid={} (--app {}){cg} is not this daemon's; left running",
-                g.pid,
-                g.app.as_deref().unwrap_or("none")
-            ),
-            Verdict::Stop(why) => {
-                let name = row.map(|r| format!("{}/{}", r.project_id, r.name)).unwrap_or_default();
-                let freed = stop_and_wait(g.pid, g.listen_port);
-                log_debug!(
-                    "[publish] gateway {name} pid={}{cg} stopped at start: {why}{} ({})",
-                    g.pid,
-                    if freed { "" } else { " (WARN: its port still answers)" },
-                    g.argv.join(" ")
-                );
-                stopped += 1;
-            }
+    for g in gateway_processes() {
+        if held_pids().contains(&g.pid) {
+            continue; // this daemon's own (a start racing the boot)
         }
+        let (pid, app, cg) = (g.pid, g.app().to_string(), g.cgroup.as_deref().map(|c| format!(" cgroup={c}")).unwrap_or_default());
+        let v = match verify(g, &home) {
+            Ok(v) => v,
+            Err(why) => {
+                log_debug!("[publish] gateway pid={pid} (--app {app}){cg} left running: {why}");
+                continue;
+            }
+        };
+        let row = rows.iter().find(|r| r.id == app);
+        let Verdict::Stop(_) = verdict(&v.g, row, &v.exe, home.daemon_port) else {
+            if let ExeState::Unknown(why) = &v.exe {
+                log_debug!("[publish] gateway pid={pid} kept; its binary is unchecked: {why}");
+            }
+            continue;
+        };
+        // Right before acting: a start since the snapshot may have made it
+        // the site's own helper, held by this daemon.
+        if held_pids().contains(&pid) {
+            continue;
+        }
+        let fresh = load_by_id(&app);
+        let Verdict::Stop(why) = verdict(&v.g, fresh.as_ref(), &v.exe, home.daemon_port) else { continue };
+        let name = fresh.as_ref().map(|r| format!("{}/{}", r.project_id, r.name)).unwrap_or_default();
+        let freed = stop_verified(&v);
+        log_debug!(
+            "[publish] gateway {name} pid={pid} (--app {app} --listen {} --upstream {}{}){cg} stopped at start: {why}{}",
+            v.g.ident.listen_port,
+            v.g.ident.upstream_port,
+            if v.g.ident.home_id.is_some() { " stamped" } else { " unstamped" },
+            if freed { "" } else { " (WARN: its port still answers)" }
+        );
+        stopped += 1;
     }
     stopped
 }
 
 /// Does this daemon hold any `--skin` helper (started or re-adopted)?
 pub fn has_live_skin_helpers() -> bool {
-    !live_skin_keys().is_empty()
+    !live_skin_entries().is_empty()
 }
 
-fn live_skin_keys() -> Vec<(String, String)> {
-    let keys: Vec<(String, String)> = live().lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
-    if keys.is_empty() {
-        return keys;
+fn live_skin_entries() -> Vec<(Arc<LiveChild>, ps::PublishedService)> {
+    let held: Vec<Arc<LiveChild>> = live().lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+    if held.is_empty() {
+        return Vec::new();
     }
     let db = k2_core::db::shared();
     let conn = db.lock();
-    keys.into_iter()
-        .filter(|(p, n)| ps::get_by_project_name(&conn, p, n).ok().flatten().is_some_and(|r| r.kind == KIND_SKIN))
+    held.into_iter()
+        .filter_map(|e| {
+            let row = ps::get_by_project_name(&conn, &e.project_id, &e.name).ok().flatten()?;
+            (row.kind == KIND_SKIN).then_some((e, row))
+        })
         .collect()
 }
 
-/// A quit: stop every `--skin` helper this daemon holds, and any other
-/// helper of one of its sites, at once. Rows are untouched
+/// A quit: stop every `--skin` helper this daemon holds and every other
+/// verified helper of this home, at once. Rows are untouched
 /// (`desired=running` stays), so the next start starts them. Returns how
 /// many it stopped.
 pub fn stop_skin_helpers_on_quit() -> usize {
-    let entries: Vec<Arc<LiveChild>> = live_skin_keys().iter().filter_map(|(p, n)| live_remove(p, n)).collect();
-    let mut n = entries.len();
-    let held: Vec<i32> = entries.iter().map(|e| e.pid).collect();
-    let threads: Vec<_> = entries.into_iter().map(|e| thread::spawn(move || kill_tree(&e))).collect();
-    // Helpers of this daemon's sites it doesn't hold (one whose re-adoption
-    // failed): the same quit ends them.
-    let ids: Vec<String> = {
+    let mut work: Vec<thread::JoinHandle<bool>> = Vec::new();
+    let mut held = HashSet::new();
+    for (entry, row) in live_skin_entries() {
+        let Some(entry) = live_remove(&entry.project_id, &entry.name) else { continue };
+        held.insert(entry.pid);
+        let spawned = entry.child.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if spawned {
+            // This daemon's own child: its pid can't be reused before it's reaped.
+            work.push(thread::spawn(move || {
+                kill_tree(&entry);
+                true
+            }));
+        } else {
+            // Re-adopted: signalled only once verified again.
+            entry.stop_requested.store(true, Ordering::SeqCst);
+            let pid = entry.pid;
+            work.push(thread::spawn(move || stop_sites_helper(pid, &row)));
+        }
+    }
+    let rows = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        ps::ids_of_kind(&conn, KIND_SKIN).unwrap_or_default()
+        ps::list_all(&conn).unwrap_or_default()
     };
-    if !ids.is_empty() {
-        for g in gateway_processes() {
-            if !held.contains(&g.pid) && g.app.as_ref().is_some_and(|a| ids.contains(a)) {
-                kill_pid_tree(g.pid);
-                n += 1;
+    if !rows.is_empty() {
+        let home = Home::now(&rows);
+        for g in gateway_processes().into_iter().filter(|g| !held.contains(&g.pid)) {
+            let skin = rows.iter().any(|r| r.id == g.app() && r.kind == KIND_SKIN);
+            if let (true, Ok(v)) = (skin, verify(g, &home)) {
+                work.push(thread::spawn(move || stop_verified(&v)));
             }
         }
     }
-    for t in threads {
+    let n = work.len();
+    for t in work {
         let _ = t.join();
     }
     n

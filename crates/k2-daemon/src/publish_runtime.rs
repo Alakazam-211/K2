@@ -409,10 +409,9 @@ fn kill_tree_checked(entry: &LiveChild) -> Result<(), String> {
                 let pgid2 = libc::getpgid(pid);
                 if pgid2 == pid {
                     let _ = libc::killpg(pgid2, libc::SIGKILL);
-                } else if pgid2 < 0 {
-                    let _ = libc::kill(pid, libc::SIGKILL);
-                } else {
-                    // Foreign group — never killpg it.
+                } else if pgid2 >= 0 {
+                    // Foreign group — never killpg it. Gone (getpgid < 0,
+                    // 0.47.6): never signal a pid that may be reused.
                     let _ = libc::kill(pid, libc::SIGKILL);
                 }
             } else {
@@ -796,13 +795,15 @@ fn spawn_skin_helper(
     // than serve the App unguarded.
     let frame = FramePolicy::from_stored(&row.frame_ancestors)
         .map_err(|e| format!("frame policy: {e} ({CLI_NAME} publish frame {name} --reset)"))?;
-    let args = crate::skin_gateway::helper_argv(
+    let mut args = crate::skin_gateway::helper_argv(
         row.port as u16,
         daemon_port,
         root.as_deref(),
         &frame,
         &row.id,
     );
+    // 0.47.6: which home and binary started it, for the next start's check.
+    args.extend(gateways::stamp_args(&exe));
     spawn_argv(&exe, &args, &cwd, project_id, name)
 }
 
@@ -1553,7 +1554,9 @@ fn start_inner(
     let row = load_row(project_id, name).ok_or_else(|| PublishError::bad("no such published service"))?;
     if port_accepts(row.port as u16) {
         if let Some(pid) = row.pid.and_then(|p| i32::try_from(p).ok()) {
-            if pid_alive(pid) {
+            // A --skin site's recorded pid is adopted only when it verifies
+            // as the site's helper (a recycled pid is not).
+            if pid_alive(pid) && (row.kind != KIND_SKIN || gateways::is_sites_helper(pid, &row)) {
                 adopt_reattach(project_id, name, row.port as u16, pid);
                 {
                     let db = k2_core::db::shared();
@@ -1840,7 +1843,14 @@ pub fn stop(project_id: &str, name: &str) -> Result<ServiceJson, PublishError> {
         }
     } else if let Some(pid) = row.pid.and_then(|p| i32::try_from(p).ok()) {
         // Reattached / unknown live pid: kill the group we own if pgid==pid.
-        kill_pid_tree(pid);
+        // A --skin site's only once it verifies as its helper.
+        if row.kind == KIND_SKIN {
+            if pid_alive(pid) {
+                gateways::stop_sites_helper(pid, &row);
+            }
+        } else {
+            kill_pid_tree(pid);
+        }
     }
     {
         let db = k2_core::db::shared();
@@ -2243,7 +2253,8 @@ fn kill_pid_tree(pid: i32) {
             let pgid2 = libc::getpgid(pid);
             if pgid2 == pid {
                 let _ = libc::killpg(pgid2, libc::SIGKILL);
-            } else {
+            } else if pgid2 >= 0 {
+                // Gone (getpgid < 0): never signal a pid that may be reused.
                 let _ = libc::kill(pid, libc::SIGKILL);
             }
         } else {
@@ -2470,7 +2481,7 @@ pub fn restart_skin_helper(project_id: &str, name: &str) -> Result<ServiceJson, 
         kill_tree(&entry);
     } else if let Some(pid) = row.pid.and_then(|p| i32::try_from(p).ok()) {
         if pid_alive(pid) {
-            kill_pid_tree(pid);
+            gateways::stop_sites_helper(pid, &row);
         }
     }
     if !had_live && row.desired != DESIRED_RUNNING {
@@ -2630,7 +2641,11 @@ pub fn boot_desired_running() {
         }
         let port = row.port as u16;
         let pid = row.pid.and_then(|p| i32::try_from(p).ok()).unwrap_or(0);
-        if pid > 0 && pid_alive(pid) && port_accepts(port) {
+        // A --skin site's recorded pid counts only when it verifies as the
+        // site's helper: a recycled pid is never adopted or signalled.
+        let skin = row.kind == KIND_SKIN;
+        let live_pid = pid > 0 && pid_alive(pid) && (!skin || gateways::is_sites_helper(pid, &row));
+        if live_pid && port_accepts(port) {
             log_debug!(
                 "[publish] boot reattach {}/{} pid={}",
                 row.project_id,
@@ -2668,7 +2683,9 @@ pub fn boot_desired_running() {
             }
             continue;
         }
-        if port_accepts(port) && !(pid > 0 && pid_alive(pid)) {
+        if port_accepts(port) && (skin || !(pid > 0 && pid_alive(pid))) {
+            // Something else answers on the site's port (for a --skin site,
+            // anything that isn't verifiably its helper): left alone.
             let db = k2_core::db::shared();
             let conn = db.lock();
             let _ = ps::set_error(
@@ -2682,8 +2699,12 @@ pub fn boot_desired_running() {
             emit_changed(&row.project_id);
             continue;
         }
-        if pid > 0 && pid_alive(pid) {
-            kill_pid_tree(pid);
+        if live_pid {
+            if skin {
+                gateways::stop_sites_helper(pid, &row);
+            } else {
+                kill_pid_tree(pid);
+            }
             thread::sleep(Duration::from_millis(100));
         }
         log_debug!(

@@ -247,11 +247,8 @@ pub fn on_shutdown() {
     #[cfg(unix)]
     {
         let owner = k2_core::terminal::ptyd::client::global().current_owner();
-        // A Mac decides even without ptyd: a quit takes the menu-bar icon
-        // too. So does a daemon holding `--skin` helpers: a quit stops them.
-        if owner.is_none() && !cfg!(target_os = "macos") && !crate::publish_runtime::gateways::has_live_skin_helpers() {
-            return; // this daemon never used ptyd: today's exit
-        }
+        // Every Unix daemon decides, ptyd or not: a quit takes the menu-bar
+        // icon (a Mac) and this home's `--skin` helpers, held or not (0.47.6).
         let decision = decide();
         if decision.quit {
             retire_menu_bar_helper();

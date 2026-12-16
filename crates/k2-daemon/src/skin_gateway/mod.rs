@@ -115,6 +115,53 @@ struct Args {
     upstream: String,
     root: Option<PathBuf>,
     frame: FramePolicy,
+    /// `--home-id`: which daemon home started it (0.47.6; the start's
+    /// check, `publish_runtime::gateways`). Not used while serving.
+    home_id: Option<String>,
+    /// `--exe-id DEV:INO`: the binary it was started from.
+    exe_id: Option<String>,
+}
+
+/// What a running helper's argv says it is, read with the helper's own
+/// grammar ([`parse_args`]), for the daemon's start and quit checks
+/// (`publish_runtime::gateways`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperIdentity {
+    pub listen_port: u16,
+    pub upstream_port: u16,
+    pub app: String,
+    pub home_id: Option<String>,
+    pub exe_id: Option<String>,
+}
+
+/// The flags [`parse_args`] reads; each may appear once in an identity.
+const IDENTITY_FLAGS: &[&str] =
+    &["--skin-gateway", "--listen", "--upstream", "--root", "--frame-ancestors", "--app", "--home-id", "--exe-id"];
+
+/// `argv` (with its program at 0) as a helper's identity, or why it isn't
+/// one. Stricter than the helper itself: the mode flag exactly once, no
+/// flag twice (the helper would take the last), every value one the helper
+/// accepts, and an upstream port that parses.
+pub fn helper_identity(argv: &[String]) -> Result<HelperIdentity, String> {
+    for flag in IDENTITY_FLAGS {
+        let eq = format!("{flag}=");
+        let n = argv.iter().skip(1).filter(|a| a.as_str() == *flag || a.starts_with(&eq)).count();
+        if n > 1 || (*flag == "--skin-gateway" && n != 1) {
+            return Err(format!("{flag} appears {n} times"));
+        }
+    }
+    let a = parse_args(argv)?;
+    let upstream_port = a
+        .upstream
+        .rsplit_once(':')
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+        .ok_or_else(|| format!("--upstream {} has no port", a.upstream))?;
+    Ok(HelperIdentity { listen_port: a.listen.port(), upstream_port, app: a.app, home_id: a.home_id, exe_id: a.exe_id })
+}
+
+/// A stamp value: 1 to 64 of `[0-9a-f:]`.
+fn stamp_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.chars().all(|c| c.is_ascii_hexdigit() || c == ':')
 }
 
 /// Test-harness opt-in: when this env is `1` the helper exits as soon as
@@ -193,6 +240,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut root: Option<PathBuf> = None;
     let mut frame: Option<FramePolicy> = None;
     let mut app: Option<String> = None;
+    let mut home_id: Option<String> = None;
+    let mut exe_id: Option<String> = None;
     let mut i = 1usize;
     while i < args.len() {
         let a = args[i].as_str();
@@ -210,6 +259,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             ("--frame-ancestors", Some(rest.to_string()))
         } else if let Some(rest) = a.strip_prefix("--app=") {
             ("--app", Some(rest.to_string()))
+        } else if let Some(rest) = a.strip_prefix("--home-id=") {
+            ("--home-id", Some(rest.to_string()))
+        } else if let Some(rest) = a.strip_prefix("--exe-id=") {
+            ("--exe-id", Some(rest.to_string()))
         } else {
             (a, None)
         };
@@ -288,6 +341,23 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 }
                 app = Some(v);
             }
+            "--home-id" | "--exe-id" => {
+                let v = match inline {
+                    Some(v) => v,
+                    None => {
+                        i += 1;
+                        args.get(i).cloned().ok_or_else(|| format!("{key} needs a value"))?
+                    }
+                };
+                if !stamp_ok(&v) {
+                    return Err(format!("invalid {key} {v:?}"));
+                }
+                if key == "--home-id" {
+                    home_id = Some(v);
+                } else {
+                    exe_id = Some(v);
+                }
+            }
             "--help" | "-h" => {
                 return Err(
                     "k2-daemon --skin-gateway --listen 127.0.0.1:N --upstream http://127.0.0.1:DAEMON --app SERVICE_ID [--root DIR] [--frame-ancestors SOURCES]"
@@ -310,6 +380,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         root,
         // No flag (a helper started by hand): the App default.
         frame: frame.unwrap_or_else(FramePolicy::app_default),
+        home_id,
+        exe_id,
     })
 }
 

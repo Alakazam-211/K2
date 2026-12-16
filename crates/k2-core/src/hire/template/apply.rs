@@ -143,7 +143,7 @@ impl TemplateRef {
             version: t.meta.version,
             hash: t.hash.clone(),
             kind: t.meta.kind.as_str(),
-            name: t.meta.name.clone(),
+            name: super::shown_name(t),
             origin: t.origin.as_str(),
             author: t.meta.author.clone(),
         }
@@ -838,7 +838,7 @@ fn folder_free(path: &str, tpl: &Template) -> Result<(), HireError> {
     Err(HireError::new(
         409,
         "folder_exists",
-        format!("{path} already exists; pass it as <dir> to make it a {} agent, or pick another --name", tpl.meta.name),
+        format!("{path} already exists; pass it as <dir> to make it a {} agent, or pick another --name", super::shown_name(tpl)),
     ))
 }
 

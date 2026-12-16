@@ -166,7 +166,7 @@ fn check_ids(tpl: &Template, ids: &[String], flag: &str) -> Result<(), HireError
             let list = if suggested.is_empty() { "nothing".to_string() } else { suggested.join(", ") };
             return Err(HireError::usage(format!(
                 "{flag} {d}: the {} template doesn't suggest it; it suggests: {list}",
-                tpl.meta.name
+                super::shown_name(tpl)
             )));
         }
     }

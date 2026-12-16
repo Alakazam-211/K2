@@ -362,7 +362,7 @@ impl Template {
         serde_json::json!({
             "id": self.meta.id,
             "version": self.meta.version,
-            "name": self.meta.name,
+            "name": super::shown_name(self),
             "summary": self.meta.summary,
             "kind": self.meta.kind.as_str(),
             "aliases": self.meta.aliases,

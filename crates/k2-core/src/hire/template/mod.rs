@@ -254,7 +254,9 @@ pub fn resolve(id_or_alias: &str) -> Result<Template, HireError> {
 
 /// The name a template goes by in what its agent and person read: the
 /// wiki index line a hire or an upgrade writes, the upgrade's inbox note,
-/// a permission card's words. The server's own agent's template is shown
+/// a permission card's words, and what the hire API shows (the hire's
+/// template, the list and picker card, `show`). Only the name: the id
+/// stays the template's. The server's own agent's template is shown
 /// by the brand's name for that agent (`kessel` is ours: a partner's build
 /// calls it something else), any other by its `name`.
 pub(crate) fn shown_name(t: &Template) -> String {

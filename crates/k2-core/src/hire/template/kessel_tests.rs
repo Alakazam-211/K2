@@ -689,3 +689,39 @@ fn a_hire_leaves_an_unreadable_index_and_a_later_pass_adds_its_lines() {
     let idx = std::fs::read_to_string(wiki.join("_Index.md")).unwrap();
     assert!(idx.starts_with("# mine\n") && idx.contains("[[Backups]]") && idx.contains("[[About my person]]"), "{idx}");
 }
+
+/// What the hire API shows of the kessel template (the hire's template,
+/// the list and picker card, `show`) names it by the brand's name for its
+/// server agent: a partner's build never says "Kessel"; brand k2 and k5
+/// still do. Its id stays `kessel`.
+#[test]
+fn the_hire_api_shows_the_kessel_template_by_the_brand_s_agent_name() {
+    use crate::hire::HireCaller;
+    let ours = super::shown_name(&kessel());
+    assert_eq!(ours, crate::brand::SERVER_AGENT_NAME);
+    if ["k2", "k5"].contains(&crate::brand::BRAND_ID) {
+        assert_eq!(ours, "Kessel", "brand k2 and k5 keep the name");
+    }
+
+    let partner = "Server Assistant";
+    super::SERVER_AGENT_FOR_TEST.with(|c| *c.borrow_mut() = Some(partner.to_string()));
+    let t = kessel();
+    let r = TemplateRef::of(&t);
+    assert_eq!((r.id.as_str(), r.name.as_str()), ("kessel", partner));
+    let card = t.summary_json();
+    assert_eq!((card["id"].as_str(), card["name"].as_str()), (Some("kessel"), Some(partner)), "{card}");
+    let listed = list_json(true).expect("list");
+    let entry = listed["templates"].as_array().expect("templates").iter().find(|x| x["id"] == "kessel").expect("kessel listed").clone();
+    assert_eq!(entry["name"].as_str(), Some(partner), "{entry}");
+    let shown = show_json("kessel", false).expect("show");
+    assert_eq!(shown["template"]["name"].as_str(), Some(partner), "{shown}");
+
+    let home = crate::test_env::TempHome::new();
+    crate::db::init_for_tests();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..10];
+    let path = home.path().join("agents").join(format!("assistant-{tag}")).to_string_lossy().into_owned();
+    let req = ApplyRequest { path: Some(path), name: Some(partner.into()), ..ApplyRequest::new("kessel") };
+    let out = apply(&req, &HireCaller::Owner).expect("hire");
+    let json = serde_json::to_string(&out.template).expect("json");
+    assert!(json.contains(partner) && !json.contains("Kessel"), "{json}");
+}

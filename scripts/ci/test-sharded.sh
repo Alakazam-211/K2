@@ -12,7 +12,8 @@
 #   --mem <spec>          Compute --mem spec (default: 6G vitest, 24G rust)
 #   --avoid <node>        Avoid node (repeatable; also reads K2_COMPUTE_AVOID)
 #   --k2-bin <bin>        Compute CLI binary (default: K2_BIN, else k5 or k2)
-#   --cache <name>        Compute --cache name (rust only; refused for vitest)
+#   --cache <name>        Compute --cache name (single-shard rust only;
+#                         refused for vitest and multi-shard rust)
 #   --package <pkg>       Cargo package for --suite rust (repeatable; -p alias)
 #   --needs <list>        Override compute --needs list
 #   --timeout <dur>       Per-shard job timeout (default: 45m vitest, 60m rust)
@@ -22,13 +23,18 @@
 #   --fail-fast           Cancel remaining shards on the first failing shard
 #
 # Guardrails:
-#   - NEVER pass --cache with --suite vitest: compute placement makes --cache
-#     sticky to one node and job_cache has no concurrent write lock across
-#     shards. Passing --cache for vitest is refused with exit 2.
-#   - Vitest always runs with isolate=true and zero retries; passing --retry
-#     or --no-isolate is refused with exit 2.
-#   - On SIGINT, SIGTERM, submit failure, or deadline timeout, every still-open
-#     detached shard job is cancelled cleanly so no orphan compute jobs remain.
+#   - NEVER pass --cache with --suite vitest or multi-shard --suite rust:
+#     compute placement makes --cache sticky to one node and job_cache has no
+#     concurrent write lock across parallel shards.
+#   - Vitest always runs with isolate=true and zero retries; passing --retry,
+#     --no-isolate, --isolate false/0, --poolOptions.*.isolate false/0, or
+#     --shard is refused with exit 2.
+#   - Rust nextest always runs with zero retries and hash partitioning; passing
+#     --retries or --partition is refused with exit 2, and an all-empty run
+#     (0 tests run across all shards) fails loudly with exit 1.
+#   - On SIGINT, SIGTERM, SIGHUP, submit failure, or deadline timeout, every
+#     still-open detached shard job is cancelled cleanly; failed cancels are
+#     retried and reported loudly with unresolved job IDs.
 set -euo pipefail
 
 usage() {
@@ -103,7 +109,7 @@ case "$SUITE" in
 esac
 
 case "$SHARDS" in
-    ''|*[!0-9]*|0) echo "test-sharded: --shards must be an integer between 1 and 16 (got '$SHARDS')" >&2; exit 2 ;;
+    ''|0*|*[!0-9]*) echo "test-sharded: --shards must be an integer between 1 and 16 (got '$SHARDS')" >&2; exit 2 ;;
 esac
 if [ "$SHARDS" -gt 16 ]; then
     echo "test-sharded: --shards must be an integer between 1 and 16 (got '$SHARDS')" >&2
@@ -111,7 +117,7 @@ if [ "$SHARDS" -gt 16 ]; then
 fi
 
 case "$MAX_WAIT_MIN" in
-    ''|*[!0-9]*|0) echo "test-sharded: --max-wait-min must be a positive integer (got '$MAX_WAIT_MIN')" >&2; exit 2 ;;
+    ''|0*|*[!0-9]*) echo "test-sharded: --max-wait-min must be a positive integer (got '$MAX_WAIT_MIN')" >&2; exit 2 ;;
 esac
 
 if [ "$SUITE" = "vitest" ]; then
@@ -123,22 +129,58 @@ if [ "$SUITE" = "vitest" ]; then
         echo "test-sharded: --package is only valid for --suite rust" >&2
         exit 2
     fi
-    for ea in "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"; do
+    idx=0
+    while [ "$idx" -lt "${#EXTRA_ARGS[@]}" ]; do
+        ea="${EXTRA_ARGS[$idx]}"
+        next_ea="${EXTRA_ARGS[$((idx + 1))]:-}"
         case "$ea" in
-            --retry|--retry=*|--no-isolate|--isolate=false|--isolate=0)
+            --retry|--retry=*|--no-isolate)
                 echo "test-sharded: refusing '$ea' with --suite vitest (guardrail: isolate=true and zero retries)" >&2
                 exit 2
                 ;;
+            --isolate=[Ff][Aa][Ll][Ss][Ee]|--isolate=0|--poolOptions.*.isolate=[Ff][Aa][Ll][Ss][Ee]|--poolOptions.*.isolate=0)
+                echo "test-sharded: refusing '$ea' with --suite vitest (guardrail: isolate=true and zero retries)" >&2
+                exit 2
+                ;;
+            --isolate|--poolOptions.*.isolate)
+                case "$next_ea" in
+                    [Ff][Aa][Ll][Ss][Ee]|0)
+                        echo "test-sharded: refusing '$ea $next_ea' with --suite vitest (guardrail: isolate=true and zero retries)" >&2
+                        exit 2
+                        ;;
+                esac
+                ;;
+            --shard|--shard=*)
+                echo "test-sharded: refusing '$ea' with --suite vitest (wrapper manages --shard)" >&2
+                exit 2
+                ;;
         esac
+        idx=$((idx + 1))
     done
     [ -n "$CPUS" ] || CPUS="4"
     [ -n "$MEM" ] || MEM="6G"
     [ -n "$NEEDS" ] || NEEDS="node@22,bun"
     [ -n "$TIMEOUT" ] || TIMEOUT="45m"
 else
+    if [ -n "$CACHE_NAME" ] && [ "$SHARDS" -gt 1 ]; then
+        echo "test-sharded: refusing --cache with multi-shard --suite rust (--shards $SHARDS): --cache pins shards to one node and job_cache has no concurrent write lock across parallel shards" >&2
+        exit 2
+    fi
+    for ea in "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"; do
+        case "$ea" in
+            --retries|--retries=*)
+                echo "test-sharded: refusing '$ea' with --suite rust (guardrail: zero retries)" >&2
+                exit 2
+                ;;
+            --partition|--partition=*)
+                echo "test-sharded: refusing '$ea' with --suite rust (wrapper manages --partition)" >&2
+                exit 2
+                ;;
+        esac
+    done
     [ -n "$CPUS" ] || CPUS="6"
     [ -n "$MEM" ] || MEM="24G"
-    [ -n "$NEEDS" ] || NEEDS="cargo-nextest,cmake@3,sys:pkg-config,sys:zlib1g-dev,sys:libssl-dev,sys:libasound2-dev"
+    [ -n "$NEEDS" ] || NEEDS="cargo-nextest,cmake@3,node@22,sys:pkg-config,sys:zlib1g-dev,sys:libssl-dev,sys:libasound2-dev"
     [ -n "$TIMEOUT" ] || TIMEOUT="60m"
 fi
 
@@ -159,7 +201,8 @@ if [[ ! "$SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
 fi
 
 # Expand K2_COMPUTE_AVOID (space/comma-separated) + repeatable --avoid flags,
-# deduplicated in order, emitting one --avoid <node> pair per node.
+# deduplicated in order, emitting one --avoid <node> pair per node with
+# globbing disabled so wildcards never expand against the working directory.
 AVOID_ARGS=()
 AVOID_SEEN="|"
 add_avoid() {
@@ -171,66 +214,103 @@ add_avoid() {
     AVOID_SEEN="${AVOID_SEEN}${n}|"
     AVOID_ARGS+=(--avoid "$n")
 }
-if [ -n "${K2_COMPUTE_AVOID:-}" ]; then
-    for _n in $(printf '%s' "$K2_COMPUTE_AVOID" | tr ',' ' '); do
-        add_avoid "$_n"
+add_avoid_list() {
+    local raw="$1" item old_glob=0
+    local -a parts=()
+    case "$-" in *f*) old_glob=1 ;; esac
+    set -f
+    IFS=$', \t\n' read -r -a parts <<< "$raw"
+    [ "$old_glob" = 1 ] || set +f
+    for item in "${parts[@]+"${parts[@]}"}"; do
+        add_avoid "$item"
     done
+}
+if [ -n "${K2_COMPUTE_AVOID:-}" ]; then
+    add_avoid_list "$K2_COMPUTE_AVOID"
 fi
 for _raw in "${AVOID_CLI[@]+"${AVOID_CLI[@]}"}"; do
-    for _n in $(printf '%s' "$_raw" | tr ',' ' '); do
-        add_avoid "$_n"
-    done
+    add_avoid_list "$_raw"
 done
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/k2-test-sharded.XXXXXX")"
 : > "$WORK/jobs.tsv"
 WAIT_PID=""
 ABORTED=0
+IN_SUBMIT=0
+PENDING_SIGNAL=""
+SIGNALLING=0
 T0="$(date +%s)"
+
+kill_wait_tree() {
+    if [ -n "$WAIT_PID" ]; then
+        local kid
+        for kid in $(pgrep -P "$WAIT_PID" 2>/dev/null || true); do
+            kill "$kid" 2>/dev/null || true
+        done
+        kill "$WAIT_PID" 2>/dev/null || true
+        wait "$WAIT_PID" 2>/dev/null || true
+        WAIT_PID=""
+    fi
+}
 
 cancel_open() {
     [ -d "$WORK" ] && [ -s "$WORK/jobs.tsv" ] || return 0
-    local shard job n=0
+    local shard job cancelled_n=0 failed_n=0
     while IFS=$'\t' read -r shard job; do
         [ -n "$job" ] && [ ! -f "$WORK/$shard.ended" ] || continue
-        "$K2_CLI" compute cancel "$job" --force >/dev/null 2>&1 </dev/null || true
-        printf 'cancelled\t-\t-\t0\n' > "$WORK/$shard.ended"
-        n=$((n + 1))
+        if "$K2_CLI" compute cancel "$job" --force >/dev/null 2>&1 </dev/null \
+            || "$K2_CLI" compute cancel "$job" --force >/dev/null 2>&1 </dev/null; then
+            printf 'cancelled\t-\t-\t0\n' > "$WORK/$shard.ended"
+            cancelled_n=$((cancelled_n + 1))
+        else
+            failed_n=$((failed_n + 1))
+            echo "test-sharded: WARNING: failed to cancel shard $shard/$SHARDS job $job; job may still be running!" >&2
+        fi
     done < "$WORK/jobs.tsv"
-    if [ "$n" -gt 0 ]; then
-        echo "test-sharded: cancelled $n open shard job(s)." >&2
+    if [ "$cancelled_n" -gt 0 ]; then
+        echo "test-sharded: cancelled $cancelled_n open shard job(s)." >&2
+    fi
+    if [ "$failed_n" -gt 0 ]; then
+        echo "test-sharded: WARNING: $failed_n open shard job(s) could not be cancelled." >&2
+        return 1
     fi
     return 0
 }
 
 on_signal() {
     local sig="$1"
+    # Defer signal exit across the critical submit-to-record window so a job
+    # ID returned by compute run is always written to jobs.tsv and cancelled.
+    if [ "$IN_SUBMIT" = 1 ]; then
+        PENDING_SIGNAL="$sig"
+        return 0
+    fi
+    if [ "$SIGNALLING" = 1 ]; then
+        return 0
+    fi
+    SIGNALLING=1
+    trap '' INT TERM HUP
     ABORTED=1
-    if [ -n "$WAIT_PID" ]; then
-        kill "$WAIT_PID" 2>/dev/null || true
-        wait "$WAIT_PID" 2>/dev/null || true
-        WAIT_PID=""
-    fi
+    kill_wait_tree
     echo "test-sharded: received SIG${sig}; cancelling remaining shard jobs..." >&2
-    cancel_open
-    if [ "$sig" = "INT" ]; then
-        exit 130
-    fi
-    exit 143
+    cancel_open || true
+    case "$sig" in
+        INT) exit 130 ;;
+        HUP) exit 129 ;;
+        *)   exit 143 ;;
+    esac
 }
 
 cleanup() {
-    if [ -n "$WAIT_PID" ]; then
-        kill "$WAIT_PID" 2>/dev/null || true
-        wait "$WAIT_PID" 2>/dev/null || true
-        WAIT_PID=""
-    fi
-    cancel_open
+    trap '' INT TERM HUP
+    kill_wait_tree
+    cancel_open || true
     rm -rf "$WORK"
 }
 
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
+trap 'on_signal HUP' HUP
 trap cleanup EXIT
 
 fmt_dur() {
@@ -270,16 +350,52 @@ for ((i = 1; i <= SHARDS; i++)); do
     [ -n "$TIER" ] && run_args+=(--tier "$TIER")
     [ -n "$WORKSPACE" ] && run_args+=(--workspace "$WORKSPACE")
     [ -n "$CACHE_NAME" ] && run_args+=(--cache "$CACHE_NAME")
-    if ! out="$("$K2_CLI" "${run_args[@]}" -- bash -c "set -euo pipefail; $cmd" </dev/null 2>"$WORK/$i.submit.err")"; then
+
+    IN_SUBMIT=1
+    "$K2_CLI" "${run_args[@]}" -- bash -c "set -euo pipefail; $cmd" \
+        >"$WORK/$i.submit.out" 2>"$WORK/$i.submit.err" </dev/null &
+    submit_pid=$!
+    submit_rc=0
+    while :; do
+        _wrc=0
+        wait "$submit_pid" 2>/dev/null || _wrc=$?
+        if [ "$_wrc" -eq 127 ]; then
+            break
+        fi
+        submit_rc="$_wrc"
+        if ! kill -0 "$submit_pid" 2>/dev/null; then
+            break
+        fi
+    done
+    if [ "$submit_rc" != 0 ]; then
+        IN_SUBMIT=0
+        if [ -n "$PENDING_SIGNAL" ]; then
+            on_signal "$PENDING_SIGNAL"
+        fi
         echo "test-sharded: FAIL: shard $i/$SHARDS submit failed: $(head -c 400 "$WORK/$i.submit.err")" >&2
         exit 1
     fi
-    job="$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["job"])' 2>/dev/null)" || {
-        echo "test-sharded: FAIL: shard $i/$SHARDS returned no job id: $(printf '%s' "$out" | head -c 300)" >&2
+    job="$(python3 - "$WORK/$i.submit.out" <<'PY' 2>/dev/null
+import json, sys
+j = json.load(open(sys.argv[1])).get("job")
+if not isinstance(j, str) or not j.strip() or any(c in j for c in "\t\r\n"):
+    sys.exit(1)
+print(j.strip())
+PY
+)" || {
+        IN_SUBMIT=0
+        if [ -n "$PENDING_SIGNAL" ]; then
+            on_signal "$PENDING_SIGNAL"
+        fi
+        echo "test-sharded: FAIL: shard $i/$SHARDS returned no valid job id: $(head -c 300 "$WORK/$i.submit.out")" >&2
         exit 1
     }
     printf '%s\t%s\n' "$i" "$job" >> "$WORK/jobs.tsv"
     printf '  -> shard %s/%s  job %s\n' "$i" "$SHARDS" "$job"
+    IN_SUBMIT=0
+    if [ -n "$PENDING_SIGNAL" ]; then
+        on_signal "$PENDING_SIGNAL"
+    fi
 done
 
 open_jobs() {
@@ -294,22 +410,24 @@ collect_shard() {
     "$K2_CLI" compute get "$job" --json > "$WORK/$shard.get.json" 2>"$WORK/$shard.get.err" </dev/null || return 1
     local info
     info="$(python3 - "$WORK/$shard.get.json" <<'PY'
-import json, sys
+import json, re, sys
 g = json.load(open(sys.argv[1]))
 state, ex = g.get("state"), g.get("exit")
-if state in ("queued", "assigned", "starting", "running", "finishing") or (g.get("endedAt") is None and state not in ("done", "failed", "cancelled", "timeout", "interrupted")):
+if state in ("queued", "assigned", "starting", "running", "finishing"):
     print("open")
     sys.exit(0)
-node = g.get("node") or "?"
+clean = lambda s: re.sub(r"[\t\r\n]+", " ", str(s)).strip()
+node = clean(g.get("node") or "?") or "?"
 dur = g.get("durationSecs")
 dur_i = int(dur) if isinstance(dur, (int, float)) else 0
 if state == "done" and ex == 0:
     print(f"pass\t0\t{node}\t{dur_i}")
 elif state == "done":
-    print(f"fail\t{ex}\t{node}\t{dur_i}")
+    print(f"fail\t{clean(ex)}\t{node}\t{dur_i}")
 else:
-    why = g.get("reason") or state or "error"
-    print(f"error:{why}\t{ex if ex is not None else '-'}\t{node}\t{dur_i}")
+    why = clean(g.get("reason") or state or "error") or "error"
+    ex_s = clean(ex) if ex is not None else "-"
+    print(f"error:{why}\t{ex_s}\t{node}\t{dur_i}")
 PY
 )" || return 1
     [ "$info" = "open" ] && return 1
@@ -317,6 +435,15 @@ PY
     local status ex node dur
     IFS=$'\t' read -r status ex node dur <<< "$info"
     if [ "$status" = "pass" ]; then
+        if [ "$SUITE" = "rust" ]; then
+            "$K2_CLI" compute logs "$job" --tail 40 > "$WORK/$shard.pass.log" 2>&1 </dev/null || true
+            python3 - "$WORK/$shard.pass.log" > "$WORK/$shard.tests" <<'PY'
+import re, sys
+txt = open(sys.argv[1], errors="replace").read()
+matches = re.findall(r"\b([0-9]+)\s+tests?\s+run\b", txt)
+print(matches[-1] if matches else 0)
+PY
+        fi
         printf '  PASS shard %s/%s  job %s  on %s  (%s)\n' "$shard" "$SHARDS" "$job" "$node" "$(fmt_dur "$dur")"
     else
         printf '  FAIL shard %s/%s  job %s  on %s  status=%s exit=%s (%s)\n' \
@@ -348,7 +475,7 @@ while :; do
     LEFT=$(( DEADLINE - NOW ))
     if [ "$LEFT" -le 0 ]; then
         echo "test-sharded: FAIL: timed out after ${MAX_WAIT_MIN}m waiting for ${#OPEN[@]} shard(s)" >&2
-        cancel_open
+        cancel_open || true
         ANY_FAIL=1
         break
     fi
@@ -360,23 +487,35 @@ while :; do
     WAIT_PID=""
     [ "$ABORTED" = 0 ] || exit 143
 
+    collected=0
     while IFS=$'\t' read -r shard job; do
         [ -n "$job" ] && [ ! -f "$WORK/$shard.ended" ] || continue
         if collect_shard "$shard" "$job"; then
+            collected=$((collected + 1))
             st="$(cut -f1 "$WORK/$shard.ended")"
             if [ "$st" != "pass" ]; then
                 ANY_FAIL=1
                 if [ "$FAIL_FAST" = 1 ]; then
-                    cancel_open
+                    cancel_open || true
                     break 2
                 fi
             fi
         fi
     done < "$WORK/jobs.tsv"
+
+    if [ "$collected" -eq 0 ]; then
+        # Prevent busy-spin if compute wait returned early on transient error.
+        sleep "${TEST_SHARDED_POLL_SLEEP:-2}" &
+        WAIT_PID=$!
+        wait "$WAIT_PID" || true
+        WAIT_PID=""
+        [ "$ABORTED" = 0 ] || exit 143
+    fi
 done
 
 WALL=$(( $(date +%s) - T0 ))
 PASSED=0
+TOTAL_RUST_TESTS=0
 echo ""
 echo "test-sharded: summary ($SUITE, $SHARDS shard(s), wall $(fmt_dur "$WALL")):"
 while IFS=$'\t' read -r shard job; do
@@ -384,6 +523,11 @@ while IFS=$'\t' read -r shard job; do
     if [ -f "$WORK/$shard.ended" ]; then
         IFS=$'\t' read -r st ex node dur < "$WORK/$shard.ended"
         [ "$st" = "pass" ] && PASSED=$((PASSED + 1))
+        if [ "$SUITE" = "rust" ] && [ -f "$WORK/$shard.tests" ]; then
+            tc="$(cat "$WORK/$shard.tests" 2>/dev/null || echo 0)"
+            case "$tc" in ''|*[!0-9]*) tc=0 ;; esac
+            TOTAL_RUST_TESTS=$((TOTAL_RUST_TESTS + tc))
+        fi
         printf '  shard %s/%s  %-16s  status=%-10s  node=%-12s  dur=%s\n' \
             "$shard" "$SHARDS" "$job" "$st" "$node" "$(fmt_dur "$dur")"
     else
@@ -396,4 +540,12 @@ if [ "$ANY_FAIL" != 0 ] || [ "$PASSED" -ne "$SHARDS" ]; then
     echo "test-sharded: FAILED ($PASSED/$SHARDS passed)" >&2
     exit 1
 fi
-echo "test-sharded: PASS ($PASSED/$SHARDS shards passed in $(fmt_dur "$WALL"))"
+if [ "$SUITE" = "rust" ] && [ "$TOTAL_RUST_TESTS" -eq 0 ]; then
+    echo "test-sharded: FAIL: 0 Rust tests ran across $SHARDS shard(s); refusing empty filter pass" >&2
+    exit 1
+fi
+if [ "$SUITE" = "rust" ]; then
+    echo "test-sharded: PASS ($PASSED/$SHARDS shards passed, $TOTAL_RUST_TESTS tests run in $(fmt_dur "$WALL"))"
+else
+    echo "test-sharded: PASS ($PASSED/$SHARDS shards passed in $(fmt_dur "$WALL"))"
+fi

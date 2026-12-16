@@ -26,6 +26,11 @@ pass() { echo "  PASS: $1"; pass=$((pass + 1)); }
 fail() { echo "  FAIL: $1" >&2; echo "        $2" >&2; fail=$((fail + 1)); }
 
 for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
+# The rows read the cargo settings the gates set (jobs=, target= in the
+# stub's LOCALAT lines, 8db2af8c30 and 4944153bbd), so none may come from
+# the caller: a K2 Compute job runs with CARGO_BUILD_JOBS and
+# CARGO_TARGET_DIR set, and five rows failed there.
+unset CARGO_BUILD_JOBS CARGO_TARGET_DIR
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 

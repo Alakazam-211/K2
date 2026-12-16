@@ -37,7 +37,7 @@ fail() { echo "  FAIL: $1" >&2; [ -z "${2:-}" ] || printf '        %s\n' "$2" >&
 check() { if eval "$1"; then pass "$2"; else fail "$2" "${3:-}"; fi; }
 
 for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
-tmp="$(mktemp -d -t k2-release-hold-test)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/k2-release-hold-test.XXXXXX")"
 tmp="$(cd "$tmp" && pwd -P)"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
@@ -614,8 +614,13 @@ check 'python3 -I -c "import sys; s=open(sys.argv[1]).read(); i=s.index; assert 
 check 'grep -q "^source \"\$PROJECT_DIR/scripts/lib/release-hold.sh\"$" "$REL" && bash -n "$REL" && bash -n "$ROOT/scripts/release-promote.sh" && bash -n "$ROOT/scripts/lib/release-hold.sh"' "bash -n"
 
 echo "== the whole release.sh, dry, held (the dry-run fixture) =="
+skipped=""
 if [ "$(uname -s)" != Darwin ]; then
-    fail "release.sh's dry run (and so this part) runs on macOS only"
+    # release.sh itself is macOS-only (BSD sed -i '', ditto:
+    # tests/packaging/release-dry-run.sh). Said loudly, and in the summary:
+    # this part ran nowhere unless the test also runs on a Mac.
+    skipped="the whole release.sh, dry, held (macOS only: run this test on a Mac for it)"
+    echo "  SKIP: $skipped" >&2
 else
     work="$tmp/fx"
     mkdir -p "$work"
@@ -658,5 +663,5 @@ else
 fi
 
 echo ""
-echo "release-hold: $pass passed, $fail failed"
+echo "release-hold: $pass passed, $fail failed${skipped:+, 1 part SKIPPED: $skipped}"
 [ "$fail" -eq 0 ]

@@ -699,6 +699,9 @@ pass_or 'python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$proj/target/x86_64-app
 # Missing x86_64 target fails Intel cross-build before building k5-cli.
 : > "$CALLS"
 if (
+    # No EXIT trap of its own either (as the Intel build's above, af93cfc15f):
+    # on bash 5 the build would give back this script's and remove $work.
+    trap - EXIT
     set -euo pipefail
     cd "$proj"
     export PROJECT_DIR="$ROOT" PATH="$stub:$PATH" K2_BRAND_DIR=brand/k5

@@ -3,7 +3,7 @@
 # controllers against older hosts, and older controllers against HEAD's
 # host, both ways, Linux and macOS.
 #
-#   scripts/ptyd-survival/compat.sh [--no-daemon] [REV...]   (default: v0.46.3 v0.46.4)
+#   scripts/ptyd-survival/compat.sh [--no-daemon] [REV...]   (default: v0.47.4 v0.47.5-rc.6)
 #
 # REV is a tag or a commit (K2 compute jobs have the history but no tags:
 # pass the tags' commits, e.g. `$(git rev-parse 'v0.46.3^{commit}')`).
@@ -13,6 +13,9 @@
 # the brand files and tray icon k2-brand's build reads, and Cargo.lock, from `git archive`,
 # built standalone in a temp dir; the repo is only read), with its tests.
 # Then, the old host / new controller way:
+#
+# Steps 1, 2 and 5 use a 0.3.0 host's features (upgrade, holds): for a REV
+# whose host is older they are skipped, said so in the result.
 #
 #  1. HEAD's host library tests (k2-ptyd's tests/ptyd.rs and fuzz_proto.rs:
 #     handshake refusals with a wrong key or protocol, attach, holds,
@@ -55,7 +58,7 @@ for a in "$@"; do
         *) revs+=("$a") ;;
     esac
 done
-[ ${#revs[@]} -gt 0 ] || revs=(v0.46.3 v0.46.4)
+[ ${#revs[@]} -gt 0 ] || revs=(v0.47.4 v0.47.5-rc.6)
 target="${CARGO_TARGET_DIR:-$PWD/target}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/k2-ptyd-compat-XXXXXX")"
 head_bin="$target/debug/k2-ptyd"
@@ -127,13 +130,20 @@ for rev in "${revs[@]}"; do
     cp "$tdir/debug/k2-ptyd" "$old"
     echo "== $rev ($tag, path deps: $(echo $deps)): $("$old" --version) vs HEAD $("$head_ptyd" --version)"
 
-    echo "-- $rev 1: HEAD's host library tests against $rev's host"
-    cp "$old" "$head_bin"
-    run_suite "$rev 1" ${head_lib_tests[@]+"${head_lib_tests[@]}"}
-    cp "$head_ptyd" "$head_bin"
+    old_version=$("$old" --version | awk '{print $2}')
+    lib_cases=1
+    case "$old_version" in 0.0.*|0.1.*|0.2.*) lib_cases=0 ;; esac
+    if [ "$lib_cases" = 1 ]; then
+        echo "-- $rev 1: HEAD's host library tests against $rev's host"
+        cp "$old" "$head_bin"
+        run_suite "$rev 1" ${head_lib_tests[@]+"${head_lib_tests[@]}"}
+        cp "$head_ptyd" "$head_bin"
 
-    echo "-- $rev 2: HEAD's restart proof against $rev's host, upgraded in place to HEAD's"
-    RESTART_PTYD_BIN="$old" RESTART_UPGRADE_TO="$head_ptyd" "$restart_k5" 2>&1 | tail -25
+        echo "-- $rev 2: HEAD's restart proof against $rev's host, upgraded in place to HEAD's"
+        RESTART_PTYD_BIN="$old" RESTART_UPGRADE_TO="$head_ptyd" "$restart_k5" 2>&1 | tail -25
+    else
+        echo "-- $rev 1, 2: skipped (host $old_version predates 0.3.0)"
+    fi
 
     if [ "$daemon" = 1 ]; then
         echo "-- $rev 3: HEAD daemon, every ptyd launch is $rev's"
@@ -147,12 +157,14 @@ for rev in "${revs[@]}"; do
         grep -q "test result: ok. 1 passed" "$work/upgrade-$tag.log" || { echo "FAIL: $rev: the upgrade case did not pass" >&2; exit 1; }
     fi
 
-    echo "-- $rev 5: $rev's host library tests (its own client code) against HEAD's host"
-    cp "$head_ptyd" "$tdir/debug/k2-ptyd"
-    run_suite "$rev 5" ${rev_lib_tests[@]+"${rev_lib_tests[@]}"}
-    cp "$old" "$tdir/debug/k2-ptyd"
+    if [ "$lib_cases" = 1 ]; then
+        echo "-- $rev 5: $rev's host library tests (its own client code) against HEAD's host"
+        cp "$head_ptyd" "$tdir/debug/k2-ptyd"
+        run_suite "$rev 5" ${rev_lib_tests[@]+"${rev_lib_tests[@]}"}
+        cp "$old" "$tdir/debug/k2-ptyd"
+    fi
 
-    results+=("ok: HEAD and $rev ($tag, $("$old" --version)) both ways$([ "$daemon" = 1 ] || echo ", without the daemon cases")")
+    results+=("ok: HEAD and $rev ($tag, $("$old" --version)) both ways$([ "$daemon" = 1 ] || echo ", without the daemon cases")$([ "$lib_cases" = 1 ] || echo ", daemon cases only (host predates 0.3.0)")")
 done
 
 echo "== P66 compatibility ($(uname -s) $(uname -m)):"

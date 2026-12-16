@@ -19,24 +19,28 @@
 #    same child at its offset, a wrapped ring is an exact gap, an in-place
 #    upgrade keeps the child, a lost host is reported as lost.
 #
-# Needs only cargo and a network for crates.io dependencies. Never reads or
-# writes anything outside its temp dir and this checkout's target dir (the
-# manifest is restored from a copy on exit). Linux and macOS.
+# Needs only cargo and a network for crates.io dependencies. Reads this
+# checkout, writes only its temp dir. Linux and macOS.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"
-manifest="$root/crates/kessel-pty/Cargo.toml"
-target="${CARGO_TARGET_DIR:-$root/target}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/kpty-rehearsal-XXXXXX")"
-cp "$manifest" "$work/Cargo.toml.orig"
-cleanup() { cp "$work/Cargo.toml.orig" "$manifest"; rm -rf "$work"; }
-trap cleanup EXIT
+trap 'rm -rf "$work"' EXIT
 
-version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$manifest" | head -1)
+# Package from a copy of the crate (this checkout is never edited): the
+# copy is its own workspace with the repository's lock, and `publish =
+# false` lifted for this step only.
+crate="$work/crate"
+cp -R "$root/crates/kessel-pty" "$crate"
+rm -rf "$crate/target"
+cp "$root/Cargo.lock" "$crate/Cargo.lock"
+printf '\n[workspace]\n' >> "$crate/Cargo.toml"
+sed -i.bak 's/^publish = false$/publish = true/' "$crate/Cargo.toml" && rm -f "$crate/Cargo.toml.bak"
+version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$crate/Cargo.toml" | head -1)
+export CARGO_TARGET_DIR="$work/package-target"
+
 echo "== kessel-pty $version: package list"
-# Lift `publish = false` for packaging only (restored on exit).
-sed -i.bak 's/^publish = false$/publish = true/' "$manifest" && rm -f "$manifest.bak"
-cargo package -p kessel-pty --list --allow-dirty | sort > "$work/list"
+cargo package --manifest-path "$crate/Cargo.toml" --list --allow-dirty | sort > "$work/list"
 cat "$work/list"
 bad=$(grep -v -E '^(src/.*\.rs|examples/.*\.rs|Cargo\.toml|Cargo\.toml\.orig|Cargo\.lock|README\.md|CHANGELOG\.md|LICENSE-APACHE|LICENSE-MIT|\.cargo_vcs_info\.json)$' "$work/list" || true)
 [ -z "$bad" ] || { echo "FAIL: files that don't belong in the package:" >&2; echo "$bad" >&2; exit 1; }
@@ -45,13 +49,12 @@ for need in README.md CHANGELOG.md LICENSE-APACHE LICENSE-MIT src/lib.rs src/mai
 done
 
 echo "== package"
-cargo package -p kessel-pty --allow-dirty --no-verify
-cp "$work/Cargo.toml.orig" "$manifest"
-crate="$target/package/kessel-pty-$version.crate"
+cargo package --manifest-path "$crate/Cargo.toml" --allow-dirty --no-verify
+pkgfile="$CARGO_TARGET_DIR/package/kessel-pty-$version.crate"
 mkdir -p "$work/pkg"
-tar -xzf "$crate" -C "$work/pkg"
+tar -xzf "$pkgfile" -C "$work/pkg"
 pkg="$work/pkg/kessel-pty-$version"
-echo "   $(du -k "$crate" | cut -f1) KiB, $(tar -tzf "$crate" | wc -l | tr -d ' ') files"
+echo "   $(du -k "$pkgfile" | cut -f1) KiB, $(tar -tzf "$pkgfile" | wc -l | tr -d ' ') files"
 
 echo "== cargo install from the package"
 locked=()

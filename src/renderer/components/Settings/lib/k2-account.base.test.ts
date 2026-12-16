@@ -83,6 +83,14 @@ describe('account server base URL', () => {
     }
   })
 
+  it('never follows a redirect: every account call says redirect: error (a 307 would replay a token)', async () => {
+    await callEverything()
+    expect(fetchMock).toHaveBeenCalledTimes(7)
+    for (const [url, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+      expect(init.redirect, url).toBe('error')
+    }
+  })
+
   it('an older daemon with no answer means the default', async () => {
     setAccountDbBaseLoader(async () => null)
     expect(await accountDbBase()).toBe(DEFAULT_ACCOUNT_DB_URL)

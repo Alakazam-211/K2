@@ -254,6 +254,7 @@ export async function signIn(email: string, password: string): Promise<K2Session
   await checkAccountDb(base)
   const res = await fetch(`${base}/auth/v1/token?grant_type=password`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       ...anonKeyHeader(),
       'Content-Type': 'application/json',
@@ -276,6 +277,7 @@ export async function refreshSession(refreshToken: string): Promise<K2Session> {
   await checkAccountDb(base)
   const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       ...anonKeyHeader(),
       'Content-Type': 'application/json',
@@ -301,6 +303,7 @@ export async function supabaseRestGet(pathAndQuery: string, accessToken: string)
   refuseAirgap()
   return fetch(`${await accountDbBase()}/rest/v1/${pathAndQuery}`, {
     method: 'GET',
+    redirect: 'error',
     headers: {
       ...anonKeyHeader(),
       Authorization: `Bearer ${accessToken}`,
@@ -315,6 +318,7 @@ export async function listSubdomains(accessToken: string): Promise<K2Subdomain[]
     `${base}/rest/v1/subdomains?select=label,status,tunnel_token,claimed_by,claimed_at,claimed_label`,
     {
       method: 'GET',
+      redirect: 'error',
       headers: {
         ...anonKeyHeader(),
         Authorization: `Bearer ${accessToken}`,
@@ -351,6 +355,7 @@ export async function claimSubdomain(
   const base = await accountDbBase()
   const res = await fetch(`${base}/rest/v1/rpc/claim_subdomain`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       ...anonKeyHeader(),
       Authorization: `Bearer ${accessToken}`,
@@ -381,6 +386,7 @@ export async function releaseSubdomain(
   refuseAirgap()
   const res = await fetch(`${await accountDbBase()}/rest/v1/rpc/release_subdomain`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       ...anonKeyHeader(),
       Authorization: `Bearer ${accessToken}`,
@@ -411,6 +417,7 @@ export async function signOut(accessToken: string): Promise<void> {
   try {
     await fetch(`${await accountDbBase()}/auth/v1/logout`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         ...anonKeyHeader(),
         Authorization: `Bearer ${accessToken}`,

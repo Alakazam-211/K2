@@ -60,9 +60,13 @@ describe('the renderer hosts module', () => {
 
   it('spells the values out, so a change here is seen', () => {
     expect(ZONE_SUFFIX).toBe(`.${ZONE}`)
-    expect(DASHBOARD_URL).toBe('https://k2.dev/dashboard')
-    expect(RELAY_HOST).toBe('relay.k2.dev')
+    if (BRAND_ID === 'k5') {
+      expect(DASHBOARD_URL).toBe('https://k5.dev/dashboard')
+      expect(RELAY_HOST).toBe('relay.k5.dev')
+    }
     if (BRAND_ID === 'k2') {
+      expect(DASHBOARD_URL).toBe('https://k2.dev/dashboard')
+      expect(RELAY_HOST).toBe('relay.k2.dev')
       expect(ZONE).toBe('k2.dev')
       expect(ZONE_SUFFIX).toBe('.k2.dev')
       expect(APP_ZONE).toBe('app.k2.dev')

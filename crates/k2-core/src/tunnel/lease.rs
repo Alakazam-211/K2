@@ -560,9 +560,12 @@ fn claim_subdomain(
 }
 
 fn http_client() -> Result<reqwest::blocking::Client, String> {
+    // The refresh token is in the body and the access token in a header:
+    // a redirect is never followed (a 307/308 would replay them).
     reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
         .user_agent(crate::connect_db::USER_AGENT)
+        .redirect(crate::control_hosts::refuse_redirects())
         .build()
         .map_err(|e| format!("http client build failed: {e}"))
 }

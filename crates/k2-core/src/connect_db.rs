@@ -760,6 +760,31 @@ mod tests {
         assert_eq!(offer_served_with(Some("  "), never), Offer::Absent);
     }
 
+    /// From k2.dev's trust end (2027-04-15) a relay list naming db.k2.dev
+    /// is ignored, by the offer and by the resolution of a base taken
+    /// before; db.k5.dev is still taken. The clock is set through the
+    /// debug-only K2_TEST_NOW_UNIX.
+    #[test]
+    fn db_k2_dev_is_never_taken_after_k2_dev_s_trust_ends() {
+        if !ALLOWED_SERVED.contains(&K2DB) {
+            return; // a brand that lists no db.k2.dev never takes it at all
+        }
+        let _s = Served::new();
+        let end = crate::hosts::K2_DEV_TRUST_ENDS_UNIX;
+        {
+            let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, &(end - 1).to_string());
+            assert_eq!(resolve(None, "", Some(K2DB)).source, Source::Served, "before the end, as today");
+        }
+        let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, &end.to_string());
+        assert_eq!(offer_served_with(Some(K2DB), passes), Offer::NotAllowed(K2DB.into()));
+        assert_eq!(served(), None);
+        let b = resolve(None, "", Some(K2DB));
+        assert_eq!((b.url.as_str(), b.source), (DEFAULT_URL.unwrap_or_default(), Source::Default), "a base taken before is dropped");
+        if ALLOWED_SERVED.contains(&K5DB) {
+            assert_eq!(offer_served_with(Some(K5DB), passes), Offer::Adopted(K5DB.into()));
+        }
+    }
+
     #[test]
     fn a_served_base_is_taken_only_after_its_check_passes() {
         let _s = Served::new();

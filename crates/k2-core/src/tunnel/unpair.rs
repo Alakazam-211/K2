@@ -363,6 +363,7 @@ pub fn report_upstream(
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(20))
+        .redirect(crate::control_hosts::refuse_redirects())
         .build()
         .map_err(|e| ReportError::Transient(format!("build http client: {e}")))?;
     let resp = bases

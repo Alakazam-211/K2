@@ -787,9 +787,11 @@ fn effective_with(cfg: &TunnelConfig, st: &RefreshState) -> EffectiveRelays {
         if !twins.is_empty() {
             out.relays = with_twins(out.relays, &twins);
         }
-        if !crate::hosts::k2_dev_trusted_now() {
-            out.relays = without_k2_dev(out.relays, config::DEFAULT_SERVER_HOST);
-        }
+    }
+    // Every mode, `legacy` too: after k2.dev's trust ends no relay under
+    // k2.dev is dialed (the legacy relays are IPs, never under it).
+    if !crate::hosts::k2_dev_trusted_now() {
+        out.relays = without_k2_dev(out.relays, config::DEFAULT_SERVER_HOST);
     }
     out
 }
@@ -2751,6 +2753,34 @@ mod tests {
                 let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "1");
                 let _ = refresh_once();
                 assert!(effective(&cfg).relays.contains(&ep(twin, 7000)));
+            }
+            reset_state_for_test();
+        });
+    }
+
+    /// After k2.dev's trust ends (the clock through the debug-only
+    /// K2_TEST_NOW_UNIX) the effective list never names relay.k2.dev, in
+    /// the `legacy` relay mode too (brand k5, whose default is not k2.dev's);
+    /// before it, as stored.
+    #[test]
+    fn effective_drops_k2_dev_relays_after_the_trust_end_in_every_mode() {
+        if crate::hosts::names_k2_dev(config::DEFAULT_SERVER_HOST) {
+            return; // a k2.dev default keeps its list (the untrust release is its way off)
+        }
+        with_temp_home(|| {
+            reset_state_for_test();
+            let end = crate::hosts::K2_DEV_TRUST_ENDS_UNIX;
+            let cfg = cfg_with("relay.k2.dev", vec![ep("relay.k2.dev", 7000), ep("198.51.100.7", 7001)]);
+            for mode in [None, Some("legacy")] {
+                let cfg = TunnelConfig { relay_default: mode.map(str::to_string), ..cfg.clone() };
+                {
+                    let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (end - 1).to_string());
+                    assert!(effective(&cfg).relays.contains(&ep("relay.k2.dev", 7000)), "{mode:?}: before the end, as stored");
+                }
+                let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, end.to_string());
+                let relays = effective(&cfg).relays;
+                assert!(!relays.iter().any(|r| crate::hosts::names_k2_dev(&r.host)), "{mode:?}: {relays:?}");
+                assert!(relays.contains(&ep(config::DEFAULT_SERVER_HOST, 7000)), "{mode:?}: {relays:?}");
             }
             reset_state_for_test();
         });

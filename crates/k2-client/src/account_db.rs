@@ -105,21 +105,29 @@ pub fn guard_applies(base: &str) -> bool {
 /// list may no longer point this build at db.k2.dev, whoever then holds
 /// the name.
 pub fn served_allowed(raw: &str) -> Option<&'static str> {
-    served_allowed_at(raw, crate::hosts::k2_dev_trusted_now())
+    served_allowed_in(ALLOWED_SERVED, raw)
 }
 
 /// [`served_allowed`] with k2.dev's trust given.
 pub fn served_allowed_at(raw: &str, k2_dev_trusted: bool) -> Option<&'static str> {
-    served_allowed_in(ALLOWED_SERVED, raw).filter(|b| k2_dev_trusted || !crate::hosts::names_k2_dev(b))
+    served_allowed_in_at(ALLOWED_SERVED, raw, k2_dev_trusted)
 }
 
 /// A served base, when it is on `list`: surrounding white space and ONE
 /// trailing `/` are dropped, everything else must match exactly (case
-/// included). An empty list takes none.
+/// included). An empty list takes none. A base under k2.dev is taken only
+/// while k2.dev is trusted ([`crate::hosts::k2_dev_trusted_now`]): every
+/// caller (the daemon's resolution and its relay-list offer) comes through
+/// here, so none adopts db.k2.dev after the cutoff.
 pub fn served_allowed_in<'a>(list: &[&'a str], raw: &str) -> Option<&'a str> {
+    served_allowed_in_at(list, raw, crate::hosts::k2_dev_trusted_now())
+}
+
+/// [`served_allowed_in`] with k2.dev's trust given.
+pub fn served_allowed_in_at<'a>(list: &[&'a str], raw: &str, k2_dev_trusted: bool) -> Option<&'a str> {
     let t = raw.trim();
     let t = t.strip_suffix('/').unwrap_or(t);
-    list.iter().copied().find(|a| *a == t)
+    list.iter().copied().find(|a| *a == t).filter(|b| k2_dev_trusted || !crate::hosts::names_k2_dev(b))
 }
 
 /// The line a client prints (after `Error: `) when this build has no

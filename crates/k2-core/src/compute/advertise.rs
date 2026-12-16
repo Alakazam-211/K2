@@ -295,6 +295,7 @@ pub fn post(token: &str, body: &serde_json::Value) -> Result<Posted, String> {
     let bases = crate::tunnel::subdomains::control_plane_bases();
     let client = reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
+        .redirect(crate::control_hosts::refuse_redirects())
         .build()
         .map_err(|e| format!("http client: {e}"))?;
     let mut url = String::new();

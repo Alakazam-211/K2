@@ -48,12 +48,20 @@ pub trait Transport: Send + Sync {
 /// answer or a route can reach the plane from inside the tokio runtime,
 /// where this client must not run.
 pub struct Https {
-    /// The plane's base, then (when it is the compiled-in one) its twin
-    /// under our other zone (`hosts::WEB_API_FALLBACKS`, as
-    /// `control_hosts::in_order` allows): the next only when one didn't
-    /// connect or answered a redirect (never followed).
-    bases: k2_core::control_hosts::InOrder,
+    /// The plane's base. Each call tries it, then (when it is the
+    /// compiled-in one) its twin under our other zone
+    /// (`hosts::WEB_API_FALLBACKS`, as `control_hosts::in_order` allows at
+    /// that moment: [`bases_for`]), the next only when one didn't connect or
+    /// answered a redirect (never followed). Worked out per call, never at
+    /// start: a daemon running across k2.dev's trust end drops the k2.dev
+    /// twin then, and a change of the fallback switch counts at once.
+    base: String,
     client: reqwest::blocking::Client,
+}
+
+/// The bases one call to the plane at `base` tries, in order, now.
+pub fn bases_for(base: &str) -> k2_core::control_hosts::InOrder {
+    k2_core::control_hosts::in_order(base, k2_core::hosts::WEB_API_BASE, k2_core::hosts::WEB_API_FALLBACKS)
 }
 
 impl Https {
@@ -75,8 +83,7 @@ impl Https {
             builder = builder.no_proxy();
         }
         let client = builder.build().map_err(|e| format!("postal http client: {e}"))?;
-        let bases = k2_core::control_hosts::in_order(&base, k2_core::hosts::WEB_API_BASE, k2_core::hosts::WEB_API_FALLBACKS);
-        Ok(Self { bases, client })
+        Ok(Self { base, client })
     }
 
     fn send(&self, bearer: &str, req: &Request) -> Result<Answer, String> {
@@ -97,7 +104,7 @@ impl Https {
         // The path only, never the query or the body: a cursor or an id
         // is harmless, but keep the log line short and fixed.
         let path = req.path.split('?').next().unwrap_or("").to_string();
-        let resp = self.bases.send(send).map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
+        let resp = bases_for(&self.base).send(send).map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
         let status = resp.status().as_u16();
         let api = resp.headers().get("Postal-Api").and_then(|v| v.to_str().ok()).map(str::to_string);
         let body = resp.bytes().map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?.to_vec();
@@ -108,8 +115,7 @@ impl Https {
     }
 
     fn send_open(&self, path: &str, body: &serde_json::Value) -> Result<Answer, String> {
-        let resp = self
-            .bases
+        let resp = bases_for(&self.base)
             .send(|base| self.client.post(format!("{base}{path}")).json(body).send())
             .map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
         let status = resp.status().as_u16();
@@ -512,5 +518,33 @@ impl Plane {
             Some(e) => Err(e.to_string()),
             None => Err(format!("device grant poll answered {s}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod bases_tests {
+    use super::bases_for;
+
+    /// The plane's bases follow the clock at each call: a k2.dev twin
+    /// (brand k5's way back) is there before k2.dev's trust ends and gone
+    /// from then on, for the same base; an override is alone.
+    #[test]
+    fn the_k2_dev_twin_goes_at_the_trust_end_without_a_restart() {
+        let base = k2_core::hosts::WEB_API_BASE;
+        let end = k2_core::hosts::K2_DEV_TRUST_ENDS_UNIX;
+        let _sw = k2_core::test_env::EnvVar::set(k2_core::control_hosts::SWITCH_ENV, "0");
+        let before = {
+            let _now = k2_core::test_env::EnvVar::set(k2_core::hosts::NOW_ENV, (end - 1).to_string());
+            bases_for(base).all().to_vec()
+        };
+        let after = {
+            let _now = k2_core::test_env::EnvVar::set(k2_core::hosts::NOW_ENV, end.to_string());
+            bases_for(base).all().to_vec()
+        };
+        assert_eq!(after, [base.to_string()], "no k2.dev twin from the trust end");
+        if k2_core::brand::BRAND_ID == "k5" {
+            assert_eq!(before, ["https://k5.dev".to_string(), "https://k2.dev".to_string()]);
+        }
+        assert_eq!(bases_for("http://127.0.0.1:9").all(), ["http://127.0.0.1:9"]);
     }
 }

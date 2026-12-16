@@ -152,6 +152,7 @@ pub fn forward(method: &str, endpoint: &str, body: Option<&str>) -> Result<Proxy
     let client = reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
         .connect_timeout(Duration::from_secs(5))
+        .redirect(crate::control_hosts::refuse_redirects())
         .build()
         .map_err(|e| ProxyError::Unreachable(format!("http client build failed: {e}")))?;
     let method_of = match method {

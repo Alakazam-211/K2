@@ -496,23 +496,43 @@ pub fn k2_dev_trusted_at(now_unix: i64) -> bool {
     now_unix < K2_DEV_TRUST_ENDS_UNIX
 }
 
-/// [`k2_dev_trusted_at`] now (this computer's clock).
+/// [`k2_dev_trusted_at`] now (this computer's clock, [`unix_now`]).
 pub fn k2_dev_trusted_now() -> bool {
-    k2_dev_trusted_at(now_unix())
+    k2_dev_trusted_at(unix_now())
 }
 
-fn now_unix() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+/// Overrides the clock [`unix_now`] reads, in debug builds only (tests):
+/// seconds since the epoch. A release build never reads it.
+pub const NOW_ENV: &str = "K2_TEST_NOW_UNIX";
+
+/// This computer's clock in seconds since the epoch, as the k2.dev trust
+/// end reads it. A clock that reads before the epoch (or can't be read)
+/// is `i64::MAX`: past every cutoff, so k2.dev is never trusted on a
+/// broken clock (fails closed). Debug builds take [`NOW_ENV`] first.
+pub fn unix_now() -> i64 {
+    if cfg!(debug_assertions) {
+        if let Some(t) = std::env::var(NOW_ENV).ok().and_then(|v| v.trim().parse::<i64>().ok()) {
+            return t;
+        }
+    }
+    unix_now_from(std::time::SystemTime::now())
+}
+
+/// [`unix_now`] for a given clock reading.
+pub fn unix_now_from(now: std::time::SystemTime) -> i64 {
+    now.duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
+        .unwrap_or(i64::MAX)
 }
 
-/// Whether `url_or_host` (an `https://host[:port][/path]` URL or a bare
-/// host) is k2.dev or a name under it, in any case.
+/// Whether `url_or_host` (an `https://[user@]host[:port][/path]` URL or a
+/// bare host, a trailing `.` allowed) is k2.dev or a name under it, in any
+/// case.
 pub fn names_k2_dev(url_or_host: &str) -> bool {
     let rest = url_or_host.split_once("://").map_or(url_or_host, |(_, r)| r);
-    let host = rest.split(['/', ':', '?', '#']).next().unwrap_or(rest).to_ascii_lowercase();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = authority.split(':').next().unwrap_or(authority).trim_end_matches('.').to_ascii_lowercase();
     is_or_under(&host, FIRST_ZONE)
 }
 
@@ -584,7 +604,7 @@ pub fn twins_to_try<'a>(fallbacks: &[&'a str], switch_on: bool, now_unix: i64) -
 /// `[endpoint]` alone, as before. The default: `endpoint`, then each of
 /// `fallbacks` that [`twins_to_try`] allows now.
 pub fn in_order(endpoint: &str, default: &str, fallbacks: &[&str], switch_on: bool) -> Vec<String> {
-    in_order_at(endpoint, default, fallbacks, switch_on, now_unix())
+    in_order_at(endpoint, default, fallbacks, switch_on, unix_now())
 }
 
 /// [`in_order`] as of `now_unix`.
@@ -1026,10 +1046,15 @@ mod tests {
         assert_eq!(in_order_at("https://connect.k5.dev", "https://connect.k5.dev", k2, false, before), ["https://connect.k5.dev", "https://connect.k2.dev"]);
         assert_eq!(in_order_at("https://connect.k5.dev", "https://connect.k5.dev", k2, false, at), ["https://connect.k5.dev"]);
         assert!(k2_dev_trusted_at(before) && !k2_dev_trusted_at(at));
-        for yes in ["k2.dev", "https://k2.dev", "https://k2.dev/api/tunnel/relays", "relay.k2.dev", "https://DB.K2.DEV:443", "https://cert.k2.dev/cert"] {
+        // A clock before the epoch is past every cutoff (fails closed).
+        let before_epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(60);
+        assert_eq!(unix_now_from(before_epoch), i64::MAX);
+        assert!(!k2_dev_trusted_at(unix_now_from(before_epoch)));
+        assert_eq!(unix_now_from(std::time::UNIX_EPOCH + std::time::Duration::from_secs(5)), 5);
+        for yes in ["k2.dev", "https://k2.dev", "https://k2.dev/api/tunnel/relays", "relay.k2.dev", "https://DB.K2.DEV:443", "https://cert.k2.dev/cert", "relay.k2.dev.", "https://user@db.k2.dev/", "https://a:b@connect.k2.dev.:443/x"] {
             assert!(names_k2_dev(yes), "{yes}");
         }
-        for no in ["k5.dev", "https://notk2.dev", "https://k2.dev.example.com", "https://connect.k5.dev", "relay.k5.dev", ""] {
+        for no in ["k5.dev", "https://notk2.dev", "https://k2.dev.example.com", "https://connect.k5.dev", "relay.k5.dev", "", "https://k2.dev@evil.example/"] {
             assert!(!names_k2_dev(no), "{no}");
         }
     }

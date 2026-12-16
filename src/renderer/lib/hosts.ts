@@ -54,7 +54,10 @@ const FIRST_ZONE: string = IS_OURS ? (BRAND_OUR_ZONES[0] ?? '') : ''
 export function namesK2Dev(urlOrHost: string): boolean {
   if (!FIRST_ZONE) return false
   const rest = urlOrHost.includes('://') ? urlOrHost.slice(urlOrHost.indexOf('://') + 3) : urlOrHost
-  const host = (rest.split(/[/:?#]/)[0] ?? '').toLowerCase()
+  const authority = rest.split(/[/?#]/)[0] ?? ''
+  const at = authority.lastIndexOf('@')
+  const hostPort = at >= 0 ? authority.slice(at + 1) : authority
+  const host = (hostPort.split(':')[0] ?? '').replace(/\.+$/, '').toLowerCase()
   return host === FIRST_ZONE || host.endsWith(`.${FIRST_ZONE}`)
 }
 

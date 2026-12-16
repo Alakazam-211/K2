@@ -1611,7 +1611,12 @@ impl DispatchSender for HttpDispatchSender {
         auth: &GatewayAuth,
         body: &serde_json::Value,
     ) -> Result<GatewayResponse, PushError> {
-        Self::send(reqwest::blocking::Client::new(), url, auth, body)
+        let client = reqwest::blocking::Client::builder()
+            .timeout(SEALED_TIMEOUT)
+            .redirect(crate::control_hosts::refuse_redirects())
+            .build()
+            .map_err(|e| PushError::Transport(e.to_string()))?;
+        Self::send(client, url, auth, body)
     }
 
     fn post_sealed(

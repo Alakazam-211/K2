@@ -113,11 +113,7 @@ pub fn in_order(endpoint: &str, default: &str, fallbacks: &[&str]) -> InOrder {
 /// The twins of `fallbacks` to try now, given the switch as read:
 /// [`crate::hosts::twins_to_try`] at this computer's clock.
 pub fn twins_now<'a>(fallbacks: &[&'a str], switch_on: bool) -> Vec<&'a str> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0);
-    crate::hosts::twins_to_try(fallbacks, switch_on, now)
+    crate::hosts::twins_to_try(fallbacks, switch_on, crate::hosts::unix_now())
 }
 
 /// Endpoints tried in order: the first is the one in use, the rest its
@@ -180,6 +176,10 @@ impl InOrder {
         send(last)
     }
 }
+
+#[cfg(test)]
+#[path = "control_hosts_redirect_gate_tests.rs"]
+mod redirect_gate;
 
 #[cfg(test)]
 mod tests {

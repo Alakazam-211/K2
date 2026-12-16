@@ -91,37 +91,47 @@ pub(super) fn script_version(bytes: &[u8]) -> Option<String> {
     })
 }
 
-/// True when a link's target is the k5 program (by its file name).
-pub(super) fn is_program_link(target: &Path) -> bool {
-    k2_client::cli_install::is_binary_target(target)
+/// True when a link in `dir` points at `program`, the k5 program beside
+/// the unit's daemon (K2's own k5 command switch makes such links): by
+/// the whole path, a relative target taken from `dir`, never by the file
+/// name alone (a link to another product's `k5-cli` is not this one).
+pub(super) fn is_program_link(dir: &Path, target: &Path, program: &Path) -> bool {
+    k2_client::cli_install::is_binary_target(target) && dir.join(target) == program
 }
 
-/// /usr/local/bin/<this brand's command>.
-pub(super) fn cmd_act(at: &At) -> Act {
+/// /usr/local/bin/<this brand's command>. `program`: the k5 program
+/// beside the unit's daemon.
+pub(super) fn cmd_act(at: &At, dir: &Path, program: &Path) -> Act {
     match at {
         At::Absent | At::Script => Act::Write,
-        At::Link(t) if is_program_link(t) => Act::Write,
-        At::Link(t) => Act::Refuse(format!("a link to {} (not the {CLI} command or program)", t.display())),
+        At::Link(t) if is_program_link(dir, t, program) => Act::Write,
+        At::Link(t) => Act::Refuse(format!("a link to {} (not the {CLI} command or this server's {CLI} program)", t.display())),
         At::Other(what) => Act::Refuse(what.clone()),
     }
 }
 
 /// /usr/local/bin/k2: a link to this brand's command.
-pub(super) fn alias_act(at: &At) -> Act {
+pub(super) fn alias_act(at: &At, dir: &Path, program: &Path) -> Act {
     match at {
         At::Absent | At::Script => Act::Link,
-        At::Link(t) if t.file_name().is_some_and(|n| n == CLI) => Act::Keep(format!("already runs {CLI}")),
-        At::Link(t) if is_program_link(t) => Act::Link,
+        At::Link(t) if t == Path::new(CLI) || *t == dir.join(CLI) => Act::Keep(format!("already runs {CLI}")),
+        At::Link(t) if is_program_link(dir, t, program) => Act::Link,
         At::Link(t) => Act::Keep(format!("a link to {}, left as it is", t.display())),
         At::Other(what) => Act::Keep(format!("{what}, left as it is")),
     }
 }
 
-/// ~/.local/bin/k2 and ~/.local/bin/<command>: only a copy of the CLI is
-/// replaced (by a link to the system command); anything else stays.
-pub(super) fn user_act(at: &At) -> Act {
+/// ~/.local/bin/k2 and ~/.local/bin/<command>: only a copy of the CLI the
+/// daemon user owns (its own uid and group, so the move back can put it
+/// back exactly as that user) is replaced, by a link to the system
+/// command; anything else stays.
+pub(super) fn user_act(at: &At, owner: Option<(u32, u32)>, user: (u32, u32)) -> Act {
     match at {
-        At::Script => Act::Link,
+        At::Script if owner == Some(user) => Act::Link,
+        At::Script => Act::Keep(match owner {
+            Some((u, g)) => format!("a copy of the CLI owned by {u}:{g}, not the daemon user's: left as it is"),
+            None => "a copy of the CLI: left as it is".to_string(),
+        }),
         _ => Act::Keep(String::new()),
     }
 }
@@ -141,6 +151,18 @@ pub(super) enum Now {
     Script { uid: u32, gid: u32 },
     Link(PathBuf),
 }
+
+/// What the move left at a path, as move.json records it: the move back
+/// changes a path only while it is still exactly this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Left {
+    /// A file: its sha256, owner, group and mode.
+    File { sha256: String, uid: u32, gid: u32, mode: u32 },
+    Link(PathBuf),
+}
+
+/// The mode the move gives the command it writes.
+pub(super) const CMD_MODE: u32 = 0o755;
 
 /// One path the move changes.
 #[derive(Debug, Clone)]
@@ -233,7 +255,7 @@ fn look(ctx: &Ctx, user: &User, by: Writer, p: &Path) -> Result<(At, Option<Was>
 /// /usr/local/bin isn't root's alone, when this program's CLI isn't the
 /// release's, or when something other than the CLI holds the command's
 /// name there.
-pub(super) fn plan(ctx: &Ctx, user: &User, version: &str) -> Step<Plan> {
+pub(super) fn plan(ctx: &Ctx, user: &User, version: &str, program: &Path) -> Step<Plan> {
     let script = own_script(version)?;
     let sys = ctx.at(SYS_BIN_REL);
     let cmd = sys.join(CLI);
@@ -257,7 +279,7 @@ pub(super) fn plan(ctx: &Ctx, user: &User, version: &str) -> Step<Plan> {
     let (uid, gid) = if users(&cmd_was) || alias.as_ref().is_some_and(|((_, w), _)| users(w)) { (user.uid, user.gid) } else { (ctx.me, egid()) };
     let mut places = Vec::new();
     let mut notes = Vec::new();
-    match (cmd_act(&cmd_at), cmd_was) {
+    match (cmd_act(&cmd_at, &sys, program), cmd_was) {
         (Act::Write, Some(was)) => places.push(Place { path: cmd.clone(), by: Writer::Root, was, now: Now::Script { uid, gid } }),
         (Act::Refuse(why), _) | (Act::Keep(why), _) => {
             return Err(vec![
@@ -268,7 +290,7 @@ pub(super) fn plan(ctx: &Ctx, user: &User, version: &str) -> Step<Plan> {
         _ => return Err(vec![format!("{} can't be saved. Nothing was changed.", cmd.display())]),
     }
     if let Some(((at, was), p)) = alias {
-        match (alias_act(&at), was) {
+        match (alias_act(&at, &sys, program), was) {
             (Act::Link, Some(was)) => places.push(Place { path: p, by: Writer::Root, was, now: Now::Link(PathBuf::from(CLI)) }),
             (Act::Keep(why), _) => notes.push(format!("{}: {why}", p.display())),
             _ => notes.push(format!("{}: left as it is", p.display())),
@@ -281,8 +303,14 @@ pub(super) fn plan(ctx: &Ctx, user: &User, version: &str) -> Step<Plan> {
         for name in names {
             let p = ub.join(name);
             let (at, was) = look(ctx, user, Writer::User, &p).map_err(fail)?;
-            if let (Act::Link, Some(was)) = (user_act(&at), was) {
-                places.push(Place { path: p, by: Writer::User, was, now: Now::Link(cmd.clone()) });
+            let owner = match &was {
+                Some(Was::File { uid, gid, .. }) => Some((*uid, *gid)),
+                _ => None,
+            };
+            match (user_act(&at, owner, (user.uid, user.gid)), was) {
+                (Act::Link, Some(was)) => places.push(Place { path: p, by: Writer::User, was, now: Now::Link(cmd.clone()) }),
+                (Act::Keep(why), _) if !why.is_empty() => notes.push(format!("{}: {why}", p.display())),
+                _ => {}
             }
         }
     }
@@ -314,8 +342,9 @@ fn root_link(dst: &Path, target: &Path) -> Result<(), String> {
     let (Some(dir), Some(name)) = (dst.parent(), dst.file_name()) else {
         return Err(format!("{}: no folder", dst.display()));
     };
-    let tmp = dir.join(format!(".{}.k5-move", name.to_string_lossy()));
-    let _ = std::fs::remove_file(&tmp);
+    let tmp = dir.join(format!(".{}{}", name.to_string_lossy(), fresh_suffix()));
+    // A new name: symlink fails if anything is there, and nothing that was
+    // there before is ever removed.
     std::os::unix::fs::symlink(target, &tmp).map_err(|e| format!("link {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, dst).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -323,9 +352,16 @@ fn root_link(dst: &Path, target: &Path) -> Result<(), String> {
     })
 }
 
-/// The daemon user's steps, in order; on a failure the temp is removed.
+/// A temp name's suffix no earlier run and no other program uses:
+/// `.k5-move.<pid>.<nanoseconds>`.
+fn fresh_suffix() -> String {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!(".k5-move.{}.{nanos}", std::process::id())
+}
+
+/// The daemon user's steps, in order; on a failure the temp (a fresh name
+/// the first step made, never a file that was there) is removed.
 fn user_steps(ctx: &Ctx, user: &User, tmp: &str, steps: &[(&str, Vec<&str>)]) -> Result<(), String> {
-    let _ = as_user(ctx, user, "rm", &["-f", "--", tmp]);
     for (tool, args) in steps {
         let r = as_user(ctx, user, tool, args);
         if !r.ok {
@@ -340,7 +376,7 @@ fn user_steps(ctx: &Ctx, user: &User, tmp: &str, steps: &[(&str, Vec<&str>)]) ->
 fn user_link(ctx: &Ctx, user: &User, dst: &Path, target: &Path) -> Result<(), String> {
     let d = dst.to_string_lossy().into_owned();
     let t = target.to_string_lossy().into_owned();
-    let tmp = format!("{d}.k5-move");
+    let tmp = format!("{d}{}", fresh_suffix());
     user_steps(ctx, user, &tmp, &[("ln", vec!["-s", "--", t.as_str(), tmp.as_str()]), ("mv", vec!["-f", "-T", "--", tmp.as_str(), d.as_str()])])
 }
 
@@ -361,9 +397,10 @@ fn user_file(ctx: &Ctx, user: &User, stage_dir: &Path, dst: &Path, bytes: &[u8],
     let _ = std::fs::remove_file(&src);
     write_new(&src, bytes, 0o644).map_err(|e| format!("write {}: {e}", src.display()))?;
     let (s, d) = (src.to_string_lossy().into_owned(), dst.to_string_lossy().into_owned());
-    let tmp = format!("{d}.k5-move");
+    let tmp = format!("{d}{}", fresh_suffix());
     let m = format!("{:o}", mode & 0o7777);
-    let r = user_steps(ctx, user, &tmp, &[("cp", vec!["--", s.as_str(), tmp.as_str()]), ("chmod", vec![m.as_str(), "--", tmp.as_str()]), ("mv", vec!["-f", "-T", "--", tmp.as_str(), d.as_str()])]);
+    // cp -n: the fresh name is never written through if something got there.
+    let r = user_steps(ctx, user, &tmp, &[("cp", vec!["-n", "--", s.as_str(), tmp.as_str()]), ("chmod", vec![m.as_str(), "--", tmp.as_str()]), ("mv", vec!["-f", "-T", "--", tmp.as_str(), d.as_str()])]);
     let _ = std::fs::remove_file(&src);
     r
 }
@@ -373,7 +410,7 @@ fn user_file(ctx: &Ctx, user: &User, stage_dir: &Path, dst: &Path, bytes: &[u8],
 pub(super) fn apply(ctx: &Ctx, user: &User, plan: &Plan) -> Result<(), String> {
     for p in &plan.places {
         match (&p.now, p.by) {
-            (Now::Script { uid, gid }, Writer::Root) => root_file(ctx, &p.path, &plan.script, 0o755, *uid, *gid)?,
+            (Now::Script { uid, gid }, Writer::Root) => root_file(ctx, &p.path, &plan.script, CMD_MODE, *uid, *gid)?,
             (Now::Link(t), Writer::Root) => root_link(&p.path, t)?,
             (Now::Link(t), Writer::User) => user_link(ctx, user, &p.path, t)?,
             (Now::Script { .. }, Writer::User) => return Err(format!("{}: the move writes the CLI only in {SYS_BIN_REL}", p.path.display())),
@@ -388,7 +425,11 @@ pub(super) fn save(sys: &Path, plan: &Plan) -> Step<String> {
     let mut items = Vec::new();
     for (i, p) in plan.places.iter().enumerate() {
         let by = if p.by == Writer::User { "user" } else { "root" };
-        let head = format!("\"path\":{},\"by\":{}", jstr(&p.path.to_string_lossy()), jstr(by));
+        let left = match &p.now {
+            Now::Script { uid, gid } => format!("\"now\":\"file\",\"nowSha256\":{},\"nowUid\":{uid},\"nowGid\":{gid},\"nowMode\":{CMD_MODE}", jstr(&sha_hex(&plan.script))),
+            Now::Link(t) => format!("\"now\":\"link\",\"nowTarget\":{}", jstr(&t.to_string_lossy())),
+        };
+        let head = format!("\"path\":{},\"by\":{},{left}", jstr(&p.path.to_string_lossy()), jstr(by));
         let item = match &p.was {
             Was::Absent => format!("{{{head},\"was\":\"absent\"}}"),
             Was::Link(t) => format!("{{{head},\"was\":\"link\",\"target\":{}}}", jstr(&t.to_string_lossy())),
@@ -409,6 +450,9 @@ pub(super) struct Back {
     pub(super) path: PathBuf,
     pub(super) by: Writer,
     pub(super) was: Was,
+    /// What the move left there: the move back changes the path only while
+    /// it is still exactly this.
+    pub(super) left: Left,
 }
 
 /// move.json's `commands` (none in a backup made before 0.47.6), each
@@ -434,6 +478,14 @@ pub(super) fn read_back(v: Option<&crate::out::json::Value>, sys: &Path) -> Step
             Some("user") => Writer::User,
             _ => return Err(bad("by")),
         };
+        let left = match s("now").as_deref() {
+            Some("link") => Left::Link(PathBuf::from(s("nowTarget").ok_or_else(|| bad("no nowTarget"))?)),
+            Some("file") => {
+                let (Some(sha256), Some(uid), Some(gid), Some(mode)) = (s("nowSha256"), n("nowUid"), n("nowGid"), n("nowMode")) else { return Err(bad("nowSha256/nowUid/nowGid/nowMode")) };
+                Left::File { sha256, uid, gid, mode }
+            }
+            _ => return Err(bad("now")),
+        };
         let was = match s("was").as_deref() {
             Some("absent") => Was::Absent,
             Some("link") => Was::Link(PathBuf::from(s("target").ok_or_else(|| bad("no target"))?)),
@@ -451,7 +503,7 @@ pub(super) fn read_back(v: Option<&crate::out::json::Value>, sys: &Path) -> Step
             }
             _ => return Err(bad("was")),
         };
-        out.push(Back { path, by, was });
+        out.push(Back { path, by, was, left });
     }
     Ok(out)
 }
@@ -473,18 +525,36 @@ pub(super) fn is_back(ctx: &Ctx, user: &User, b: &Back) -> bool {
     }
 }
 
+/// True when the path still holds exactly what the move left there (the
+/// link's target; the file's bytes by sha256, owner, group and mode).
+pub(super) fn is_as_left(ctx: &Ctx, user: &User, b: &Back) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(&b.path) else { return false };
+    match &b.left {
+        Left::Link(t) => m.file_type().is_symlink() && std::fs::read_link(&b.path).ok().as_ref() == Some(t),
+        Left::File { sha256, uid, gid, mode } => {
+            m.is_file()
+                && m.uid() == *uid
+                && m.gid() == *gid
+                && m.mode() & 0o7777 == *mode
+                && matches!(look(ctx, user, b.by, &b.path), Ok((_, Some(Was::File { bytes, .. }))) if sha_hex(&bytes) == *sha256)
+        }
+    }
+}
+
 /// Puts one path back: the line to say, and whether it is back (`false`
-/// only for a path the move made where there was nothing that now holds
-/// something else: it is left, and said). Such a path is removed only when
-/// it is a link or a copy of the CLI (what the move puts there).
+/// for a path someone changed after the move: it is left as it is, and
+/// said, never removed or overwritten).
 pub(super) fn restore(ctx: &Ctx, user: &User, stage_dir: &Path, b: &Back) -> Result<(String, bool), String> {
     let shown = b.path.display().to_string();
+    if !is_as_left(ctx, user, b) {
+        let left = match &b.left {
+            Left::Link(t) => format!("a link to {}", t.display()),
+            Left::File { .. } => format!("{PRODUCT}'s {CLI} CLI as the move wrote it"),
+        };
+        return Ok((format!("Left {shown} as it is: it changed after the move (the move left {left} there). Put it back by hand if you want it as it was before the move."), false));
+    }
     match (&b.was, b.by) {
         (Was::Absent, by) => {
-            let (at, _) = look(ctx, user, by, &b.path)?;
-            if !matches!(at, At::Link(_) | At::Script) {
-                return Ok((format!("Left {shown}: it isn't what the move put there."), false));
-            }
             match by {
                 Writer::Root => std::fs::remove_file(&b.path).map_err(|e| format!("remove {shown}: {e}"))?,
                 Writer::User => {
@@ -499,6 +569,11 @@ pub(super) fn restore(ctx: &Ctx, user: &User, stage_dir: &Path, b: &Back) -> Res
         (Was::Link(t), Writer::Root) => root_link(&b.path, t).map(|()| (format!("Restored {shown} \u{2192} {}.", t.display()), true)),
         (Was::Link(t), Writer::User) => user_link(ctx, user, &b.path, t).map(|()| (format!("Restored {shown} \u{2192} {}.", t.display()), true)),
         (Was::File { bytes, uid, gid, mode }, Writer::Root) => root_file(ctx, &b.path, bytes, *mode, *uid, *gid).map(|()| (format!("Restored {shown} from the backup."), true)),
+        // The daemon user can put back only a file of its own (the plan
+        // replaces no other): owner and group come with its copy.
+        (Was::File { uid, gid, .. }, Writer::User) if (*uid, *gid) != (user.uid, user.gid) => {
+            Ok((format!("Left {shown} as it is: it was owned by {uid}:{gid}, which the daemon user can't put back."), false))
+        }
         (Was::File { bytes, mode, .. }, Writer::User) => user_file(ctx, user, stage_dir, &b.path, bytes, *mode).map(|()| (format!("Restored {shown} from the backup."), true)),
     }
 }

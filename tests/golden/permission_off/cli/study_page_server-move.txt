@@ -93,8 +93,9 @@ GOING BACK
     every file is as saved.
     Nothing moved, so it is a binary swap: K2 ignores K5's
     keep-k2-home.json and runs on a database K5 changed (K5's migrations
-    only add to it; K2 logs what it doesn't know). The database copies stay
-    in <backup>/db/.
+    remove nothing K2 reads). The database copies stay in <backup>/db/:
+    they don't hold what K5 wrote after the move.
+    A command someone changed after the move is left as it is, and said.
 
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the

@@ -6,7 +6,7 @@ use super::super::{Ctx, User, FIXED_PATH};
 use super::*;
 use crate::out::json::Value;
 use crate::out::pylib::json::loads;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 fn k2_script(v: &str) -> Vec<u8> {
     format!("#!/bin/bash\n# K2 CLI\n\nK2_CLI_VERSION=\"{v}\"\necho k2\n").into_bytes()
@@ -30,27 +30,38 @@ fn a_copy_of_the_cli_is_known_by_its_first_line_and_version() {
 #[test]
 fn what_the_move_does_at_each_place() {
     let link = |t: &str| At::Link(PathBuf::from(t));
-    // /usr/local/bin/k5: written over nothing, a CLI copy or a link to the
-    // k5 program; anything else refuses the move.
-    assert_eq!(cmd_act(&At::Absent), Act::Write);
-    assert_eq!(cmd_act(&At::Script), Act::Write);
-    assert_eq!(cmd_act(&link("/home/k2/.local/bin/k5-cli")), Act::Write);
-    assert!(matches!(cmd_act(&link("/opt/other/k5")), Act::Refuse(w) if w.contains("/opt/other/k5")));
-    assert!(matches!(cmd_act(&At::Other("a folder".into())), Act::Refuse(w) if w == "a folder"));
+    let (dir, program) = (Path::new("/usr/local/bin"), Path::new("/home/k2/.local/bin/k5-cli"));
+    // /usr/local/bin/k5: written over nothing, a CLI copy or a link to this
+    // server's k5 program; anything else refuses the move.
+    assert_eq!(cmd_act(&At::Absent, dir, program), Act::Write);
+    assert_eq!(cmd_act(&At::Script, dir, program), Act::Write);
+    assert_eq!(cmd_act(&link("/home/k2/.local/bin/k5-cli"), dir, program), Act::Write);
+    assert!(matches!(cmd_act(&link("/opt/other/k5-cli"), dir, program), Act::Refuse(w) if w.contains("/opt/other/k5-cli")), "another product's k5-cli");
+    assert!(matches!(cmd_act(&link("/opt/other/k5"), dir, program), Act::Refuse(w) if w.contains("/opt/other/k5")));
+    assert!(matches!(cmd_act(&At::Other("a folder".into()), dir, program), Act::Refuse(w) if w == "a folder"));
     // /usr/local/bin/k2: a link to k5 over nothing, a CLI copy or a link to
-    // the k5 program; a link to k5 already is kept; anything else is left.
-    assert_eq!(alias_act(&At::Absent), Act::Link);
-    assert_eq!(alias_act(&At::Script), Act::Link);
-    assert_eq!(alias_act(&link("/home/k2/.local/bin/k5-cli")), Act::Link);
-    assert!(matches!(alias_act(&link("k5")), Act::Keep(w) if w.contains("already")));
-    assert!(matches!(alias_act(&link("/usr/local/bin/k5")), Act::Keep(w) if w.contains("already")));
-    assert!(matches!(alias_act(&link("/home/dev/K2/cli/k2")), Act::Keep(w) if w.contains("left as it is")));
-    assert!(matches!(alias_act(&At::Other("/usr/local/bin/k2 isn't a copy of the CLI".into())), Act::Keep(w) if w.contains("left as it is")));
-    // ~/.local/bin: only a CLI copy is replaced.
-    assert_eq!(user_act(&At::Script), Act::Link);
+    // this server's k5 program; a link to k5 already is kept; anything else
+    // (another product's k5-cli too) is left.
+    assert_eq!(alias_act(&At::Absent, dir, program), Act::Link);
+    assert_eq!(alias_act(&At::Script, dir, program), Act::Link);
+    assert_eq!(alias_act(&link("/home/k2/.local/bin/k5-cli"), dir, program), Act::Link);
+    assert!(matches!(alias_act(&link("k5"), dir, program), Act::Keep(w) if w.contains("already")));
+    assert!(matches!(alias_act(&link("/usr/local/bin/k5"), dir, program), Act::Keep(w) if w.contains("already")));
+    assert!(matches!(alias_act(&link("/opt/other/k5"), dir, program), Act::Keep(w) if w.contains("left as it is")), "a k5 elsewhere is not the command");
+    assert!(matches!(alias_act(&link("/opt/other/k5-cli"), dir, program), Act::Keep(w) if w.contains("left as it is")));
+    assert!(matches!(alias_act(&link("/home/dev/K2/cli/k2"), dir, program), Act::Keep(w) if w.contains("left as it is")));
+    assert!(matches!(alias_act(&At::Other("/usr/local/bin/k2 isn't a copy of the CLI".into()), dir, program), Act::Keep(w) if w.contains("left as it is")));
+    // ~/.local/bin: only a CLI copy the daemon user owns (uid and group).
+    let me = (1001, 1001);
+    assert_eq!(user_act(&At::Script, Some(me), me), Act::Link);
+    assert!(matches!(user_act(&At::Script, Some((0, 0)), me), Act::Keep(w) if w.contains("0:0")), "root's copy");
+    assert!(matches!(user_act(&At::Script, Some((1001, 27)), me), Act::Keep(w) if w.contains("1001:27")), "another group");
     for keep in [At::Absent, link("/home/k2/.local/bin/k5-cli"), link("/usr/local/bin/k5"), At::Other("x".into())] {
-        assert_eq!(user_act(&keep), Act::Keep(String::new()), "{keep:?}");
+        assert_eq!(user_act(&keep, None, me), Act::Keep(String::new()), "{keep:?}");
     }
+    // A relative link is taken from its folder.
+    assert!(is_program_link(Path::new("/home/k2/.local/bin"), Path::new("k5-cli"), program));
+    assert!(!is_program_link(Path::new("/usr/local/bin"), Path::new("k5-cli"), program));
 }
 
 #[test]
@@ -121,7 +132,11 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     let old = k2_script("0.46.19");
     write(&b.sys("k2"), &old, 0o755);
     write(&b.ub("k2"), &k2_script("0.46.18"), 0o700);
-    let made = plan(&b.ctx, &b.user, version).expect("plan");
+    // Files that happen to have the old temp names: never removed or
+    // written through (temps are fresh names now).
+    write(&b.ub("k2.k5-move"), b"someone's file", 0o600);
+    write(&b.sys(".k2.k5-move"), b"root's file", 0o600);
+    let made = plan(&b.ctx, &b.user, version, &b.ub("k5-cli")).expect("plan");
     let paths: Vec<&Path> = made.places.iter().map(|p| p.path.as_path()).collect();
     assert_eq!(paths, vec![b.sys(CLI).as_path(), b.sys(K2_NAME).as_path(), b.ub(K2_NAME).as_path()], "{made:?}");
     assert!(made.notes.is_empty(), "{:?}", made.notes);
@@ -138,12 +153,16 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     assert_eq!(std::fs::metadata(&cmd).expect("k5").permissions().mode() & 0o777, 0o755);
     assert_eq!(std::fs::read_link(b.sys(K2_NAME)).expect("k2 link"), PathBuf::from(CLI));
     assert_eq!(std::fs::read_link(b.ub(K2_NAME)).expect("user k2 link"), cmd);
+    assert_eq!(std::fs::read(b.ub("k2.k5-move")).expect("kept"), b"someone's file");
+    assert_eq!(std::fs::read(b.sys(".k2.k5-move")).expect("kept"), b"root's file");
+    let leftovers: Vec<String> = std::fs::read_dir(b.ub("")).expect("ls").chain(std::fs::read_dir(b.sys("")).expect("ls")).filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains(".k5-move.")).collect();
+    assert!(leftovers.is_empty(), "temps left behind: {leftovers:?}");
     for p in [b.sys(K2_NAME), b.ub(K2_NAME), cmd.clone()] {
         assert_eq!(std::fs::canonicalize(&p).expect("resolves"), std::fs::canonicalize(&cmd).expect("cmd"), "{}", p.display());
         assert_eq!(script_version(&std::fs::read(&p).expect("read")).as_deref(), Some(version), "{} runs K5's CLI", p.display());
     }
     // Run again: the plan now finds nothing more to do at the links.
-    let again = plan(&b.ctx, &b.user, version).expect("plan again");
+    let again = plan(&b.ctx, &b.user, version, &b.ub("k5-cli")).expect("plan again");
     assert_eq!(again.places.len(), 1, "only k5 itself is rewritten (same bytes): {again:?}");
     assert!(again.notes.iter().any(|n| n.contains("already runs")), "{:?}", again.notes);
 
@@ -153,17 +172,38 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     let backs = read_back(Some(&v), &sys_dir).expect("read back");
     assert_eq!(backs.len(), 3);
     assert!(backs.iter().all(|x| !is_back(&b.ctx, &b.user, x)), "every path changed");
+    assert!(backs.iter().all(|x| is_as_left(&b.ctx, &b.user, x)), "every path as the move left it");
     let stage = b.dir.join("stage");
     std::fs::create_dir(&stage).expect("mkdir");
     std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    // Someone repoints ~/.local/bin/k2 after the move: the move back leaves
+    // it as it is, says so, and puts the rest back.
+    let elsewhere = b.dir.join("elsewhere-k2");
+    std::fs::remove_file(b.ub(K2_NAME)).expect("rm");
+    std::os::unix::fs::symlink(&elsewhere, b.ub(K2_NAME)).expect("repoint");
     for x in &backs {
         let (line, back) = restore(&b.ctx, &b.user, &stage, x).expect("restore");
-        assert!(back, "{line}");
+        if x.path == b.ub(K2_NAME) {
+            assert!(!back && line.contains("changed after the move"), "{line}");
+        } else {
+            assert!(back, "{line}");
+        }
     }
+    assert_eq!(std::fs::read_link(b.ub(K2_NAME)).expect("still repointed"), elsewhere, "a link changed after the move is left");
+    let mine: Vec<&Back> = backs.iter().filter(|x| x.path != b.ub(K2_NAME)).collect();
+    assert!(mine.iter().all(|x| is_back(&b.ctx, &b.user, x)), "every other path is as it was");
+    // With it as the move left it, it goes back too (owner, group, mode).
+    std::fs::remove_file(b.ub(K2_NAME)).expect("rm");
+    std::os::unix::fs::symlink(&cmd, b.ub(K2_NAME)).expect("as left");
+    let user_k2 = backs.iter().find(|x| x.path == b.ub(K2_NAME)).expect("entry");
+    let (line, back) = restore(&b.ctx, &b.user, &stage, user_k2).expect("restore");
+    assert!(back, "{line}");
     assert!(backs.iter().all(|x| is_back(&b.ctx, &b.user, x)), "every path is as it was");
     assert!(std::fs::symlink_metadata(&cmd).is_err(), "k5 was not there before");
     assert_eq!(std::fs::read(b.sys(K2_NAME)).expect("k2"), old);
-    assert_eq!(std::fs::metadata(b.ub(K2_NAME)).expect("user k2").permissions().mode() & 0o777, 0o700);
+    let m = std::fs::metadata(b.ub(K2_NAME)).expect("user k2");
+    assert_eq!((m.permissions().mode() & 0o777, m.uid(), m.gid()), (0o700, b.user.uid, b.user.gid));
+    assert_eq!(std::fs::read(b.ub("k2.k5-move")).expect("kept"), b"someone's file");
     // A changed saved copy is refused before anything.
     std::fs::write(sys_dir.join("cmd-1"), b"tampered").expect("write");
     let e = read_back(Some(&v), &sys_dir).unwrap_err();
@@ -178,17 +218,28 @@ fn what_isnt_the_cli_is_refused_or_left() {
     let b = Server::new("refuse");
     let v = crate::embedded::SCRIPT_VERSION;
     write(&b.sys(CLI), b"\x7fELF another program", 0o755);
-    let e = plan(&b.ctx, &b.user, v).unwrap_err();
+    let e = plan(&b.ctx, &b.user, v, &b.ub("k5-cli")).unwrap_err();
     assert!(e[0].contains("isn't the") && e[1].contains("Nothing was changed."), "{e:?}");
     std::fs::remove_file(b.sys(CLI)).expect("rm");
     write(&b.sys(K2_NAME), b"#!/bin/sh\necho someone else's k2\n", 0o755);
     write(&b.ub(CLI), b"not a script", 0o755);
-    let p = plan(&b.ctx, &b.user, v).expect("plan");
+    let p = plan(&b.ctx, &b.user, v, &b.ub("k5-cli")).expect("plan");
     assert_eq!(p.places.len(), 1, "only k5: {p:?}");
+    // Another product's k5-cli is never taken for this server's program:
+    // at k5 it refuses the move, at k2 it is left.
+    std::fs::remove_file(b.sys(K2_NAME)).expect("rm");
+    std::os::unix::fs::symlink("/opt/other/k5-cli", b.sys(K2_NAME)).expect("link");
+    let p = plan(&b.ctx, &b.user, v, &b.ub("k5-cli")).expect("plan");
+    assert!(p.places.iter().all(|x| x.path != b.sys(K2_NAME)), "{p:?}");
+    assert!(p.notes.iter().any(|n| n.contains("/opt/other/k5-cli, left as it is")), "{:?}", p.notes);
+    std::os::unix::fs::symlink("/opt/other/k5-cli", b.sys(CLI)).expect("link");
+    let e = plan(&b.ctx, &b.user, v, &b.ub("k5-cli")).unwrap_err();
+    assert!(e[0].contains("/opt/other/k5-cli"), "{e:?}");
+    std::fs::remove_file(b.sys(CLI)).expect("rm");
     assert!(p.notes.iter().any(|n| n.contains("left as it is")), "{:?}", p.notes);
-    let e = plan(&b.ctx, &b.user, "0.0.1").unwrap_err();
+    let e = plan(&b.ctx, &b.user, "0.0.1", &b.ub("k5-cli")).unwrap_err();
     assert!(e[1].contains("release folder's own"), "{e:?}");
     std::fs::set_permissions(b.dir.join("usr/local/bin"), std::fs::Permissions::from_mode(0o777)).expect("chmod");
-    let e = plan(&b.ctx, &b.user, v).unwrap_err();
+    let e = plan(&b.ctx, &b.user, v, &b.ub("k5-cli")).unwrap_err();
     assert!(e[0].contains("The command folder") && e[1].contains("Nothing was changed."), "{e:?}");
 }

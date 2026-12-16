@@ -131,9 +131,12 @@ pub const FROM_K2_OPEN: bool = true;
 /// needed Xcode): a server keeps `~/.k2` in place, so the move reads
 /// nothing the bridge added (no successor note, no takeover marker, no
 /// handover). 0.46.18 to 0.46.21 have the same ptyd protocol (1), the
-/// same `daemon.toml`, `/boot-status` with `productName`, and K5's later
-/// migrations only add tables (a K2 put back by `--back-to-k2` runs on
-/// them, as 0.46.21 does). A K2 before 0.46.18 updates first.
+/// same `daemon.toml`, `/boot-status` with `productName`. K5's later
+/// migrations add tables, nullable or defaulted columns, indexes, triggers
+/// on its own new tables and a seed row, and remove or rename nothing an
+/// older K2 reads; the older runners skip names they don't know, so a K2
+/// put back by `--back-to-k2` runs on them, as 0.46.21 does (reviewed
+/// against v0.46.18 and v0.46.19). A K2 before 0.46.18 updates first.
 /// (`tests/linux/k5_server_move_e2e.sh` reads this line.)
 pub const SERVER_FROM: &str = "0.46.18";
 
@@ -241,7 +244,8 @@ pub fn help() -> String {
   restarts, waits for K2's version, and checks every file is as the backup
   has it. Nothing moved, so this is a binary swap: the daemon put back
   ignores keep-k2-home.json and runs on a database {PRODUCT} changed ({PRODUCT}'s
-  migrations only add to it). The database copies stay in <backup>/db/.
+  migrations remove nothing it reads). The database copies stay in
+  <backup>/db/: they don't hold what {PRODUCT} wrote after the move.
 
   --unit         the K2 daemon's system unit (default {DEFAULT_UNIT})
   --backup-dir   where the backup goes (default /var/backups/k2-to-k5/<time>)
@@ -1617,7 +1621,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let k5_home = k2_client::paths::k5_home_in(&user.home);
     let k5_there = std::fs::symlink_metadata(&k5_home).is_ok();
     check_homes(&k2_home, home_choice::k2_home_to_keep(&user.home), home_choice::decide(&user.home), k5_there, &k5_home)?;
-    let cmds = commands::plan(&ctx, &user, &rel.version)?;
+    let cmds = commands::plan(&ctx, &user, &rel.version, &k5cli_path)?;
     let k2_id = dev_ino(&k2_home);
     let helper_action = match &helper_now {
         Ok(m) if m.file_type().is_symlink() => "left alone (a link: your package manager owns it)",

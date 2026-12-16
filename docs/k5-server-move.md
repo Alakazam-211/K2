@@ -162,9 +162,13 @@ it. Run on a server that already matches the backup and runs K2, it says
 
 Nothing moved, so it is a binary swap: K2 ignores `keep-k2-home.json` (it
 stays, so a later move finds the decision made) and runs on a database K5
-changed (K5's migrations only add tables and columns; K2 logs the ones it
-doesn't know). The
-database copies stay in `<backup>/db/` (root's); restoring them (daemon
+changed. K5's migrations add tables, nullable or defaulted columns,
+indexes, triggers on its own new tables and a seed row; they remove or
+rename nothing an older K2 reads, and K2's migration runner skips names it
+doesn't know (0.46.20 and later also log them; 0.46.18 and 0.46.19 don't).
+A command the move changed (`/usr/local/bin/k2`, `/usr/local/bin/k5`,
+`~/.local/bin/k2`) that someone changed again after the move is left as it
+is, and the move back says so. The database copies stay in `<backup>/db/` (root's); restoring them (daemon
 stopped, then owned by the daemon user again) gives back the data as it was
 before the move, without what K5 wrote since.
 

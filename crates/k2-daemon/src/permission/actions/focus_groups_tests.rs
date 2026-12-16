@@ -66,6 +66,10 @@ fn the_three_cards_are_one_time_clicks_at_the_admin_floor_with_their_walls() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn create_a_member_cant_answer_the_owner_allow_makes_it_once() {
+    // Its logins live in ~/.k2/connect-users.json (and the server id in
+    // ~/.k2): hold a temp HOME for the whole test, so another test's HOME
+    // never moves under it (nightly soak, shuffled k2-daemon seeds 1–3).
+    let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
     k2_core::db::init_for_tests();
     let mgr = seed("fgcmgr");
@@ -99,6 +103,10 @@ async fn create_a_member_cant_answer_the_owner_allow_makes_it_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rename_an_admin_allow_renames_the_named_group_only() {
+    // Its logins live in ~/.k2/connect-users.json (and the server id in
+    // ~/.k2): hold a temp HOME for the whole test, so another test's HOME
+    // never moves under it (nightly soak, shuffled k2-daemon seeds 1–3).
+    let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
     k2_core::db::init_for_tests();
     let mgr = seed("fgrmgr");

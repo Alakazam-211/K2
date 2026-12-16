@@ -107,6 +107,10 @@ fn the_card_is_a_one_time_click_for_the_owner_person_with_its_wall() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_owner_allows_it_into_their_own_home_and_another_person_cant_answer() {
+    // Its logins live in ~/.k2/connect-users.json (and the server id in
+    // ~/.k2): hold a temp HOME for the whole test, so another test's HOME
+    // never moves under it (nightly soak, shuffled k2-daemon seeds 1–3).
+    let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
     k2_core::db::init_for_tests();
     let mgr = seed("hgmgr");

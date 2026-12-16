@@ -541,7 +541,8 @@ fn an_evicted_owner_is_never_served_again() {
         b.send(&Frame::new(None, hello)).unwrap();
         a.conn.send(&Frame::new(Some(99), spawn_req(&format!("late-{round}"), "sleep 30", false))).unwrap();
         assert!(matches!(b.recv().unwrap().body, Reply::Welcome { .. }));
-        a.conn.set_timeout(Some(Duration::from_secs(5))).unwrap();
+        // macOS refuses a timeout on a socket the host already closed.
+        let _ = a.conn.set_timeout(Some(Duration::from_secs(5)));
         let mut seen = Vec::new();
         while let Ok(f) = a.conn.recv() {
             seen.push(f.body);
@@ -672,7 +673,14 @@ fn a_timed_out_request_leaves_the_configured_timeout() {
     let mut cfg = h.config();
     cfg.timeout = Duration::from_secs(1);
     let host = Host::connect_or_launch(&cfg).unwrap();
-    let deaf = |name: &str| host.spawn(&SessionId::new(name).unwrap(), &sh("trap '' HUP; sleep 60")).unwrap();
+    // A child that ignores SIGHUP, once it does (a kill then waits out
+    // its grace).
+    let deaf = |name: &str| {
+        let key = host.spawn(&SessionId::new(name).unwrap(), &sh("trap '' HUP; echo armed; sleep 60")).unwrap();
+        let mut s = host.attach(&key, 0).unwrap();
+        read_until(&mut s, "armed");
+        key
+    };
     let first = deaf("first");
     // The kill answers after its 3 s grace: past the 1 s timeout.
     assert!(matches!(host.kill(&first, Duration::from_secs(3)), Err(Error::UnknownOutcome(_))));

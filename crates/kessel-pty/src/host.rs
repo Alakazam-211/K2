@@ -58,6 +58,7 @@
 //! worker thread can own a [`Stream`] while another drives the host.
 
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -928,7 +929,7 @@ impl Stream {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 // The descriptor was made non-blocking elsewhere: wait for
                 // data instead of ending a healthy stream.
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_readable(&self.data.stream),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_poll(&self.data.stream, libc::POLLIN),
                 // A broken transport is a detach, not an exit.
                 Err(_) => break 0,
             }
@@ -983,10 +984,24 @@ impl Input {
 
     /// Write as much of `bytes` as the session takes now, without waiting:
     /// `Ok(0)` when its input queue is full (the host's backpressure; try
-    /// again later). The stream's descriptor is left blocking, so its
-    /// reader is unaffected.
+    /// again later). The stream's reader is unaffected.
     pub fn try_send(&mut self, bytes: &[u8]) -> Result<usize, Error> {
-        match send(&self.sock, bytes, libc::MSG_DONTWAIT) {
+        // macOS blocks a Unix-socket send even with MSG_DONTWAIT; only the
+        // descriptor's own flag is honoured everywhere. It is set for this
+        // one send: the stream's reader, which shares the flag, waits out a
+        // WouldBlock it meets meanwhile instead of ending.
+        let fd = self.sock.as_raw_fd();
+        // SAFETY: fcntl on our own socket.
+        let fl = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if fl < 0 {
+            return Err(Error::UnknownOutcome(format!("input: {}", io::Error::last_os_error())));
+        }
+        // SAFETY: as above.
+        unsafe { libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK) };
+        let r = send_once(&self.sock, bytes, libc::MSG_DONTWAIT);
+        // SAFETY: as above; restores the flags read before.
+        unsafe { libc::fcntl(fd, libc::F_SETFL, fl) };
+        match r {
             Ok(n) => Ok(n),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(0),
             Err(e) => Err(Error::UnknownOutcome(format!("input: {e}"))),
@@ -1006,10 +1021,21 @@ impl Write for Input {
     }
 }
 
-/// `send(2)` with `flags`, never raising `SIGPIPE` (Linux `MSG_NOSIGNAL`;
-/// macOS sets `SO_NOSIGPIPE` on the socket, see [`no_sigpipe`]).
+/// A blocking `send(2)`: waits for room, even while another handle has
+/// the shared descriptor non-blocking for a moment ([`Input::try_send`]).
 fn send(sock: &UnixStream, buf: &[u8], flags: libc::c_int) -> io::Result<usize> {
-    use std::os::fd::AsRawFd;
+    loop {
+        match send_once(sock, buf, flags) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_poll(sock, libc::POLLOUT),
+            other => return other,
+        }
+    }
+}
+
+/// One `send(2)` with `flags`, never raising `SIGPIPE` (Linux
+/// `MSG_NOSIGNAL`; macOS sets `SO_NOSIGPIPE` on the socket, see
+/// [`no_sigpipe`]).
+fn send_once(sock: &UnixStream, buf: &[u8], flags: libc::c_int) -> io::Result<usize> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     let flags = flags | libc::MSG_NOSIGNAL;
     loop {
@@ -1030,7 +1056,6 @@ fn send(sock: &UnixStream, buf: &[u8], flags: libc::c_int) -> io::Result<usize> 
 fn no_sigpipe(sock: &UnixStream) {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
-        use std::os::fd::AsRawFd;
         let on: libc::c_int = 1;
         // SAFETY: setsockopt with a valid int option on our socket.
         unsafe {
@@ -1041,10 +1066,9 @@ fn no_sigpipe(sock: &UnixStream) {
     let _ = sock;
 }
 
-/// Block until `sock` is readable (or hung up).
-fn wait_readable(sock: &UnixStream) {
-    use std::os::fd::AsRawFd;
-    let mut p = libc::pollfd { fd: sock.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: one valid pollfd; an error or EINTR just means read again.
+/// Block until `sock` is ready for `events` (or hung up).
+fn wait_poll(sock: &UnixStream, events: libc::c_short) {
+    let mut p = libc::pollfd { fd: sock.as_raw_fd(), events, revents: 0 };
+    // SAFETY: one valid pollfd; an error or EINTR just means try again.
     unsafe { libc::poll(&mut p, 1, -1) };
 }

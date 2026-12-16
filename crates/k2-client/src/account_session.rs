@@ -26,8 +26,12 @@ pub const LEGACY_ACCOUNT_KEYCHAIN_SERVICE: &str =
 /// per-prompt reason string like osascript's `with prompt`), so a clear
 /// label is the only lever we have to explain what's being unlocked.
 /// Built from the brand's sign-in name (`names.login`), never spelled
-/// out; an item an older build labelled otherwise is relabelled when it
-/// is next read ([`crate::keychain_exact::move_to_exact`]).
+/// out. Every write of the item carries it ([`write_session_item`], the
+/// handover's write in `k5_bridge::receive`). An item an older build
+/// labelled otherwise is never rewritten for its label on a read: it reads
+/// as it is ([`read_session_item`]; items are found by service and
+/// account, never by label) and takes this label at its next write, the
+/// next token refresh.
 pub const ACCOUNT_KEYCHAIN_LABEL: &str = concat!(crate::login_name!(), " sign-in");
 /// CURRENT session layout (renderer double-prompt fix, `SESSION_BLOB_KEY`
 /// in `K2ConnectSection.tsx`): ONE keychain item under this account key
@@ -230,6 +234,35 @@ fn trimmed(bytes: Vec<u8>) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+/// How both readers of the sign-in item (`read_keychain_item` and
+/// `read_session_blob_for_handover`, macOS) read it. An item already on the
+/// narrow list is only read, whatever its label: no read deletes or
+/// rewrites it, so a crash or a second process mid-read can never lose a
+/// sign-in over a name. An item on an older list is moved to the narrow
+/// one, and that new item carries this build's label.
+pub fn read_session_item(
+    items: &dyn crate::keychain_exact::ExactItems,
+    service: &str,
+    account: &str,
+    paths: &[std::path::PathBuf],
+    read_old: &dyn Fn() -> Result<Option<Vec<u8>>, crate::keychain_exact::ExactError>,
+) -> Result<crate::keychain_exact::Moved, crate::keychain_exact::ExactError> {
+    crate::keychain_exact::move_to_exact(items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), paths, read_old)
+}
+
+/// The session write ([`try_write_account_session`]): the blob under
+/// this build's label ([`ACCOUNT_KEYCHAIN_LABEL`]), so an item an older
+/// build labelled otherwise takes the brand's name at its next write.
+pub fn write_session_item(
+    items: &dyn crate::keychain_exact::ExactItems,
+    service: &str,
+    account: &str,
+    sess: &AccountSession,
+    paths: &[std::path::PathBuf],
+) -> Result<(), crate::keychain_exact::ExactError> {
+    crate::keychain_exact::write_exact(items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), session_blob_json(sess).as_bytes(), paths)
+}
+
 /// Log a keychain problem once per process (the 60 s renewal retries; it
 /// never prompts).
 #[cfg(target_os = "macos")]
@@ -262,10 +295,10 @@ pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
             }
         };
     }
-    use crate::keychain_exact::{move_to_exact, Moved};
+    use crate::keychain_exact::Moved;
     let items = crate::macos_keychain_exact::MacItems::default();
     let paths = connect_trusted_paths();
-    match move_to_exact(&items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), &paths, &|| read_old_item(service, account)) {
+    match read_session_item(&items, service, account, &paths, &|| read_old_item(service, account)) {
         Ok(Moved::Missing) => None,
         Ok(Moved::AlreadyExact(b)) => trimmed(b),
         Ok(Moved::Moved(b)) => {
@@ -297,10 +330,10 @@ pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
 /// sign-in"). `Ok(None)`: no item. The caller wipes the bytes.
 #[cfg(target_os = "macos")]
 pub fn read_session_blob_for_handover() -> Result<Option<Vec<u8>>, String> {
-    use crate::keychain_exact::{move_to_exact, Moved};
+    use crate::keychain_exact::Moved;
     let (service, account) = (ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY);
     let items = crate::macos_keychain_exact::MacItems::default();
-    match move_to_exact(&items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), &connect_trusted_paths(), &|| read_old_item(service, account)) {
+    match read_session_item(&items, service, account, &connect_trusted_paths(), &|| read_old_item(service, account)) {
         Ok(Moved::Missing) => Ok(None),
         Ok(Moved::AlreadyExact(b)) | Ok(Moved::Moved(b)) | Ok(Moved::NotMoved(b, _)) => Ok(Some(b)),
         Ok(Moved::Lost(b, _)) => {
@@ -333,14 +366,7 @@ pub fn write_account_session(sess: &AccountSession) {
 #[cfg(target_os = "macos")]
 pub fn try_write_account_session(sess: &AccountSession) -> bool {
     let items = crate::macos_keychain_exact::MacItems::default();
-    match crate::keychain_exact::write_exact(
-        &items,
-        ACCOUNT_KEYCHAIN_SERVICE,
-        ACCOUNT_SESSION_BLOB_KEY,
-        Some(ACCOUNT_KEYCHAIN_LABEL),
-        session_blob_json(sess).as_bytes(),
-        &connect_trusted_paths(),
-    ) {
+    match write_session_item(&items, ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY, sess, &connect_trusted_paths()) {
         Ok(()) => true,
         Err(e) => {
             crate::log_debug!("[tunnel/lease] WARN: failed to persist the refresh token (service={ACCOUNT_KEYCHAIN_SERVICE}): {e}");
@@ -417,14 +443,19 @@ pub fn clear_account_session() {}
 mod label_tests {
     use std::path::PathBuf;
 
-    use super::ACCOUNT_KEYCHAIN_LABEL;
-    use crate::keychain_exact::fake::FakeItems;
-    use crate::keychain_exact::{check_exact, move_to_exact, write_exact, ExactItems, Moved};
+    use super::{read_session_item, write_session_item, AccountSession, ACCOUNT_KEYCHAIN_LABEL};
+    use crate::keychain_exact::fake::{security_tool_acl, FakeItems};
+    use crate::keychain_exact::{check_exact, write_exact, ExactItems, Moved};
 
     const SVC: &str = "dev.k2.test.connect";
+    const BLOB: &[u8] = b"{\"refreshToken\":\"t\",\"email\":\"alice@example.k2.dev\"}";
 
     fn paths() -> Vec<PathBuf> {
         vec![PathBuf::from("/Applications/Test.app/Contents/MacOS/k2"), PathBuf::from("/Applications/Test.app/Contents/Helpers/Test Daemon.app/Contents/MacOS/k2-daemon")]
+    }
+
+    fn writes(items: &FakeItems) -> Vec<String> {
+        items.calls.lock().expect("calls").iter().filter(|c| c.starts_with("add") || c.starts_with("delete")).cloned().collect()
     }
 
     /// The name macOS shows for the item is the brand's sign-in name,
@@ -434,16 +465,62 @@ mod label_tests {
         assert_eq!(ACCOUNT_KEYCHAIN_LABEL, format!("{} sign-in", crate::brand::LOGIN_NAME));
     }
 
-    /// An item an older build labelled otherwise reads as before and comes
-    /// out under the brand's label, same bytes, same narrow list.
+    /// An item an older build labelled otherwise reads as it is: same
+    /// bytes, its old label kept, nothing deleted or written.
     #[test]
-    fn guard_an_item_under_an_older_label_is_relabelled_on_read() {
+    fn guard_an_item_under_an_old_label_still_reads() {
         let items = FakeItems::new();
-        write_exact(&items, SVC, "session", Some("An older sign-in name"), b"{\"refreshToken\":\"t\",\"email\":\"alice@example.k2.dev\"}", &paths()).expect("write");
-        let m = move_to_exact(&items, SVC, "session", Some(ACCOUNT_KEYCHAIN_LABEL), &paths(), &|| panic!("an exact item isn't read the old way")).expect("read");
-        assert!(matches!(&m, Moved::AlreadyExact(b) if b.starts_with(b"{\"refreshToken\"")), "{m:?}");
-        assert_eq!(items.label(SVC, "session").expect("label").as_deref(), Some(ACCOUNT_KEYCHAIN_LABEL));
+        write_exact(&items, SVC, "session", Some("An older sign-in name"), BLOB, &paths()).expect("write");
+        items.calls.lock().expect("calls").clear();
+        let m = read_session_item(&items, SVC, "session", &paths(), &|| panic!("an exact item isn't read the old way")).expect("read");
+        assert_eq!(m, Moved::AlreadyExact(BLOB.to_vec()));
+        assert_eq!(items.label_of(SVC, "session").as_deref(), Some("An older sign-in name"), "the label is left as it was");
         let trusted = items.trusted(&paths()).expect("trusted");
         check_exact(&items.get(SVC, "session").expect("item").acl, &trusted).expect("still narrow");
+    }
+
+    /// No read deletes or rewrites the sign-in item, whatever label it
+    /// carries (none, an older one, this build's), read once or many times.
+    #[test]
+    fn guard_no_read_deletes_or_rewrites_the_item() {
+        for label in [None, Some("An older sign-in name"), Some(ACCOUNT_KEYCHAIN_LABEL)] {
+            let items = FakeItems::new();
+            write_exact(&items, SVC, "session", label, BLOB, &paths()).expect("write");
+            items.calls.lock().expect("calls").clear();
+            for _ in 0..3 {
+                let m = read_session_item(&items, SVC, "session", &paths(), &|| panic!("no old read")).expect("read");
+                assert_eq!(m, Moved::AlreadyExact(BLOB.to_vec()), "{label:?}");
+            }
+            assert_eq!(writes(&items), Vec::<String>::new(), "{label:?}: a read wrote");
+            assert_eq!(items.label_of(SVC, "session").as_deref(), label, "{label:?}");
+        }
+    }
+
+    /// The session write carries this build's label, so an item an older
+    /// build named otherwise takes it at the next token refresh.
+    #[test]
+    fn guard_the_session_write_sets_the_new_label() {
+        let items = FakeItems::new();
+        write_exact(&items, SVC, "session", Some("An older sign-in name"), BLOB, &paths()).expect("write");
+        let sess = AccountSession { refresh_token: "t2".into(), email: Some("alice@example.k2.dev".into()) };
+        write_session_item(&items, SVC, "session", &sess, &paths()).expect("write");
+        assert_eq!(items.label_of(SVC, "session").as_deref(), Some(ACCOUNT_KEYCHAIN_LABEL));
+        assert_eq!(items.get(SVC, "session").expect("item").data, super::session_blob_json(&sess).as_bytes());
+        // A fresh install's first write too.
+        let items = FakeItems::new();
+        write_session_item(&items, SVC, "session", &sess, &paths()).expect("write");
+        assert_eq!(items.label_of(SVC, "session").as_deref(), Some(ACCOUNT_KEYCHAIN_LABEL));
+    }
+
+    /// An item on an older access list is moved to the narrow one on a
+    /// read, as before; the new item it becomes carries this build's label.
+    #[test]
+    fn guard_an_item_moved_to_the_narrow_list_takes_the_new_label() {
+        let items = FakeItems::new();
+        let trusted = items.trusted(&paths()).expect("trusted");
+        items.put(SVC, "session", BLOB, security_tool_acl(&trusted));
+        let m = read_session_item(&items, SVC, "session", &paths(), &|| Ok(Some(BLOB.to_vec()))).expect("read");
+        assert_eq!(m, Moved::Moved(BLOB.to_vec()));
+        assert_eq!(items.label_of(SVC, "session").as_deref(), Some(ACCOUNT_KEYCHAIN_LABEL));
     }
 }

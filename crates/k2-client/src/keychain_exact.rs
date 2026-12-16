@@ -82,13 +82,6 @@ pub trait ExactItems: Send + Sync {
     fn add(&self, service: &str, account: &str, label: Option<&str>, data: &[u8], trusted: &[TrustedApp]) -> Result<(), ExactError>;
     /// The item's access list. `Ok(None)`: no item.
     fn access(&self, service: &str, account: &str) -> Result<Option<Vec<AclEntry>>, ExactError>;
-    /// The item's label, the name macOS shows for it in its keychain
-    /// dialog and in Keychain Access (`""`: none). Read without its data,
-    /// so it never asks. `Ok(None)`: no item, or a store that can't say
-    /// (nothing is relabelled then).
-    fn label(&self, _service: &str, _account: &str) -> Result<Option<String>, ExactError> {
-        Ok(None)
-    }
     /// `paths` as trusted applications (their designated requirements).
     fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError>;
     /// A requirement's text as the system writes it back (compiled, then
@@ -371,11 +364,6 @@ pub fn backup_account(account: &str) -> String {
 /// add leaves it), then write the new item and check it. The backup goes
 /// only after the new item checks out. When the backup write fails the
 /// old item stays and the caller keeps working with it.
-///
-/// An item that is already exact but carries another label than `label`
-/// (an older build's name for it) is written anew the same way, so the
-/// keychain dialog names it as this build does; it still reads as
-/// [`Moved::AlreadyExact`].
 pub fn move_to_exact(
     items: &dyn ExactItems,
     service: &str,
@@ -387,45 +375,21 @@ pub fn move_to_exact(
     match is_exact(items, service, account, paths)? {
         None => return Ok(Moved::Missing),
         Some(true) => {
-            let Some(b) = items.read(service, account)? else {
-                return Ok(Moved::Missing);
-            };
-            return Ok(relabel(items, service, account, label, paths, b));
+            return Ok(match items.read(service, account)? {
+                Some(b) => Moved::AlreadyExact(b),
+                None => Moved::Missing,
+            })
         }
         Some(false) => {}
     }
     let Some(old) = read_old()? else {
         return Ok(Moved::Missing);
     };
-    Ok(rewrite_with_backup(items, service, account, label, paths, old))
-}
-
-/// An item already exact but under another label (one an older build
-/// named, before the brand's own sign-in name): written anew with `label`
-/// the same safe way as a move, backup first. Anything short of a clean
-/// rewrite leaves the item as it was, readable; only a lost item is said.
-fn relabel(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, paths: &[PathBuf], held: Vec<u8>) -> Moved {
-    let Some(want) = label else {
-        return Moved::AlreadyExact(held);
-    };
-    match items.label(service, account) {
-        Ok(Some(now)) if now != want => {}
-        _ => return Moved::AlreadyExact(held),
-    }
-    match rewrite_with_backup(items, service, account, label, paths, held) {
-        Moved::Moved(b) | Moved::NotMoved(b, _) => Moved::AlreadyExact(b),
-        other => other,
-    }
-}
-
-/// Write `old` anew at the name with `label`, a narrow backup item first
-/// (see [`move_to_exact`]).
-fn rewrite_with_backup(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, paths: &[PathBuf], old: Vec<u8>) -> Moved {
     let _ = items.delete(service, PROBE_ACCOUNT);
     let backup = backup_account(account);
     if let Err(e) = write_exact(items, service, &backup, None, &old, paths) {
         let _ = items.delete(service, &backup);
-        return Moved::NotMoved(old, e.to_string());
+        return Ok(Moved::NotMoved(old, e.to_string()));
     }
     // The old value goes back (with the exact list) if the rewrite fails,
     // so a failed move never signs anyone out or loses a key.
@@ -433,13 +397,13 @@ fn rewrite_with_backup(items: &dyn ExactItems, service: &str, account: &str, lab
         let put_back = is_exact(items, service, account, paths).ok() == Some(Some(true)) && items.read(service, account).ok().flatten().as_deref() == Some(old.as_slice());
         if !put_back {
             // The backup is the only copy now: it stays.
-            return Moved::Lost(old, e.to_string());
+            return Ok(Moved::Lost(old, e.to_string()));
         }
         let _ = items.delete(service, &backup);
-        return Moved::NotMoved(old, e.to_string());
+        return Ok(Moved::NotMoved(old, e.to_string()));
     }
     let _ = items.delete(service, &backup);
-    Moved::Moved(old)
+    Ok(Moved::Moved(old))
 }
 
 /// The applications the K2 Connect sign-in item trusts: the running
@@ -499,11 +463,10 @@ pub mod fake {
         pub fail_add: Mutex<Vec<String>>,
         /// Accounts whose next add stores other bytes (the check fails).
         pub garble_add: Mutex<Vec<String>>,
-        /// Each item's label, as the last add gave it (an item put in
-        /// with [`FakeItems::put`] has none: `""`).
+        /// Each item's label, as its add gave it (an item put in with
+        /// [`FakeItems::put`] has none). Tests read it with
+        /// [`FakeItems::label_of`]; nothing in the writer reads a label.
         pub labels: Mutex<HashMap<(String, String), String>>,
-        /// Accounts whose label can't be read (some macOS paths refuse it).
-        pub fail_label: Mutex<Vec<String>>,
     }
 
     /// The access list a fresh item made for `trusted` has.
@@ -547,11 +510,18 @@ pub mod fake {
         }
 
         pub fn put(&self, service: &str, account: &str, data: &[u8], acl: Vec<AclEntry>) {
+            self.labels.lock().expect("fake").remove(&(service.to_string(), account.to_string()));
             self.items.lock().expect("fake").insert((service.into(), account.into()), FakeItem { data: data.to_vec(), acl });
         }
 
         pub fn get(&self, service: &str, account: &str) -> Option<FakeItem> {
             self.items.lock().expect("fake").get(&(service.to_string(), account.to_string())).cloned()
+        }
+
+        /// The label the item at the name was added with. `None`: no item,
+        /// or one added with no label.
+        pub fn label_of(&self, service: &str, account: &str) -> Option<String> {
+            self.labels.lock().expect("fake").get(&(service.to_string(), account.to_string())).cloned()
         }
 
         /// Requirement text the fake gives a path.
@@ -611,17 +581,6 @@ pub mod fake {
 
         fn access(&self, service: &str, account: &str) -> Result<Option<Vec<AclEntry>>, ExactError> {
             Ok(self.get(service, account).map(|i| i.acl))
-        }
-
-        fn label(&self, service: &str, account: &str) -> Result<Option<String>, ExactError> {
-            let key = (service.to_string(), account.to_string());
-            if self.fail_label.lock().expect("fake").iter().any(|a| a == account) {
-                return Err(ExactError::Status { op: "label", status: -25300 });
-            }
-            if !self.items.lock().expect("fake").contains_key(&key) {
-                return Ok(None);
-            }
-            Ok(Some(self.labels.lock().expect("fake").get(&key).cloned().unwrap_or_default()))
         }
 
         fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError> {
@@ -826,71 +785,6 @@ mod tests {
         let it = items.get(SVC, "session").expect("old item stays");
         assert_eq!((it.data, it.acl), (b"blob".to_vec(), old_acl));
         assert!(items.get(SVC, PROBE_ACCOUNT).is_none());
-    }
-
-    /// The label macOS shows in its dialog follows the build: an exact item
-    /// an older build named otherwise is written anew under this build's
-    /// label, same bytes, same narrow list.
-    #[test]
-    fn guard_an_exact_item_under_an_old_label_is_relabelled() {
-        let items = FakeItems::new();
-        write_exact(&items, SVC, "session", Some("Old Connect sign-in"), b"blob", &paths()).expect("write");
-        items.calls.lock().expect("calls").clear();
-        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("an exact item isn't read the old way")).expect("move");
-        assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
-        assert_eq!(items.label(SVC, "session").expect("label").as_deref(), Some("Acme Account sign-in"));
-        let it = items.get(SVC, "session").expect("item");
-        assert_eq!(it.data, b"blob");
-        check_exact(&it.acl, &trusted()).expect("narrow");
-        assert!(items.get(SVC, &backup_account("session")).is_none(), "the backup goes once the new item checks out");
-        // Backed up first, then rewritten.
-        let calls = items.calls.lock().expect("calls").clone();
-        let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("no {c} in {calls:?}"));
-        assert!(at("add session.backup") < at("delete session"), "{calls:?}");
-        assert!(at("delete session") < at("add session"), "{calls:?}");
-    }
-
-    /// Under the right label already: nothing is written or deleted.
-    #[test]
-    fn guard_an_exact_item_under_the_right_label_is_left_alone() {
-        let items = FakeItems::new();
-        write_exact(&items, SVC, "session", Some("Acme Account sign-in"), b"blob", &paths()).expect("write");
-        items.calls.lock().expect("calls").clear();
-        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("no old read")).expect("move");
-        assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
-        assert!(!items.calls.lock().expect("calls").iter().any(|c| c.starts_with("add") || c.starts_with("delete")), "nothing rewritten");
-    }
-
-    /// A label that can't be read (some macOS paths refuse it): the item is
-    /// left as it is and the sign-in reads on, with no error to the person.
-    #[test]
-    fn guard_an_unreadable_label_leaves_the_item_alone_and_says_nothing() {
-        let items = FakeItems::new();
-        write_exact(&items, SVC, "session", Some("Old Connect sign-in"), b"blob", &paths()).expect("write");
-        items.fail_label.lock().expect("hook").push("session".into());
-        items.calls.lock().expect("calls").clear();
-        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("no old read")).expect("no error");
-        assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
-        assert!(!items.calls.lock().expect("calls").iter().any(|c| c.starts_with("add") || c.starts_with("delete")), "nothing touched");
-        assert_eq!(items.labels.lock().expect("fake").get(&(SVC.to_string(), "session".to_string())).map(String::as_str), Some("Old Connect sign-in"));
-    }
-
-    #[test]
-    fn guard_no_label_asked_or_a_failed_relabel_leaves_the_item_as_it_was() {
-        let items = FakeItems::new();
-        write_exact(&items, SVC, "kek", None, b"the-key", &paths()).expect("write");
-        items.calls.lock().expect("calls").clear();
-        let m = move_to_exact(&items, SVC, "kek", None, &paths(), &|| panic!("no old read")).expect("move");
-        assert_eq!(m, Moved::AlreadyExact(b"the-key".to_vec()));
-        assert!(!items.calls.lock().expect("calls").iter().any(|c| c.starts_with("add")), "no label asked: never rewritten");
-        // The backup write fails: the item stays, under its old label.
-        let items = FakeItems::new();
-        write_exact(&items, SVC, "session", Some("Old Connect sign-in"), b"blob", &paths()).expect("write");
-        items.fail_add.lock().expect("hook").push(backup_account("session"));
-        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("no old read")).expect("move");
-        assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
-        assert_eq!(items.get(SVC, "session").expect("kept").data, b"blob");
-        assert_eq!(items.label(SVC, "session").expect("label").as_deref(), Some("Old Connect sign-in"));
     }
 
     #[test]

@@ -292,6 +292,22 @@ fn the_whole_handover_writes_k5s_items_by_delete_add_check() {
     assert!(saw.ack.is_none(), "{:?}", saw.ack);
 }
 
+/// The sign-in item lands under this build's label (the brand's sign-in
+/// name), so nothing has to relabel it later; the other items carry none.
+#[test]
+fn guard_the_handover_writes_the_sign_in_under_the_new_label() {
+    let env = TestEnv::new();
+    let k2 = k2_serves(&env, good_header(), good_items());
+    let mut r = Receiver::new(&env);
+    r.start().expect("start");
+    assert_eq!(env.items.label_of("dev.k5.connect.account", "session").as_deref(), Some(crate::account_session::ACCOUNT_KEYCHAIN_LABEL));
+    for (service, account) in [("dev.k5.connect.host-token", "host-a"), ("dev.k5.connect.host-password", "host-a"), ("dev.k5.voice.device", "device-1")] {
+        assert_eq!(env.items.label_of(service, account), None, "{service}/{account}");
+    }
+    drop(r);
+    k2.join().unwrap();
+}
+
 #[test]
 fn a_bundle_with_no_vault_key_writes_only_the_retire_secret() {
     let env = TestEnv::new();

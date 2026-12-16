@@ -582,7 +582,10 @@ impl<'a> Receiver<'a> {
             let readers = self.env.readers().pinned(p.reader);
             let bound = p.bind_origin.as_deref().map(|o| bound_secret(o, frame.secret(p.entry)));
             let data: &[u8] = bound.as_deref().map(|v| v.as_slice()).unwrap_or_else(|| frame.secret(p.entry));
-            if let Err(e) = write_exact_pinned(self.env.items(), &p.service, &p.account, None, data, &readers, ReadBack::AccessOnly) {
+            // The sign-in item lands under this build's label, the one its
+            // own session writes use: nothing ever relabels it later.
+            let label = (checked.connect_entry == Some(p.entry)).then_some(crate::account_session::ACCOUNT_KEYCHAIN_LABEL);
+            if let Err(e) = write_exact_pinned(self.env.items(), &p.service, &p.account, label, data, &readers, ReadBack::AccessOnly) {
                 let why = write_error(&p.service, &p.account, &e);
                 self.undo_written();
                 let _ = write_header(&mut stream, json!({"v": PROTOCOL_V, "result": super::records::ACK_REFUSED, "reason": why.reason, "counts": {}}));

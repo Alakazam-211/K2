@@ -86,6 +86,11 @@ beforeEach(() => {
 
 afterEach(() => cleanup())
 
+/** Reset all and the settings file are in Advanced (0.47.6). */
+function openAdvanced(): void {
+  act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+}
+
 function row(id: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-settings-id="${id}"]`)
   if (!el) throw new Error(`no row ${id}`)
@@ -104,7 +109,8 @@ describe('Settings → General', () => {
     const groups = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     // "You" always has Your timezone, so it is never a bare heading even
     // when Your account is hidden (a Member, or no owner-linked accounts).
-    expect(groups).toEqual([PRODUCT_NAME, 'Text', 'This computer', 'You', 'Send feedback', 'Saved settings'])
+    // Saved settings is in Advanced since 0.47.6; Troubleshooting is last.
+    expect(groups).toEqual([PRODUCT_NAME, 'Text', 'This computer', 'You', 'Send feedback', 'Troubleshooting'])
     expect(within(row('general.owner-timezone')).getByLabelText('Your timezone')).toBeTruthy()
     await waitFor(() => expect(row('general.app-version').textContent).toContain('Version 0.46.11.'))
     if (K5_CLI_IS_DEFAULT) {
@@ -319,6 +325,7 @@ describe('Settings → General', () => {
 
   it('Reset is quiet at rest, asks first (destructive, owner only), then says so on the row and in a toast', async () => {
     render(<GeneralSection />)
+    openAdvanced()
     const button = within(row('general.reset-all')).getByRole('button', { name: 'Reset…' })
     // Present but quiet: an outline with an error label, red only under the pointer.
     expect(button.className).toContain('text-[var(--color-status-error-text)]')
@@ -408,6 +415,7 @@ describe('Settings → General', () => {
   it('Reset cancelled changes nothing; a refused reset says why on the row', async () => {
     confirm.mockResolvedValueOnce(false)
     render(<GeneralSection />)
+    openAdvanced()
     const button = within(row('general.reset-all')).getByRole('button', { name: 'Reset…' })
     await act(async () => {
       fireEvent.click(button)

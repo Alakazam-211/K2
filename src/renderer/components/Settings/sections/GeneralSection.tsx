@@ -100,6 +100,7 @@ import {
 import { HealthWord, StatusDot, type HealthTone } from './ConnectionsParts'
 import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SendFeedbackRows } from './SendFeedbackRows'
+import { HideWhenEmpty } from '../controls/HideWhenEmpty'
 import { CLI_ALIASES, CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
 import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
 import { keepRunningInCog, keepRunningOnLocal, LOCAL_SETTINGS_IO, type SettingsIo } from './keep-running'
@@ -123,7 +124,7 @@ export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'Server', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
   { id: 'general.auto-update-checks', section: 'general', group: 'Server', label: 'Check for updates automatically', description: 'Look for a new version every few hours and say when one is ready. This computer only.', keywords: ['update', 'automatic', 'auto', 'check', 'disable', 'background'] },
   ...(K5_CLI_IS_DEFAULT ? [] : [CLI_VERSION_ENTRY]),
-  { id: 'general.git-tools', section: 'general', group: 'Server', label: 'Git', description: "Whether git works on this server. On a Mac without Apple's command line tools, install them in one click (no Xcode needed)", keywords: ['git', 'xcode', 'xcode-select', 'command line tools', 'clt', 'developer tools', 'install', 'apple', 'homebrew', 'apt'] },
+  { id: 'general.git-tools', section: 'general', group: 'Advanced', label: 'Git', description: "Whether git works on this server. On a Mac without Apple's command line tools, install them in one click (no Xcode needed)", keywords: ['git', 'xcode', 'xcode-select', 'command line tools', 'clt', 'developer tools', 'install', 'apple', 'homebrew', 'apt'] },
   { id: 'general.release-notes', section: 'general', group: 'Server', label: 'Release notes', description: "What's new in this version and the ones before it", keywords: ['release notes', 'whats new', 'changelog', 'changes', 'new'] },
   { id: 'general.start-page', section: 'general', group: 'Server', label: 'Start page', description: `The page ${PRODUCT_NAME} opens on: Home or Agents. This computer only.`, keywords: ['start', 'startup', 'launch', 'open', 'default page', 'home', 'agents', 'workspaces', 'landing'] },
   { id: 'general.font-family', section: 'general', group: 'Server', label: 'Font family', description: `The font ${PRODUCT_NAME} uses for code and text. Same setting as Editors / Fonts → Code`, keywords: ['font', 'typeface', 'family', 'text', 'monospace'] },
@@ -135,8 +136,8 @@ export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.devtools', section: 'general', group: 'Server', label: 'Developer tools', description: 'Opens the web inspector for this window, for troubleshooting. This computer only.', keywords: ['devtools', 'developer', 'console', 'inspect', 'inspector', 'debug', 'network', 'logs'] },
   { id: 'general.owner-timezone', section: 'general', group: 'Server', label: 'Your timezone', description: "What a reminder's \"13:00\" and a mail check window mean on this server. Empty: the server's own clock", keywords: ['timezone', 'time zone', 'zone', 'clock', 'reminder', 'heartbeat', 'schedule', 'mail', 'check window', 'utc'] },
   { id: 'general.your-account', section: 'general', group: 'Server', label: 'Your account', description: 'The login on your phone or laptop that counts as you', keywords: ['account', 'login', 'owner', 'you', 'me', 'this is me', 'linked', 'phone', 'laptop', 'connect', 'identity'] },
-  { id: 'general.config-location', section: 'general', group: 'Server', label: 'Settings file', description: '~/.k2/settings.json, where this server keeps its settings', keywords: ['settings', 'config', 'location', 'path', 'file', 'json'] },
-  { id: 'general.reset-all', section: 'general', group: 'Server', label: 'Reset all settings', description: "Put this server's settings back to their defaults. Workspaces, agents, chats and files stay. Owner only.", keywords: ['reset', 'defaults', 'factory', 'restore'] },
+  { id: 'general.config-location', section: 'general', group: 'Advanced', label: 'Settings file', description: '~/.k2/settings.json, where this server keeps its settings', keywords: ['settings', 'config', 'location', 'path', 'file', 'json'] },
+  { id: 'general.reset-all', section: 'general', group: 'Advanced', label: 'Reset all settings', description: "Put this server's settings back to their defaults. Workspaces, agents, chats and files stay. Owner only.", keywords: ['reset', 'defaults', 'factory', 'restore'] },
   { id: 'general.daemon', section: 'general', group: 'Advanced', label: `${PRODUCT_NAME} server`, description: 'The background service that runs agents, terminals and heartbeats: its status, restart and log', keywords: ['server', 'daemon', 'background', 'launchd', 'persistent', 'lid', 'sleep', 'wake', 'agent', 'log', 'restart'] },
   { id: 'general.keep-daemon-on-quit', section: 'general', group: 'Advanced', label: 'Keep server running when the window is closed', description: 'On: the red close button hides the window and agents keep running. Off: it quits everything. Cmd+Q always quits.', keywords: ['daemon', 'server', 'agent', 'companion', 'close', 'red button', 'window', 'hide', 'background', 'persistent'] },
   { id: 'general.agents-survive-restarts', section: 'general', group: 'Advanced', label: 'Agents keep running through updates and restarts', description: `Agent sessions keep running when ${PRODUCT_NAME} updates, restarts or crashes. On by default. Works on macOS and Linux.`, keywords: ['agents', 'survive', 'restart', 'update', 'crash', 'keep', 'running', 'ptyd', 'session', 'terminal'] },
@@ -287,70 +288,58 @@ export function GeneralSection(): React.JSX.Element {
 
 function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
   // An update on offer (or ready) is the page's one primary action; the
-  // k2 command's Install steps back to a plain button meanwhile.
+  // command's Install steps back to a plain button meanwhile.
   const updateStatus = useUpdateStore((s) => s.status)
   const updateOffered = webFeatures.appUpdater && (updateStatus === 'available' || updateStatus === 'ready')
-  const resetAll = useCogPart('general', 'reset-all')
+  // Most used first (0.47.6); rare or risky rows are in Advanced or Troubleshooting.
   return (
     <>
-      <SettingsGroup title={PRODUCT_NAME} card>
+      <SettingsGroup title={PRODUCT_NAME} card testId="general-app-card">
         <AppVersionRow isRemote={isRemote} />
+        {/* Re-open the "What's new" popup (0.38.7: it shows itself once after an update). */}
+        <WhatsNewRow />
         {webFeatures.appUpdater && <AutoUpdateChecksRow />}
         {/* Brand k5: only an "Add to PATH" row, and only when it's missing. */}
         {K5_CLI_IS_DEFAULT ? <CliPathRow primary={!updateOffered} /> : <CLIVersionRow primary={!updateOffered} />}
-        {/* Git (0.46.4): the server's git, and on a Mac without Apple's
-            command line tools the one-click install. Daemon-owned state. */}
-        <GitToolsRow primary={!updateOffered} />
-        {/* Re-open the "What's new" popup for the current version. Pairs
-            with the auto-show on first launch after an update (0.38.7). */}
-        <WhatsNewRow />
+        {/* Git (0.46.4, daemon-owned) while it needs action; healthy, it's in Advanced. */}
+        <GitToolsRow primary={!updateOffered} only="needs-action" />
       </SettingsGroup>
 
-      {/* App font (0.45.7): the same setting as Editors / Fonts → Code,
-          below the app and CLI versions. It lives in the
-          server's settings (a reset puts it back), so it has its own card
-          rather than sitting under "This computer". */}
+      {/* App font (0.45.7): the same setting as Editors / Fonts → Code, saved
+          on the server (a reset puts it back), so not under "This computer". */}
       <SettingsGroup title="Text" hint="Same setting as Editors / Fonts → Code, saved on the server." card>
         <AppFontRows where="general" />
       </SettingsGroup>
 
-      <SettingsGroup title="This computer" hint="These apply on this computer only." card>
-        {/* Hover copy icon beside chat links: next to
-            the font card, off by default, this computer only. */}
-        <ChatLinkCopyRow />
-        <HoverTipsRow />
-        {/* The Home | Server top bar (on by default, 0.47.5); off: the
-            earlier bar. Only where the bar can apply. */}
-        <HomeServerBarRow />
-        {/* macOS browser underlay (0.46.17): one click back to the previous
-            behaviour. Renders nothing off macOS. */}
-        <BrowserLayeringRow />
+      <SettingsGroup title="This computer" hint="These apply on this computer only." card testId="general-this-computer-card">
         <StartPageRow />
-        {/* Desktop only: open the web inspector (prod + debug) for
-            diagnosing remote freezes / network. Pref is thin-client
-            localStorage. */}
-        {webFeatures.appDevTools && <DevToolsRow />}
+        <HoverTipsRow />
+        <ChatLinkCopyRow />
       </SettingsGroup>
 
-      {/* You: your timezone (daemon-owned; what a reminder's "13:00" and a
-          mail check window mean), then your Connect account (0.46.0;
-          it was the "This is me (owner)" checkbox on Admin
-          Access). The timezone row is always there, so a Member, or a server
-          without owner-linked accounts, still sees a card, never a bare
-          heading. */}
+      {/* Your timezone (daemon-owned) is always there, so the card is never
+          a bare heading; then your Connect account (0.46.0). */}
       <SettingsGroup title="You" card>
         <OwnerTimezoneRow />
         <YourAccountRow />
       </SettingsGroup>
 
-      {/* Send feedback to K2 (prd-k2-product-feedback-v1, 0.46.11): this
-          person's remembered choice; the owner's and admins' switches. */}
+      {/* Send feedback (prd-k2-product-feedback-v1, 0.46.11): this person's
+          remembered choice; the owner's and admins' switches. */}
       <SendFeedbackRows />
 
-      <SettingsGroup title="Saved settings" card>
-        <ConfigLocationRow />
-        {resetAll && <ResetAllRow />}
-      </SettingsGroup>
+      {/* This computer, rarely needed, every role: the inspector (remote
+          freezes) and the two switches back to earlier behaviour. Each row
+          keeps its own gates; the card hides when none shows (web). */}
+      <HideWhenEmpty testId="general-troubleshooting">
+        <SettingsGroup title="Troubleshooting" hint="These apply on this computer only." card>
+          {webFeatures.appDevTools && <DevToolsRow />}
+          {/* The Home | Server top bar (on by default, 0.47.5); off: the earlier bar. */}
+          <HomeServerBarRow />
+          {/* macOS browser underlay (0.46.17); renders nothing off macOS. */}
+          <BrowserLayeringRow />
+        </SettingsGroup>
+      </HideWhenEmpty>
     </>
   )
 }
@@ -358,23 +347,28 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
 function ServerTab(): React.JSX.Element {
   const panelOn = profilePanelOn()
   const windowIsLocal = useConnectHostStore((s) => s.activeHost) === 'local'
+  const resetAll = useCogPart('general', 'reset-all')
   return (
     <>
       <SettingsGroup
         title={`${PRODUCT_NAME} server`}
         hint={`The background service that runs agents, terminals, heartbeats and ${PRODUCT_NAME} Companion.`}
         card
+        testId="general-server-card"
       >
         <DaemonRow />
-        {keepRunningInCog(panelOn, windowIsLocal) && <KeepDaemonOnQuitRow local={keepRunningOnLocal(panelOn)} />}
         <AgentsSurviveRestartsRow />
-        {/* "Get beta updates" (the server's betaUpdates): hides itself on a
-            server without a beta channel or the route. */}
-        <BetaUpdatesRow scope={primaryScope()} />
-        {/* Brand k5: "Use the old k2 shell script", the owner's way back
-            from the k5 program (nothing for anyone else). */}
-        {K5_CLI_IS_DEFAULT && <ShellScriptRow scope={primaryScope()} />}
+        {keepRunningInCog(panelOn, windowIsLocal) && <KeepDaemonOnQuitRow local={keepRunningOnLocal(panelOn)} />}
+        <GitToolsRow only="ready" />
       </SettingsGroup>
+      {/* "Get beta updates" (none without a beta channel) and, brand k5, the
+          owner's way back to the shell script. Hides when empty. */}
+      <HideWhenEmpty testId="general-versions">
+        <SettingsGroup title="Versions" hint={`Which releases this server takes, and what the ${CLI_NAME} command runs.`} card>
+          <BetaUpdatesRow scope={primaryScope()} />
+          {K5_CLI_IS_DEFAULT && <ShellScriptRow scope={primaryScope()} />}
+        </SettingsGroup>
+      </HideWhenEmpty>
       <SettingsGroup title="Permissions" card>
         <ClonePersonalComputersRow scope={primaryScope()} />
         {/* 0.47.1 (prd-agent-toolchains-v1 §2.7): owner only; hides itself
@@ -387,6 +381,11 @@ function ServerTab(): React.JSX.Element {
       {/* Brand k2: New k5 command (Beta), the owner's switch in an Early
           features card, shown to the owner only (nothing for anyone else). */}
       {K5_CLI_FACE === 'beta' && <K5CliBetaRow scope={primaryScope()} />}
+      {/* Last: the settings file, and Reset all (risky, Owner only). */}
+      <SettingsGroup title="Saved settings" card testId="general-saved-settings">
+        <ConfigLocationRow />
+        {resetAll && <ResetAllRow />}
+      </SettingsGroup>
     </>
   )
 }

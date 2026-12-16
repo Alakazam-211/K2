@@ -71,13 +71,16 @@ const UPDATE_SEARCH = [
   'general.app-version',
   'general.auto-update-checks',
   ...CLI_ROW,
-  'general.git-tools',
   'general.release-notes',
   'general.restart-host',
   'general.update-host',
 ]
-// The former Server tab's rows that are always drawn.
-const ADVANCED_ROWS = ['general.daemon', 'general.agents-survive-restarts', 'general.clone-personal-computers']
+// Advanced's rows that are always drawn: the former Server tab's, and (0.47.6)
+// the settings file and Reset all.
+const ADVANCED_ROWS = ['general.daemon', 'general.agents-survive-restarts', 'general.clone-personal-computers', 'general.config-location']
+// Rows that moved into Advanced in 0.47.6: search sends them there, and a
+// Member finds none. Git shows on the first tab only while it needs action.
+const MOVED_TO_ADVANCED = ['general.git-tools', 'general.config-location', 'general.reset-all']
 
 const settle = async (): Promise<void> => {
   await act(async () => {
@@ -154,7 +157,7 @@ describe('Settings → General tabs', () => {
     for (const id of ADVANCED_ROWS) expect(has(id), id).toBe(false)
     // Search follows: a Member finds no Advanced row, but does find updates.
     const found = entriesForRole([...GENERAL_MANIFEST, ...POSTAL_SERVER_MANIFEST], as('member')).map((e) => e.id)
-    for (const id of [...ADVANCED_ROWS, 'general.k5-cli-beta', 'general.shell-script', 'general.postal']) expect(found, id).not.toContain(id)
+    for (const id of [...ADVANCED_ROWS, ...MOVED_TO_ADVANCED, 'general.k5-cli-beta', 'general.shell-script', 'general.postal']) expect(found, id).not.toContain(id)
     for (const id of UPDATE_SEARCH) expect(found, id).toContain(id)
   })
 
@@ -162,6 +165,7 @@ describe('Settings → General tabs', () => {
     for (const entry of [
       GENERAL_MANIFEST.find((e) => e.id === 'general.daemon')!,
       GENERAL_MANIFEST.find((e) => e.id === 'general.agents-survive-restarts')!,
+      ...MOVED_TO_ADVANCED.map((id) => GENERAL_MANIFEST.find((e) => e.id === id)!),
       POSTAL_SERVER_MANIFEST.find((e) => e.id === 'general.postal')!,
     ]) {
       expect(entry.group, entry.id).toBe('Advanced')

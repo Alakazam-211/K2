@@ -12,7 +12,8 @@
 // Hidden on a server without the feature.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Toggle } from '@/components/ui'
+import { Button, Toggle } from '@/components/ui'
+import { SETTING_ROW_HINT, SETTING_ROW_LABEL, SettingSwitchRow, SettingsGroup } from '../controls/SettingControls'
 import { primaryScope } from '@/kessel/server-scope'
 import {
   PRODUCT_FEEDBACK_FEATURE,
@@ -49,28 +50,23 @@ function AgentReportsRows({
 }): React.JSX.Element {
   const copy = agentReportsCopy()
   return (
-    <div className="py-2 border-b border-[var(--color-border)]" data-settings-id="general.send-feedback.agent-reports" data-testid="send-feedback-agent-reports">
-      <span className="type-row text-[var(--color-text-secondary)]">{copy.heading}</span>
+    <div className="px-4 py-3" data-settings-id="general.send-feedback.agent-reports" data-testid="send-feedback-agent-reports">
+      <span className={SETTING_ROW_LABEL}>{copy.heading}</span>
       {r.answer === null ? (
         <div className="flex items-center justify-between mt-0.5">
-          <p className="type-hint text-[var(--color-text-muted)] m-0 mr-3" data-testid="agent-reports-not-answered">
+          <p className={`${SETTING_ROW_HINT} m-0 mr-3`} data-testid="agent-reports-not-answered">
             {copy.notAnswered}
             {canEdit ? null : ` ${copy.members}`}
           </p>
           {canEdit ? (
-            <button
-              type="button"
-              onClick={() => openAgentReportsCard('settings')}
-              data-testid="agent-reports-choose-now"
-              className="px-2 py-0.5 type-control text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:text-[var(--color-text-primary)] transition-colors no-drag cursor-pointer flex-shrink-0"
-            >
+            <Button className="flex-shrink-0" onClick={() => openAgentReportsCard('settings')} data-testid="agent-reports-choose-now">
               Choose now
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : (
         <>
-          <p className="type-hint text-[var(--color-text-muted)] mt-0.5 mb-2" data-testid="agent-reports-answered">
+          <p className={`${SETTING_ROW_HINT} mb-2`} data-testid="agent-reports-answered">
             {answeredLine(r)}
             {canEdit ? null : ` ${copy.members}`}
           </p>
@@ -104,13 +100,13 @@ function Row({
   onChange: (next: boolean) => void
 }): React.JSX.Element {
   return (
-    <div className="flex items-center justify-between py-2 border-b border-[var(--color-border)]" data-settings-id={`general.send-feedback.${id}`}>
-      <div className="flex-1 min-w-0 mr-3">
-        <span className="type-row text-[var(--color-text-secondary)]">{label}</span>
-        <p className="type-hint text-[var(--color-text-muted)] mt-0.5">{hint}</p>
-      </div>
-      <Toggle checked={checked} disabled={disabled} onChange={onChange} aria-label={label} data-testid={`send-feedback-setting-${id}`} />
-    </div>
+    <SettingSwitchRow
+      settingId={`general.send-feedback.${id}`}
+      control={<Toggle checked={checked} disabled={disabled} onChange={onChange} aria-label={label} data-testid={`send-feedback-setting-${id}`} />}
+    >
+      <div className={SETTING_ROW_LABEL}>{label}</div>
+      <div className={SETTING_ROW_HINT}>{hint}</div>
+    </SettingSwitchRow>
   )
 }
 
@@ -174,19 +170,16 @@ export function SendFeedbackRows(): React.JSX.Element | null {
   if (!supported) return null
   return (
     <div data-settings-group="send-feedback" data-testid="general-send-feedback-group">
-      <h3 className="type-section uppercase tracking-wider text-[var(--color-text-muted)] m-0 mb-1">Send feedback</h3>
-      <div className="flex items-center justify-between py-2 border-b border-[var(--color-border)]">
-        <p className="type-hint text-[var(--color-text-muted)] m-0 mr-3">
-          Tell {COMPANY_NAME}, who make {PRODUCT_NAME}, about a bug or an idea: the button next to Help, or Send Feedback… in the menu.
-        </p>
-        <button
-          type="button"
-          onClick={() => openSendFeedback('Settings')}
-          className="px-2 py-0.5 type-control text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:text-[var(--color-text-primary)] transition-colors no-drag cursor-pointer flex-shrink-0"
-        >
-          Send feedback…
-        </button>
-      </div>
+      <SettingsGroup
+        title="Send feedback"
+        hint={`Tell ${COMPANY_NAME}, who make ${PRODUCT_NAME}, about a bug or an idea: the button next to Help, or Send Feedback… in the menu.`}
+        action={
+          <Button className="flex-shrink-0" onClick={() => openSendFeedback('Settings')}>
+            Send feedback…
+          </Button>
+        }
+        card
+      >
       {s && s.rememberDiagnostics !== null ? (
         <Row
           id="remember"
@@ -233,7 +226,8 @@ export function SendFeedbackRows(): React.JSX.Element | null {
           />
         </>
       ) : null}
-      {error ? <p className="type-hint text-[var(--color-status-error-soft)] mt-1" role="alert">{error}</p> : null}
+      {error ? <p className="type-hint text-[var(--color-status-error-soft)] px-4 py-3" role="alert">{error}</p> : null}
+      </SettingsGroup>
     </div>
   )
 }

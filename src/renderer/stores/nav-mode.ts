@@ -2,7 +2,7 @@
 //
 // The switch: `k2.nav.homeServer` in this computer's storage, through the
 // per-computer flag helper: missing (or '1') is on, '0' is off. Settings →
-// General → This computer → "Home and Server top bar" sets it. It only
+// General → Troubleshooting → "Home and Server top bar" sets it. It only
 // applies in a window that shows pages (not Focus or ticket windows, not the
 // hosted web client), which is where Zen exists too. Off, or where it doesn't
 // apply, every bar is the earlier one.

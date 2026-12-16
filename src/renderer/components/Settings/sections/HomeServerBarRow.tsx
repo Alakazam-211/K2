@@ -1,4 +1,4 @@
-// Settings → General → This computer → "Home and Server top bar": the
+// Settings → General → Troubleshooting → "Home and Server top bar": the
 // Home | Server bar (stores/nav-mode.ts), on by default. Off puts the
 // earlier top bar back on this computer. Per computer (`k2.nav.homeServer`,
 // '0' when off), not a daemon setting. Shown only where the bar can apply:

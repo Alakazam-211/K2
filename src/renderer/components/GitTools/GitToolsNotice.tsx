@@ -157,11 +157,16 @@ function Waiting({ status }: { status: GitToolsStatus }): React.JSX.Element | nu
 }
 
 /** Settings → General row: git state, the install button, waiting workspaces.
- *  A row of General's card (SettingRow), so it lines up with the rest. */
-export function GitToolsRow({ primary = true }: { primary?: boolean } = {}): React.JSX.Element | null {
+ *  A row of General's card (SettingRow), so it lines up with the rest.
+ *  `only`: 'needs-action' shows it only while git is missing, installing or
+ *  broken (the Server tab's first card); 'ready' only once git works
+ *  (Advanced → the server card). Left out: always. */
+export function GitToolsRow({ primary = true, only }: { primary?: boolean; only?: 'needs-action' | 'ready' } = {}): React.JSX.Element | null {
   const h = useGitTools()
   const s = h.status
   if (!s) return null
+  if (only === 'needs-action' && s.state === 'ready') return null
+  if (only === 'ready' && s.state !== 'ready') return null
   const tone: HealthTone = s.state === 'ready' ? 'ok' : s.state === 'installing' ? 'neutral' : 'warn'
   const notes =
     s.state !== 'ready' ? (

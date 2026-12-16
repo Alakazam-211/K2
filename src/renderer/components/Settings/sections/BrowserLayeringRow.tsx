@@ -1,4 +1,4 @@
-// Settings → General → This computer → "Keep web pages live under K2's
+// Settings → General → Troubleshooting → "Keep web pages live under K2's
 // menus" (macOS, 0.46.17). On = the browser underlay (`browserLayering:
 // underlay`, the default on macOS); off = the previous behaviour, where a
 // menu or toast over a page freezes it. Per client (localStorage,

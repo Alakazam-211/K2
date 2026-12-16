@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // Settings → General inside the cog, for your role on the picked server (the
-// Settings split): the Advanced tab is an Admin's and Reset all the Owner's.
-// Without the cog's role (its own tests, the profile panel), both show.
+// Settings split): the Advanced tab is an Admin's and Reset all (in it,
+// last, since 0.47.6) the Owner's. Without the cog's role (its own tests, the
+// profile panel), both show.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) => {
@@ -48,6 +49,9 @@ function mount(cog: CogRole | null): void {
 
 const tabs = (): string[] => screen.getAllByRole('tab').map((t) => t.textContent ?? '')
 const has = (id: string): boolean => document.querySelector(`[data-settings-id="${id}"]`) !== null
+const openAdvanced = (): void => {
+  act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+}
 
 beforeEach(() => {
   useSettingsStore.setState({ generalSubTab: null })
@@ -60,16 +64,18 @@ describe('Settings → General in the cog, by role', () => {
     for (const cog of [null, COG_ROLE_OFF]) {
       mount(cog)
       expect(tabs()).toEqual(['Server', 'Advanced'])
+      expect(has('general.reset-all')).toBe(false)
+      openAdvanced()
       expect(has('general.reset-all')).toBe(true)
       cleanup()
     }
   })
 
-  it('a Member sees no Advanced tab and no Reset all; a link to the Advanced tab stays on the first', async () => {
+  it('a Member sees no Advanced tab, so no Saved settings; a link to the Advanced tab stays on the first', async () => {
     mount(as('member'))
     expect(tabs()).toEqual(['Server'])
     expect(has('general.reset-all')).toBe(false)
-    expect(has('general.config-location')).toBe(true)
+    expect(has('general.config-location')).toBe(false)
     cleanup()
     useSettingsStore.setState({ generalSubTab: 'server' })
     mount(as('member'))
@@ -77,16 +83,20 @@ describe('Settings → General in the cog, by role', () => {
       await Promise.resolve()
     })
     expect(has('general.daemon')).toBe(false)
-    expect(has('general.config-location')).toBe(true)
+    expect(has('general.config-location')).toBe(false)
+    expect(has('general.start-page')).toBe(true)
   })
 
   it('an Admin sees the Advanced tab but not Reset all; an Owner sees both', async () => {
     mount(as('admin'))
     expect(tabs()).toEqual(['Server', 'Advanced'])
+    openAdvanced()
+    expect(has('general.config-location')).toBe(true)
     expect(has('general.reset-all')).toBe(false)
     cleanup()
     mount(as('owner'))
     expect(tabs()).toEqual(['Server', 'Advanced'])
+    openAdvanced()
     expect(has('general.reset-all')).toBe(true)
     cleanup()
     useSettingsStore.setState({ generalSubTab: 'server' })

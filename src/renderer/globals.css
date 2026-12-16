@@ -279,11 +279,12 @@ html[data-scheme="light"] { color-scheme: light; }
    would switch them off: it stays `auto` there, and goes on for what is inside.
    Gardens keep theirs. */
 html[data-bars-take-room] { scrollbar-color: var(--color-scrollbar-thumb-strong) transparent; }
-:where(.cm-scroller, .markdown-content, .settings-nav-scroll, .docx-body, .xterm-viewport, .tabbar-scroll, .hide-scrollbar, [data-zen-root]) {
-  scrollbar-color: auto;
-}
 :where(html[data-bars-take-room] :is(.cm-scroller, .markdown-content, .settings-nav-scroll, .docx-body, .xterm-viewport, .tabbar-scroll, .hide-scrollbar):not([data-zen-root] *) > *) {
   scrollbar-color: var(--color-scrollbar-thumb-strong) transparent;
+}
+/* Last, at the same weight: a bar of its own inside another keeps `auto`. */
+:where(.cm-scroller, .markdown-content, .settings-nav-scroll, .docx-body, .xterm-viewport, .tabbar-scroll, .hide-scrollbar, [data-zen-root]) {
+  scrollbar-color: auto;
 }
 html[data-os]:not([data-os="mac"]) select option,
 html[data-os]:not([data-os="mac"]) select optgroup {

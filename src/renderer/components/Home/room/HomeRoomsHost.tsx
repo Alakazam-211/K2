@@ -32,6 +32,7 @@ import { RoomParkedContext } from '@/contexts/RoomParkedContext'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { homeRooms } from '@/stores/home-rooms'
 import { usePageViewStore } from '@/stores/page-view'
+import { markHolders } from '@/lib/dialog-keys'
 import { useZenShown } from '@/lib/zen/zen-view'
 import { HomeRemoteRooms } from './HomeRemoteRooms'
 
@@ -111,6 +112,8 @@ export function attachRoomSlot(slot: HTMLElement): () => void {
   currentSlot = slot
   slot.appendChild(c)
   useRoomParkStore.setState({ parked: false, rect: rectOf(slot) ?? useRoomParkStore.getState().rect })
+  // A dialog a room draws moved with it: what its dim reaches past is worked out again.
+  markHolders()
   return () => {
     if (currentSlot !== slot) return
     currentSlot = null
@@ -118,6 +121,7 @@ export function attachRoomSlot(slot: HTMLElement): () => void {
     placeParking(rect)
     homeRoomsParking().appendChild(c)
     useRoomParkStore.setState({ parked: true, rect })
+    markHolders()
   }
 }
 

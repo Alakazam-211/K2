@@ -889,10 +889,16 @@ fn a_job_watch_rings_for_its_own_job_and_node_only() {
     let (w1, c1) = both();
     assert_eq!(w1 - w0, c1 - c0, "another job's change, another node's queue and a transfer never ring it");
     // The wait ends on a ring past `w1` or at its time; either way no ring
-    // in it was `w`'s alone.
+    // in it was `w`'s alone. With no catch-all during it nothing rang, so it
+    // must have run out its time.
+    let t = Instant::now();
     w.wait(w1, Duration::from_millis(60));
+    let waited = t.elapsed();
     let (w2, c2) = both();
     assert_eq!(w2 - w1, c2 - c1, "nothing but a catch-all rang it during the wait");
+    if c2 == c1 {
+        assert!(waited >= Duration::from_millis(50), "nothing rang: the wait runs out ({waited:?})");
+    }
     let seen = w.seen();
     notify_job("watch-job-x");
     assert!(w.seen() > seen, "its own job rings it");

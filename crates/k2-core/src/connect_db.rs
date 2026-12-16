@@ -772,10 +772,10 @@ mod tests {
         let _s = Served::new();
         let end = crate::hosts::K2_DEV_TRUST_ENDS_UNIX;
         {
-            let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, &(end - 1).to_string());
+            let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (end - 1).to_string());
             assert_eq!(resolve(None, "", Some(K2DB)).source, Source::Served, "before the end, as today");
         }
-        let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, &end.to_string());
+        let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, end.to_string());
         assert_eq!(offer_served_with(Some(K2DB), passes), Offer::NotAllowed(K2DB.into()));
         assert_eq!(served(), None);
         let b = resolve(None, "", Some(K2DB));

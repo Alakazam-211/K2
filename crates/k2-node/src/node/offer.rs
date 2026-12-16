@@ -84,6 +84,8 @@ impl Node {
             self.mark_gpu_jobs(t, &mut h.gpus);
             // Cache generations: only to a server that gets the feature.
             h.cache_fs = self.gens_for(t).map(|g| g.fs.clone());
+            // The held lock, apart from the refusal order (prd-compute-care-0476 6a).
+            h.foreign_lock = l.locks.holding.clone();
             // Host facts win over any owner label of the same name.
             labels.extend(h.labels());
             if h.gpus.iter().any(|g| g.jobs) {

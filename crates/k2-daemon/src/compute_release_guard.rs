@@ -6,13 +6,15 @@
 //! 1. a `release` CI run (`ci release`, `ci_runs.kind`) is running;
 //! 2. a queued or running compute job was submitted `--for <version>`, or
 //!    is a CI-tier job on a node carrying this server's `release` label;
-//! 3. a connected node refuses work for a foreign lock that is a release
-//!    lock: on a `release`-labelled node, or a lock path naming a release
-//!    (the release Mac's `/var/tmp/k2-release.lock`, `release-lock.sh`).
-//!    A node sends only its first refusal, and a pause, a drain, its
-//!    owner at the keyboard or its availability window come before a
-//!    lock: a connected `release`-labelled node reporting one of those
-//!    can't show a lock, so it counts as a release (unknown is not clear);
+//! 3. a connected node holds a foreign lock that is a release lock: on a
+//!    `release`-labelled node, or a lock path naming a release (the
+//!    release Mac's `/var/tmp/k2-release.lock`, `release-lock.sh`). A
+//!    0.47.6+ node reports the held lock apart from its refusal
+//!    (`host.foreign_lock`), so a paused, draining or busy release Mac
+//!    still shows it; an older node shows it only as its refusal
+//!    (`foreign_lock`), which a pause or a drain comes before. Any other
+//!    refusal (a drain for a reboot, its owner at the keyboard) is no
+//!    release;
 //! 4. the server-wide hold [`HOLD_KEY`] is set (`compute_admin_settings`,
 //!    any non-empty value: the value says why).
 //!
@@ -23,7 +25,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use k2_core::compute::proto::frames::Offer;
-use k2_core::compute::proto::refusal::{DISK_LOW, FOREIGN_LOCK};
+use k2_core::compute::proto::refusal::FOREIGN_LOCK;
 use k2_core::compute::server_labels;
 
 use crate::compute_displace::RELEASE_LABEL;
@@ -69,13 +71,12 @@ fn check(conn: &Connection, live: Live<'_>) -> rusqlite::Result<Option<String>> 
     let nodes = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, name) in nodes {
         let (online, offer) = live(&id);
-        let Some(r) = offer.and_then(|o| o.refusal).filter(|_| online) else { continue };
+        let Some(o) = offer.filter(|_| online) else { continue };
         let release_node = release_nodes.contains(&id);
-        if r.code == FOREIGN_LOCK && (release_node || r.message.contains("release")) {
+        let held = o.host.as_ref().and_then(|h| h.foreign_lock.as_deref());
+        let refused = o.refusal.as_ref().filter(|r| r.code == FOREIGN_LOCK).map(|r| r.message.as_str());
+        if held.or(refused).is_some_and(|lock| release_node || lock.contains("release")) {
             return Ok(Some(format!("{name} holds a release lock")));
-        }
-        if release_node && r.code != FOREIGN_LOCK && r.code != DISK_LOW {
-            return Ok(Some(format!("{name} can't show whether it holds a release lock (it reports {})", r.code)));
         }
     }
     Ok(None)

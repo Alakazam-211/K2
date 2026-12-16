@@ -180,7 +180,13 @@ pub fn decide(st: &mut State, mut pending: Vec<PendingNode>, release: Option<Str
         return Decision::Ask(st.pending.clone());
     }
     if ids != st.raised && st.answered != Some(st.generation) {
-        next_generation(st, ids, false);
+        // An alert never delivered stays an alert: a node leaving before
+        // the card went out never drops its push.
+        let undelivered_alert = st.alert && !st.posted.iter().any(|p| p.generation == st.generation);
+        next_generation(st, ids, undelivered_alert);
+        if undelivered_alert {
+            return Decision::Ask(st.pending.clone());
+        }
         return Decision::Refresh(st.pending.clone());
     }
     Decision::Quiet
@@ -284,7 +290,7 @@ pub mod answer {
 pub fn check_card(st: &State, generation: u64, project: &str, target: Option<&str>) -> Result<(), String> {
     let p = Posted { generation, project: project.to_string(), conversation: None, card: None };
     let live = st.posted.iter().any(|x| x.generation == generation && x.project == project);
-    if !live || !current(st, &p, target) || st.answered == Some(generation) {
+    if !live || !current(st, &p, target) || st.answered == Some(generation) || st.pending.is_empty() || st.raised.is_empty() {
         return Err("This reboot card is out of date (a newer one replaced it, or it no longer applies), so nothing was changed.".into());
     }
     Ok(())

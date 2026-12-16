@@ -112,6 +112,12 @@ fn offer(boot: &str, reboot: bool, refusal: Option<Refusal>) -> Offer {
     }
 }
 
+/// The offer of a 0.47.6+ node that holds `lock` (`host.foreign_lock`).
+fn holding(mut o: Offer, lock: &str) -> Offer {
+    o.host.as_mut().expect("host facts").foreign_lock = Some(lock.into());
+    o
+}
+
 /// The refusal a node really sends: `node_refusal` over its live view
 /// (one refusal, in the node's order).
 fn node_sends(control: Control, unavailable: &[String], lock: Option<&str>) -> Option<Refusal> {
@@ -344,15 +350,26 @@ fn the_guard_sees_every_release_signal_and_fails_closed() {
     lives.remove("spare");
     lives.insert("rel".into(), (true, Some(offer("r", false, node_sends(Control::Active, &[], Some("/x.lock"))))));
     assert_eq!(guard(&lives).as_deref(), Some("box-rel holds a release lock"), "any foreign lock on a release node");
-    // The release node paused, drained or in use while it holds the lock:
-    // it sends the pause first, so the lock can't show. Not clear.
+    // A paused, draining or busy release node sends that first. A 0.47.6+
+    // node still shows the held lock; an older one can't (its pause wins),
+    // and a pause, a drain or its owner at the keyboard alone is no release.
     for (control, busy) in [(Control::Paused, vec![]), (Control::Draining, vec![]), (Control::Active, vec![prefusal::OWNER_ACTIVE.to_string()])] {
         let sent = node_sends(control, &busy, release_lock);
         let code = sent.as_ref().map(|r| r.code.clone()).unwrap();
-        assert_ne!(code, FOREIGN_LOCK, "the node really hides its lock behind {code}");
+        assert_ne!(code, FOREIGN_LOCK, "the node really sends {code} first");
+        lives.insert("rel".into(), (true, Some(holding(offer("r", false, sent.clone()), "/var/tmp/k2-release.lock"))));
+        assert_eq!(guard(&lives).as_deref(), Some("box-rel holds a release lock"), "{code}: the held lock still counts");
         lives.insert("rel".into(), (true, Some(offer("r", false, sent))));
-        assert_eq!(guard(&lives), Some(format!("box-rel can't show whether it holds a release lock (it reports {code})")));
+        assert_eq!(guard(&lives), None, "{code} from an older node, or with no lock: no release");
+        let plain = node_sends(control, &busy, None);
+        lives.insert("rel".into(), (true, Some(offer("r", false, plain))));
+        assert_eq!(guard(&lives), None, "{code} alone is no release");
     }
+    lives.insert("spare".into(), (true, Some(holding(offer("b", false, node_sends(Control::Draining, &[], None)), "/var/tmp/vm-job.lock"))));
+    assert_eq!(guard(&lives), None, "another tool's lock on a plain node is no release, even when shown apart");
+    lives.insert("spare".into(), (true, Some(holding(offer("b", false, node_sends(Control::Paused, &[], None)), "/var/tmp/k2-release.lock"))));
+    assert_eq!(guard(&lives).as_deref(), Some("box-spare holds a release lock"), "a lock path naming a release");
+    lives.remove("spare");
     lives.insert("rel".into(), (false, Some(offer("r", false, node_sends(Control::Active, &[], release_lock)))));
     assert_eq!(guard(&lives), None, "a disconnected node's last offer holds nothing");
     lives.insert("rel".into(), (true, Some(offer("r", false, None))));
@@ -467,6 +484,64 @@ fn an_ask_waits_for_a_target_and_a_failed_post_is_retried() {
     let next = one_card(&f.a);
     assert_ne!(next, card);
     assert!(choice(&f.a, &next).prompt.starts_with("2 compute nodes need"));
+}
+
+/// The card's own steps drain the node at the machine: a drain on a
+/// release node (no lock held) keeps the card up and changes nothing.
+#[test]
+fn draining_a_release_node_for_its_reboot_keeps_the_card() {
+    let f = fx();
+    with_conn(|c| {
+        add_node(c, "rel");
+        k2_core::compute::server_labels::change(c, "rel", &["release".into()], &[], "owner", 1).unwrap();
+    });
+    let mut lives = Lives::new();
+    lives.insert("rel".into(), (true, Some(offer("r", true, None))));
+    tick(NOW, &lives);
+    let card = one_card(&f.a);
+    lives.insert("rel".into(), (true, Some(offer("r", true, node_sends(Control::Draining, &[], None)))));
+    tick(NOW + 60, &lives);
+    tick(NOW + 120, &lives);
+    assert_eq!(one_card(&f.a), card, "the drain is no release: the card stays");
+    let st = with_conn(|c| rr::load(c));
+    assert_eq!((st.release_seen_at, st.release_on), (None, false));
+}
+
+/// A node leaving before the first card went out keeps the alert: with no
+/// Thread it still goes as one note, audited once; a quiet refresh with
+/// no Thread sends and audits nothing.
+#[test]
+fn an_undelivered_alert_still_alerts_after_a_node_leaves() {
+    let f = fx();
+    set_target(&f.b);
+    with_conn(|c| {
+        c.execute("UPDATE workspace_sessions SET session_id = NULL WHERE project_id = ?1", [&f.b.id]).unwrap();
+        for id in ["a1", "a2"] {
+            add_node(c, id);
+            admin::store_health(c, id, NOW, &health("b", true)).unwrap();
+        }
+    });
+    let lives = Lives::new();
+    test_seams::fail_posts(1);
+    tick(NOW, &lives);
+    assert!(crate::compute_admin::test_seams::take_messages(&f.b.id).is_empty(), "the post failed");
+    with_conn(|c| admin::store_health(c, "a2", NOW, &health("b2", false)).unwrap());
+    tick(NOW + 60, &lives);
+    let notes = crate::compute_admin::test_seams::take_messages(&f.b.id);
+    assert_eq!(notes.len(), 1, "the alert went out after all: {notes:?}");
+    assert!(notes[0].contains("1 compute node needs a reboot") && notes[0].contains("box-a1"), "{notes:?}");
+    assert_eq!(events("reboot_card"), 1);
+
+    with_conn(|c| {
+        add_node(c, "a3");
+        admin::store_health(c, "a3", NOW, &health("b", true)).unwrap();
+    });
+    tick(NOW + 120, &lives);
+    assert_eq!(crate::compute_admin::test_seams::take_messages(&f.b.id).len(), 1, "a3 joined: a note");
+    with_conn(|c| admin::store_health(c, "a3", NOW, &health("b2", false)).unwrap());
+    tick(NOW + 180, &lives);
+    assert!(crate::compute_admin::test_seams::take_messages(&f.b.id).is_empty(), "a quiet refresh with no Thread: nothing");
+    assert_eq!(events("reboot_card"), 2, "and nothing audited for it");
 }
 
 /// Answers on the real route: only the owner; the answer is kept; during

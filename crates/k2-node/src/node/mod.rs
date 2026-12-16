@@ -53,6 +53,9 @@ mod disk;
 /// `--cold-slot` end to end (protocol 12; `disk`'s `clean_leased_slot`).
 #[cfg(test)]
 mod cold_slot_tests;
+// The held foreign lock rides the offer apart from its refusal (prd-compute-care-0476 6a).
+#[cfg(test)]
+mod offer_lock_tests;
 /// The cold retry after an inherited `disk_budget` stop (0.47.5).
 #[cfg(test)]
 mod cold_retry_tests;

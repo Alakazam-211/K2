@@ -43,6 +43,7 @@ fn six_nodes_ask_once_and_a_seventh_asks_again() {
 fn a_node_leaving_refreshes_quietly_and_coming_back_asks_again() {
     let mut st = State::default();
     assert!(matches!(decide(&mut st, nodes(&["a", "b"]), None, 1000), Decision::Ask(_)));
+    delivered(&mut st, card(1, "ws-a", "c1"));
     let g = st.generation;
     match decide(&mut st, nodes(&["a"]), None, 1060) {
         Decision::Refresh(l) => assert_eq!(l, nodes(&["a"])),
@@ -282,4 +283,35 @@ fn a_release_seen_by_an_answer_holds_and_settles() {
     assert_eq!(settling(&st, 1060 + SETTLE_SECS), None);
     st.idle_since = Some(5000);
     assert!(settling(&st, 4000).is_some_and(|w| w.contains("quiet for 0s")), "a clock that went back never underflows");
+}
+
+/// A node leaving before the alert went out (no target yet, or a post
+/// backing off) keeps the alert: the replacement still pushes.
+#[test]
+fn an_undelivered_alert_stays_an_alert_when_a_node_leaves() {
+    let mut st = State::default();
+    assert!(matches!(decide(&mut st, nodes(&["a", "b"]), None, 1000), Decision::Ask(_)));
+    match decide(&mut st, nodes(&["a"]), None, 1060) {
+        Decision::Ask(l) => assert_eq!(l, nodes(&["a"])),
+        other => panic!("never delivered: still an alert, {other:?}"),
+    }
+    assert_eq!((st.generation, st.alert, st.raised_at), (2, true, Some(1000)), "the reminder clock is the first ask's");
+    assert_eq!(plan(&mut st, false, Some("ws-a"), 1060).post, Some(("ws-a".into(), 2, true)));
+    delivered(&mut st, card(2, "ws-a", "c2"));
+    assert!(matches!(decide(&mut st, nodes(&["a", "c"]), None, 1120), Decision::Ask(_)));
+    delivered(&mut st, card(3, "ws-a", "c3"));
+    assert!(matches!(decide(&mut st, nodes(&["a"]), None, 1180), Decision::Refresh(_)), "delivered: a quiet refresh");
+    assert!(!st.alert);
+}
+
+/// A card left up by a failed withdrawal after the list emptied can't be
+/// answered.
+#[test]
+fn a_card_for_an_empty_list_cant_be_answered() {
+    let mut st = State::default();
+    assert!(matches!(decide(&mut st, nodes(&["a"]), None, 1000), Decision::Ask(_)));
+    delivered(&mut st, card(1, "ws-a", "c1"));
+    check_card(&st, 1, "ws-a", Some("ws-a")).unwrap();
+    assert_eq!(decide(&mut st, vec![], None, 1060), Decision::Clear);
+    assert!(check_card(&st, 1, "ws-a", Some("ws-a")).is_err());
 }

@@ -99,23 +99,31 @@ pub(crate) fn tick_with(now: i64, live: Live<'_>) {
         let nodes: Vec<PendingNode> = st.pending.iter().filter(|n| st.raised.contains(&n.id)).cloned().collect();
         (plan, nodes)
     };
-    let gone: Vec<Posted> = plan.withdraw.iter().filter(|p| withdraw(p)).cloned().collect();
-    let sent = plan.post.as_ref().map(|(ws, generation, alert)| deliver(ws, *generation, *alert, &nodes));
+    let gone: Vec<(Posted, Gone)> = plan.withdraw.iter().filter_map(|p| withdraw(p).map(|g| (p.clone(), g))).collect();
+    let sent = plan.post.as_ref().map(|(ws, generation, alert)| deliver(ws, *generation, *alert, &nodes).map(|d| (d, *alert)));
     if gone.is_empty() && sent.is_none() {
         return;
     }
     let db = k2_core::db::shared();
     let conn = db.lock();
     let mut st = rr::load(&conn);
-    for p in &gone {
+    for (p, how) in &gone {
         rr::withdrawn(&mut st, p);
-        store::record_event(&conn, "controller", "reboot_card_withdrawn", None, Some(&p.project), None, json!({"generation": p.generation}));
+        if *how == Gone::Withdrawn {
+            store::record_event(&conn, "controller", "reboot_card_withdrawn", None, Some(&p.project), None, json!({"generation": p.generation}));
+        }
     }
     match sent {
-        Some(Ok(p)) => {
-            let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
-            let kind = if p.card.is_some() { "card" } else { "note" };
-            store::record_event(&conn, "controller", "reboot_card", None, Some(&p.project), None, json!({"nodes": names, "generation": p.generation, "as": kind}));
+        Some(Ok((Delivered { posted: p, sent }, alert))) => {
+            // Audited (and the hook told) only for what went out: a quiet
+            // refresh with no Thread sends nothing.
+            if let Some(kind) = sent {
+                let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+                store::record_event(&conn, "controller", "reboot_card", None, Some(&p.project), None, json!({"nodes": names, "generation": p.generation, "as": kind, "alert": alert}));
+                if alert {
+                    k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "reboot_card", "text": rr::prompt(&nodes, CLI_NAME)}));
+                }
+            }
             rr::delivered(&mut st, p);
         }
         Some(Err(e)) => {
@@ -139,23 +147,38 @@ fn action(generation: u64, project: &str, nodes: &[PendingNode]) -> overlay::Car
     }
 }
 
+/// What a delivery did: the record kept, and what went out (`card`,
+/// `note`, or nothing).
+struct Delivered {
+    posted: Posted,
+    sent: Option<&'static str>,
+}
+
+/// How a card came down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gone {
+    /// Taken down now.
+    Withdrawn,
+    /// Already closed (answered, expired or replaced), or nothing to take down.
+    Closed,
+}
+
 /// Post the card for `generation` on `ws`'s pinned Thread (an alert
 /// pushes; a refresh after a node left doesn't). No Thread: an alert goes
 /// as a note (it can't be withdrawn), a refresh as nothing.
-fn deliver(ws: &str, generation: u64, alert: bool, nodes: &[PendingNode]) -> Result<Posted, String> {
+fn deliver(ws: &str, generation: u64, alert: bool, nodes: &[PendingNode]) -> Result<Delivered, String> {
     let prompt = rr::prompt(nodes, CLI_NAME);
-    if alert {
-        k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "reboot_card", "text": prompt}));
-    }
     #[cfg(test)]
     {
         test_seams::post_fails()?;
     }
     let Some(conv) = crate::overlay_routes::pinned_chat_of(ws) else {
-        if alert {
-            crate::compute_admin::deliver_note(Some(ws), None, TITLE, &format!("[{CLI_NAME} compute alert] {prompt}"));
+        let posted = Posted { generation, project: ws.to_string(), conversation: None, card: None };
+        if !alert {
+            return Ok(Delivered { posted, sent: None });
         }
-        return Ok(Posted { generation, project: ws.to_string(), conversation: None, card: None });
+        crate::compute_admin::deliver_note(Some(ws), None, TITLE, &format!("[{CLI_NAME} compute alert] {prompt}"));
+        return Ok(Delivered { posted, sent: Some("note") });
     };
     let audience = if alert { crate::overlay_routes::CardAudience::AgentPost } else { crate::overlay_routes::CardAudience::Logins(Vec::new()) };
     match crate::overlay_routes::present_action_card(
@@ -168,34 +191,35 @@ fn deliver(ws: &str, generation: u64, alert: bool, nodes: &[PendingNode]) -> Res
         overlay::now_secs() + overlay::DEFAULT_CARD_EXPIRY_SECS,
         audience,
     )? {
-        crate::overlay_routes::Presented::Card { id, .. } => Ok(Posted { generation, project: ws.to_string(), conversation: Some(conv), card: Some(id) }),
+        crate::overlay_routes::Presented::Card { id, .. } => {
+            Ok(Delivered { posted: Posted { generation, project: ws.to_string(), conversation: Some(conv), card: Some(id) }, sent: Some("card") })
+        }
         other => Err(format!("the card wasn't posted: {other:?}")),
     }
 }
 
-/// Take a card down. `true` once it is gone (withdrawn now, or no longer
-/// waiting: answered, expired or replaced); `false` to try again.
-fn withdraw(p: &Posted) -> bool {
-    let (Some(conv), Some(card)) = (p.conversation.as_deref(), p.card.as_deref()) else { return true };
+/// Take a card down. `Some` once it is gone; `None` to try again.
+fn withdraw(p: &Posted) -> Option<Gone> {
+    let (Some(conv), Some(card)) = (p.conversation.as_deref(), p.card.as_deref()) else { return Some(Gone::Closed) };
     #[cfg(test)]
     if test_seams::void_fails() {
-        return false;
+        return None;
     }
     match overlay::pending_action_cards(conv, CARD_ACTION, DEDUPE, overlay::now_secs()) {
-        Ok(waiting) if !waiting.iter().any(|w| w == card) => true,
+        Ok(waiting) if !waiting.iter().any(|w| w == card) => Some(Gone::Closed),
         Ok(_) => match overlay::void_card(conv, &p.project, card, None) {
             Ok(cb) => {
                 crate::overlay_routes::publish_action_frame(&cb);
-                true
+                Some(Gone::Withdrawn)
             }
             Err(e) => {
                 log_debug!("[compute] reboot card {card}: withdraw: {e}");
-                false
+                None
             }
         },
         Err(e) => {
             log_debug!("[compute] reboot card {card}: waiting cards: {e}");
-            false
+            None
         }
     }
 }

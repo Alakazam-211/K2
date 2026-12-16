@@ -81,6 +81,12 @@ pub struct HostFacts {
     /// node, and from a node that hasn't probed (no `cache-gens`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_fs: Option<crate::gens::CacheFs>,
+    /// prd-compute-care-0476 6a: the foreign lock (`foreign_locks` in the
+    /// node's policy) held right now, whatever refusal the offer sends
+    /// first: a paused or busy node still shows its release lock. Absent
+    /// when none is held, and from an older node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreign_lock: Option<String>,
 }
 
 impl HostFacts {
@@ -251,6 +257,7 @@ mod tests {
             reboot_required: false,
             gpus: Vec::new(),
             cache_fs: None,
+            foreign_lock: None,
         }
     }
 

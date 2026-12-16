@@ -537,8 +537,8 @@ or GUI shell on mac-q. Nothing here needs a GitHub runner.
    `k2 job add k2-ci-poll --cron '*/2 * * * *' --timeout 10m --workspace k2-ci -- bash scripts/ci/k2-ci-poll.sh --once`
    `k2 vault grant K2_CI_STATUSES_TOKEN --to job:k2-ci-poll --as env --env-name CI_STATUSES_TOKEN`
 6. `k2 job run k2-ci-poll`, then `k2 job logs k2-ci-poll`. On the next
-   push to main, `k2-compute/web`, `rust-check`, `rust-test` and `audit`
-   show on the commit.
+   push to main, `k2-compute/web`, `help-native`, `rust-check`, `rust-test`
+   and `audit` show on the commit.
 7. When the CI scripts change on main: `git -C ~/k2-ci/K2 pull --ff-only`.
    The poller runs that checkout's scripts; each check runs its own
    commit's `scripts/ci/checks.sh`.

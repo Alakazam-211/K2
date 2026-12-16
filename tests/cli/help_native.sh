@@ -130,12 +130,6 @@
 #
 # Never touches ~/.k2. The stub daemon is this script's own, on three Unix
 # sockets in the scratch folder and three loopback ports.
-# bash 3.2 (macOS /bin/bash) has no BASH_XTRACEFD: the trace mixes with stderr and
-# every stderr-only page drops out, so a check or --write there is wrong. Run on Linux.
-if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 1 ]; }; then
-    echo "help_native: needs bash 4.1+ (this is ${BASH_VERSION}); run it on Linux, as scripts/ci/checks.sh does" >&2
-    exit 2
-fi
 set -euo pipefail
 export LC_ALL=C
 
@@ -151,15 +145,39 @@ case "${1:-}" in
     *) echo "help_native: unknown argument: $1" >&2; exit 2 ;;
 esac
 
-if [ "$WRITE" = 0 ] && [ -n "${HELP_NATIVE_BASE_SHA:-}" ]; then
+if [ -z "${HELP_NATIVE_JOBS:-}" ]; then
+    _hn_cpus="${K2_JOB_CPUS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+    _hn_cpus="${_hn_cpus%%+*}"
+    case "$_hn_cpus" in ''|0*|*[!0-9]*) _hn_cpus=4 ;; esac
+    if [ "$_hn_cpus" -gt 16 ]; then
+        _hn_cpus=16
+    fi
+    HELP_NATIVE_JOBS="$_hn_cpus"
+fi
+case "$HELP_NATIVE_JOBS" in
+    ''|0*|*[!0-9]*) echo "help_native: HELP_NATIVE_JOBS must be a positive integer (got $HELP_NATIVE_JOBS)" >&2; exit 2 ;;
+esac
+export HELP_NATIVE_JOBS
+
+if [ "$WRITE" = 0 ] && [ -n "${HELP_NATIVE_BASE_SHA:-}" ] \
+    && [ -z "${HELP_NATIVE_CAPTURED:-}" ] && [ -z "${HELP_NATIVE_DUMP:-}" ] && [ -z "${HELP_NATIVE_WHY:-}" ]; then
+    _hn_shallow="$(git -C "$ROOT" rev-parse --is-shallow-repository 2>/dev/null || echo error)"
+    if [ "$_hn_shallow" = "true" ]; then
+        echo "FAIL: HELP_NATIVE_BASE_SHA cannot skip on a shallow repository" >&2
+        exit 2
+    fi
+    if [ "$_hn_shallow" != "false" ]; then
+        echo "FAIL: HELP_NATIVE_BASE_SHA cannot inspect git repository at $ROOT" >&2
+        exit 2
+    fi
     if ! git -C "$ROOT" rev-parse --verify --quiet "${HELP_NATIVE_BASE_SHA}^{commit}" >/dev/null 2>&1; then
         echo "FAIL: HELP_NATIVE_BASE_SHA=$HELP_NATIVE_BASE_SHA does not resolve to a commit" >&2
         exit 2
     fi
     HELP_NATIVE_WATCHED=(
+        brand/k2/brand.toml
         cli/src
-        cli/text/help
-        cli/text/study
+        cli/text
         cli/k2
         tests/cli/help_native.sh
         tests/cli/help_text.sh
@@ -173,13 +191,13 @@ if [ "$WRITE" = 0 ] && [ -n "${HELP_NATIVE_BASE_SHA:-}" ]; then
         crates/k5-cli/tests/data/router_forms.tsv
     )
     _hn_diff_rc=0
-    git -C "$ROOT" diff --quiet "${HELP_NATIVE_BASE_SHA}...HEAD" -- "${HELP_NATIVE_WATCHED[@]}" || _hn_diff_rc=$?
+    git -C "$ROOT" diff --quiet "${HELP_NATIVE_BASE_SHA}" HEAD -- "${HELP_NATIVE_WATCHED[@]}" || _hn_diff_rc=$?
     if [ "$_hn_diff_rc" -gt 1 ]; then
         echo "FAIL: git diff against HELP_NATIVE_BASE_SHA=$HELP_NATIVE_BASE_SHA failed (exit $_hn_diff_rc)" >&2
         exit 2
     fi
     if [ "$_hn_diff_rc" -eq 0 ]; then
-        _hn_dirty="$(git -C "$ROOT" status --porcelain -- "${HELP_NATIVE_WATCHED[@]}")"
+        _hn_dirty="$(git -C "$ROOT" status --porcelain --untracked-files=all -- "${HELP_NATIVE_WATCHED[@]}")"
         if [ -z "$_hn_dirty" ]; then
             echo "help_native: SKIP: no watched CLI help files changed since ${HELP_NATIVE_BASE_SHA:0:12} (unset HELP_NATIVE_BASE_SHA to run in full)"
             exit 0
@@ -187,19 +205,12 @@ if [ "$WRITE" = 0 ] && [ -n "${HELP_NATIVE_BASE_SHA:-}" ]; then
     fi
 fi
 
-if [ -z "${HELP_NATIVE_JOBS:-}" ]; then
-    _hn_cpus="${K2_JOB_CPUS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
-    _hn_cpus="${_hn_cpus%%+*}"
-    case "$_hn_cpus" in ''|*[!0-9]*|0) _hn_cpus=4 ;; esac
-    if [ "$_hn_cpus" -gt 16 ]; then
-        _hn_cpus=16
-    fi
-    HELP_NATIVE_JOBS="$_hn_cpus"
+# bash 3.2 (macOS /bin/bash) has no BASH_XTRACEFD: the trace mixes with stderr and
+# every stderr-only page drops out, so a check or --write there is wrong. Run on Linux.
+if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 1 ]; }; then
+    echo "help_native: needs bash 4.1+ (this is ${BASH_VERSION}); run it on Linux, as scripts/ci/checks.sh does" >&2
+    exit 2
 fi
-case "$HELP_NATIVE_JOBS" in
-    ''|*[!0-9]*|0) echo "help_native: HELP_NATIVE_JOBS must be a positive integer (got $HELP_NATIVE_JOBS)" >&2; exit 2 ;;
-esac
-export HELP_NATIVE_JOBS
 
 BASH_BIN=/bin/bash
 [ -x "$BASH_BIN" ] || BASH_BIN=/usr/bin/bash
@@ -365,8 +376,10 @@ requests_seen = []
 cards_sock = {}
 class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+    request_queue_size = 64
 class TCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
+    request_queue_size = 64
 def handler(kind, on):
     class Cards(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

@@ -115,6 +115,8 @@ jobs:
         run: bash tests/packaging/checks-collect.sh
       - name: Sharded compute test wrapper (stubbed)
         run: bash tests/packaging/test-sharded.sh
+      - name: help_native.sh base-SHA skip and jobs validation (offline)
+        run: bash tests/packaging/help-native-skip.sh
 
       # Fat LTO only where it ships: no undocumented cargo --release in CI
       # or test scripts, plus its fixture self-test. No cargo.

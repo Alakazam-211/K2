@@ -40,9 +40,11 @@
 //   5c. This window's own send (same server) to this view's address that
 //      comes back under another conversation: in an empty Thread (the chat's
 //      id was found while its Thread was still empty, so nothing moved and
-//      no `moved` frame came) it shows at once and the view follows that
-//      conversation like a move; in a Thread with rows the view starts over
-//      on the address. A view given a `conversationId` never follows.
+//      no `moved` frame came) it shows and the view follows that
+//      conversation like a move, once the address is asked again and reads
+//      that conversation (a late send for a chat the address has since left
+//      is not this view's); in a Thread with rows the view starts over on the
+//      address. A view given a `conversationId` never follows.
 //   6. The working strip (prd-daemon-activity-and-thread-working-v1 S7,
 //      TW11): `activity` frames on the same socket feed `turn`, never
 //      `items`. They are ephemeral (`since_seq` never replays them), so
@@ -303,9 +305,10 @@ export function useOverlayThread(opts: {
   const bootedConvRef = useRef('')
   /** Re-read the loaded window + turn on the current `addrRef` (S4). */
   const resyncRef = useRef<(() => void) | null>(null)
-  /** 5c: follow the Thread to conversation `to` in place (null while no
-   *  view runs). */
-  const followRef = useRef<((to: string) => void) | null>(null)
+  /** 5c: this window's own send to this address came back under another
+   *  conversation: show it and follow, if the address still reads that
+   *  conversation (null while no view runs). */
+  const followRef = useRef<((item: OverlayThreadItem, sentAddr: string) => void) | null>(null)
   /** §6.4: the running view's viewing sender (null while disabled). */
   const viewingSenderRef = useRef<ViewingSender | null>(null)
   const viewingRef = useRef(viewing)
@@ -838,13 +841,9 @@ export function useOverlayThread(opts: {
       }
     }
 
-    // 5c: this window's own send to this address landed under another
-    // conversation than the one this view is on. The chat's conversation
-    // was found after the view opened (agy pairing, Codex/Hermes discovery)
-    // while its Thread was still empty, so there was nothing to move and no
-    // `moved` frame. Follow it like a move: the socket re-subscribes there
-    // and the Thread is re-read whole.
-    followRef.current = (to: string) => {
+    /** 5c: follow the Thread to conversation `to` in place, like a move:
+     *  the socket re-subscribes there and the Thread is re-read whole. */
+    function followTo(to: string): void {
       if (cancelled || !to || to === conv) return
       if (ws) {
         followMove(ws, to)
@@ -859,6 +858,39 @@ export function useOverlayThread(opts: {
       }
       backoffMs = reconnectBaseMs
       void connect(() => 0, true)
+    }
+
+    // 5c: this window's own send to this address landed under another
+    // conversation than the one this (empty) view is on. Either the chat's
+    // conversation was found after the view opened (agy pairing, Codex/Hermes
+    // discovery) while its Thread was still empty, so nothing moved and no
+    // `moved` frame came; or the send is a late one, made before the
+    // address was given to another chat. The address is asked again: only
+    // when it reads the send's conversation now does the row show and the
+    // view follow. A late send for the chat the address left is not this
+    // view's.
+    followRef.current = (item: OverlayThreadItem, sentAddr: string) => {
+      const to = item.conversation_id ?? ''
+      if (cancelled || !to || to === conv) return
+      void (async () => {
+        let now = ''
+        try {
+          const raw = await daemonCliGet<unknown>(scope, 'thread', { addr: sentAddr, limit: 1, ...threadCardsParams(scope) })
+          now = threadItemsFromSnapshot(raw).conversation_id
+        } catch (e) {
+          // Unconfirmed: nothing shows here. The next re-sync (focus, a
+          // reconnect) reads the address and starts over if it moved.
+          console.warn('[thread] could not confirm where a send landed:', e)
+          return
+        }
+        if (cancelled || addrRef.current.trim() !== sentAddr || now !== to || conv === to) return
+        if (itemsRef.current.length > 0) {
+          setEpoch((e) => e + 1)
+          return
+        }
+        setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))
+        followTo(to)
+      })()
     }
 
     resyncRef.current = () => {
@@ -941,9 +973,9 @@ export function useOverlayThread(opts: {
           return
         }
         // An empty Thread (a fresh chat whose id was found after the view
-        // opened): show the row now and follow its conversation.
-        setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))
-        followRef.current?.(item.conversation_id)
+        // opened, or a late send for a chat the address has left): show the
+        // row and follow its conversation once the address reads it.
+        followRef.current?.(item, sent.addr)
         return
       }
       setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))

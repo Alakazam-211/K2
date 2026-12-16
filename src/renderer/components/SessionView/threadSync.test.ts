@@ -613,6 +613,39 @@ describe('Thread sync: an empty Thread whose chat found its conversation after t
     expect(socketsOn('conv-b')).toHaveLength(1)
   })
 
+  it('a late send for the chat an address has left is not the view of the chat it now names', async () => {
+    const CHAT = chatAddr()
+    // A send to the address while it names chat A; its answer is slow.
+    server.conv = 'conv-a'
+    let answer!: (v: unknown) => void
+    daemonCliPost.mockImplementationOnce((route: string) => {
+      if (route !== 'thread/post') throw new Error(`unexpected POST ${route}`)
+      return new Promise((r) => { answer = r })
+    })
+    const sending = postThreadCompose(primaryScope(), CHAT, 'for chat A')
+
+    // Meanwhile the address is given to another chat, B, empty, and B's
+    // Thread opens on it.
+    server.conv = 'conv-b'
+    const { view, sock } = await mountLive(null, CHAT)
+    expect(view.result.current.conversationId).toBe('conv-b')
+    expect(view.result.current.items).toEqual([])
+
+    // A's answer lands: stored under A.
+    await act(async () => {
+      answer({ ok: true, id: 'a-own-1', seq: 1, from: 'rosita', body: 'for chat A', kind: 'text', via: 'compose', conversation_id: 'conv-a' })
+      await sending
+    })
+    // Give a wrongly started follow every chance to show.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(view.result.current.items).toEqual([])
+    expect(view.result.current.conversationId).toBe('conv-b')
+    expect(socketsOn('conv-a')).toEqual([])
+    expect(sock.readyState).toBe(1)
+  })
+
   it('a follow while the socket is still being dialled dials the new key, and the reply arrives', async () => {
     const CHAT = chatAddr()
     server.conv = 'pane-1'

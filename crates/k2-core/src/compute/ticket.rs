@@ -269,7 +269,7 @@ pub fn verify_with_store(
     if t.exp > now + MAX_LIFETIME_SECS {
         return Err(TicketRefusal::TooLong);
     }
-    if !controller_matches(&t.controller_sub, own_sub, crate::tunnel::own_names::OwnNames::of) {
+    if !controller_matches(&t.controller_sub, own_sub) {
         return Err(TicketRefusal::WrongController);
     }
     if t.node_fp != node_fp || t.node_name != node_name {
@@ -281,16 +281,13 @@ pub fn verify_with_store(
 
 /// Whether a ticket's controller (`theirs`: a bare label or a full name)
 /// is this server (`own_sub`: its K2 Connect subdomain, a bare label or a
-/// full name). The same label, or a full name that is one of this box's
-/// own names: `names_of(label)` ([`crate::tunnel::own_names::OwnNames`],
-/// read only for a full name), so a K5 server that kept `<label>.k2.dev`
-/// takes a `<label>.k2.dev` ticket, and a ticket for a zone it isn't served
-/// in is another server's.
-pub fn controller_matches(
-    theirs: &str,
-    own_sub: &str,
-    names_of: impl FnOnce(&str) -> crate::tunnel::own_names::OwnNames,
-) -> bool {
+/// full name): the same label, bare or under any zone a box's name may be
+/// under ([`crate::hosts::BOX_NAME_ZONES`]: k2.dev and k5.dev in our
+/// brands, whatever the box's names list holds, since a label is one
+/// identity in both of our zones; a partner's own box zone in its brand).
+/// Any other label, or a zone that isn't one of those, is another
+/// server's.
+pub fn controller_matches(theirs: &str, own_sub: &str) -> bool {
     let own = own_sub.trim().trim_end_matches('.').to_ascii_lowercase();
     let theirs = theirs.trim().trim_end_matches('.').to_ascii_lowercase();
     if own.is_empty() || theirs.is_empty() {
@@ -303,7 +300,7 @@ pub fn controller_matches(
     if own_label.is_empty() || own_label.contains('.') {
         return false;
     }
-    theirs == own_label || (theirs.contains('.') && names_of(own_label).is_own(&theirs))
+    theirs == own_label || crate::hosts::BOX_NAME_ZONES.iter().any(|z| theirs == format!("{own_label}.{z}"))
 }
 
 /// Reference minting (what k2-connect's route does), from a raw 32-byte
@@ -427,33 +424,62 @@ mod tests {
     }
 
     /// Blocker 4: a K5 server that kept `<label>.k2.dev` takes a one-click
-    /// ticket naming it there, in either of our brands; a ticket for a zone
-    /// the box isn't served in, or for another label, is another server's.
-    /// Served in both zones, both. The box's names are read only for a full
-    /// name.
+    /// ticket naming its label in either of our zones (a label is one
+    /// identity in both), bare or full; another label, or any other zone,
+    /// is another server's. A partner's brand takes its own zone only.
     #[test]
-    fn brand_rule_the_controller_is_this_box_under_any_name_it_is_served_in() {
-        use crate::tunnel::own_names::OwnNames;
-        let [a, b] = [crate::hosts::ZONES[0], crate::hosts::ZONES[1]];
-        for (kept, other) in [(a, b), (b, a)] {
-            let only = |l: &str| OwnNames::in_zones(l, &[kept]);
-            let both = |l: &str| OwnNames::in_zones(l, &[kept, other]);
-            assert!(controller_matches(&format!("alice.{kept}"), "alice", only), "{kept}");
-            assert!(controller_matches(&format!("ALICE.{kept}."), " alice ", only), "{kept}: case and dot");
-            assert!(!controller_matches(&format!("alice.{other}"), "alice", only), "{kept} alone: {other} is not this box's");
-            assert!(controller_matches(&format!("alice.{other}"), "alice", both), "served in both: {other}");
-            assert!(!controller_matches(&format!("akri.{kept}"), "alice", only), "another label");
-            assert!(!controller_matches(&format!("alice.{kept}.evil.example"), "alice", only));
+    fn brand_rule_the_controller_is_this_label_in_either_of_our_zones() {
+        for z in &crate::hosts::ZONES[..2] {
+            let want = crate::brand::IS_OURS;
+            assert_eq!(controller_matches(&format!("alice.{z}"), "alice"), want, "{z}");
+            assert_eq!(controller_matches(&format!("ALICE.{z}."), " alice "), want, "{z}: case and dot");
+            assert!(!controller_matches(&format!("akri.{z}"), "alice"), "{z}: another label");
+            assert!(!controller_matches(&format!("alice.{z}.evil.example"), "alice"), "{z}");
+            assert!(!controller_matches(&format!("alice.{z}.{z}"), "alice"), "{z}: doubled");
         }
-        let never = |_: &str| -> OwnNames { panic!("a bare label never reads the box's names") };
-        assert!(controller_matches("alice", "alice", never));
-        assert!(controller_matches("alice", &crate::hosts::box_host("alice"), never), "bare sub vs full host");
         for z in crate::hosts::BOX_NAME_ZONES {
-            assert!(controller_matches("alice", &format!("alice.{z}"), never), "{z}");
+            assert!(controller_matches(&format!("alice.{z}"), "alice"), "{z}");
+            assert!(controller_matches("alice", &format!("alice.{z}")), "{z}: bare sub vs full host");
         }
-        assert!(!controller_matches("akri", "alice", never));
-        assert!(!controller_matches("alice", "", never), "no subdomain: nobody's");
-        assert!(!controller_matches("", "alice", never));
+        assert!(controller_matches("alice", "alice"));
+        assert!(!controller_matches("alice.example.com", "alice"), "a zone not ours");
+        assert!(!controller_matches("alice.partner.example", "alice"));
+        assert!(!controller_matches("akri", "alice"));
+        assert!(!controller_matches("alice", ""), "no subdomain: nobody's");
+        assert!(!controller_matches("", "alice"));
+    }
+
+    /// The ruling's case end to end: a box whose stored names list holds
+    /// one of our zones alone (k2.dev, then k5.dev) takes a signed ticket
+    /// for its label in either zone, and still refuses another label's.
+    #[test]
+    fn brand_rule_a_box_held_on_one_zone_takes_its_labels_ticket_in_either() {
+        if !crate::brand::IS_OURS {
+            return; // a partner holds no list in our zones: the test above covers its zone
+        }
+        crate::tunnel::test_support::with_temp_home(|| {
+            let ours = [crate::hosts::ZONES[0], crate::hosts::ZONES[1]];
+            let cfg = crate::tunnel::config::TunnelConfig { token: "k2c_ticket_zone".into(), subdomain: "alice".into(), ..Default::default() };
+            crate::tunnel::config::save(&cfg).expect("save tunnel.json");
+            let k = kp();
+            let keys = one_key(&k);
+            let home = Home::new();
+            let mut used = home.store();
+            let fp = "ab".repeat(32);
+            let now = 1_800_000_000;
+            for (v, held) in ours.into_iter().enumerate() {
+                crate::tunnel::names::reset_for_test();
+                let body = format!(r#"{{"names":[{{"zone":"{held}","fqdn":"alice.{held}"}}],"primaryZone":"{held}","namesVersion":{},"namesStatus":"ok"}}"#, v + 1);
+                assert_eq!(crate::tunnel::names::apply_json_for_test(&body, &cfg), crate::tunnel::names::ApplyOutcome::Replaced);
+                for z in ours {
+                    let t = mint(&k, FIRST_KID, &format!("alice.{z}"), &fp, "mini-1", now + 600, &format!("n-{held}-{z}"));
+                    assert!(verify_with_store(&keys, &mut used, &t, "alice", &fp, "mini-1", now).is_ok(), "held on {held}: a {z} ticket for alice");
+                    let t = mint(&k, FIRST_KID, &format!("akri.{z}"), &fp, "mini-1", now + 600, &format!("n-akri-{held}-{z}"));
+                    assert_eq!(verify_with_store(&keys, &mut used, &t, "alice", &fp, "mini-1", now), Err(TicketRefusal::WrongController), "held on {held}: akri.{z}");
+                }
+            }
+            crate::tunnel::names::reset_for_test();
+        });
     }
 
     /// The restart case: a fresh used-ticket set on the same home (what a

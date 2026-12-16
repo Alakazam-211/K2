@@ -308,12 +308,12 @@ fn new(words: &[&str]) -> Plan {
     match cli.as_str() {
         "" => {}
         "cursor" => harness = "cursor-agent".into(),
-        "claude" | "codex" | "grok" | "gemini" | "cursor-agent" | "pi" | "hermes" => {
+        "claude" | "codex" | "grok" | "gemini" | "agy" | "cursor-agent" | "pi" | "hermes" => {
             harness = cli.clone()
         }
         other => {
             return usage(format!(
-                "usage: unknown --cli '{other}' (claude, codex, grok, gemini, cursor, pi, hermes)"
+                "usage: unknown --cli '{other}' (claude, codex, grok, gemini, agy, cursor, pi, hermes)"
             ))
         }
     }

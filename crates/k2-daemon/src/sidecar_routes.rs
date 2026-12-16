@@ -680,13 +680,15 @@ fn handle_new(
     // gets its own CLI; a person the workspace main chat's CLI.
     if harness.is_empty() && v.get("defaultHarness").and_then(|d| d.as_bool()) == Some(true) {
         harness = default_harness(caller, &ws).ok_or_else(|| {
-            err("harness_unknown", 400, "pass --cli <cli> (claude, codex, grok, gemini, cursor, pi, hermes)")
+            err("harness_unknown", 400, "pass --cli <cli> (claude, codex, grok, gemini, agy, cursor, pi, hermes)")
         })?;
     }
     let model = str_field(&v, "model")
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    // The model goes on the harness's command line: a model id, never a flag.
+    crate::v1_host_sessions::check_model(model.as_deref()).map_err(|e| err("bad_request", 400, e))?;
     let brief: Option<String> = match v.get("brief") {
         None | Some(serde_json::Value::Null) => None,
         Some(serde_json::Value::String(s)) => Some(s.clone()),
@@ -846,11 +848,16 @@ fn handle_new(
                     match named.as_deref() {
                         Some(p) if p == preset.provider => {
                             // A codex / hermes sidecar closed before its id was
-                            // discovered left its name on the pane key: there is
-                            // no conversation to resume, so open it fresh.
-                            let never_adopted = core::identity_style(p)
-                                == Some(core::IdentityStyle::Discover)
-                                && !core::existing_conversation_ids(p, &ws.path).contains(&key);
+                            // discovered (an agy one before it was paired) left
+                            // its name on the pane key: there is no conversation
+                            // to resume, so open it fresh.
+                            let never_adopted = match core::identity_style(p) {
+                                Some(core::IdentityStyle::Discover) => {
+                                    !core::existing_conversation_ids(p, &ws.path).contains(&key)
+                                }
+                                Some(core::IdentityStyle::Paired) => !core::conversation_exists(p, &key, &ws.path),
+                                _ => false,
+                            };
                             if never_adopted {
                                 Plan::New
                             } else {
@@ -1551,6 +1558,9 @@ fn handle_stop(caller: &Caller, body: &[u8]) -> Result<(serde_json::Value, Strin
         }
     }
 
+    // agy: the last look for its conversation while it still holds the
+    // lock (as closing its tab does).
+    crate::agy_pairing::look_now(&session.session_id.to_string(), chrono::Utc::now().timestamp_millis());
     crate::v2_spawn::record_closed_tab(&row.agent_name);
     v2_session_map::unregister(&row.agent_name);
     session.kill();

@@ -32712,7 +32712,7 @@ One conversation never runs twice: opening a live one prints its address.
 <id> is the short id from --past (6+ characters), the full id, or an address.
 Agents see their own workspace only. Opening, starting and stopping follow
 "Let this agent manage its sidecars" and the main-session rule (k2 study sessions).
-CLIs: claude, codex, grok, gemini, cursor (cursor-agent), pi, hermes.
+CLIs: claude, codex, grok, gemini, cursor (cursor-agent), pi, hermes; new also agy (Antigravity).
 Owner: --workspace <ws> on every verb. Also: archives (on-disk archives),
 live <ws> (the owner's raw PTY view), compact, set-label.
 More: k2 study sessions
@@ -33120,8 +33120,8 @@ cmd_sessions_new() {
     case "$cli" in
         "") ;;
         cursor) harness="cursor-agent" ;;
-        claude|codex|grok|gemini|cursor-agent|pi|hermes) harness="$cli" ;;
-        *) echo "usage: unknown --cli '$cli' (claude, codex, grok, gemini, cursor, pi, hermes)" >&2; exit 2 ;;
+        claude|codex|grok|gemini|agy|cursor-agent|pi|hermes) harness="$cli" ;;
+        *) echo "usage: unknown --cli '$cli' (claude, codex, grok, gemini, agy, cursor, pi, hermes)" >&2; exit 2 ;;
     esac
     _sessions_brief_src "$brief_file" "$have_text"
     [ -z "$workspace" ] && workspace="$PROJECT"

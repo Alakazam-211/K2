@@ -96,7 +96,7 @@ fn nonempty<'a>(s: Option<&'a str>) -> Option<&'a str> {
 }
 
 /// True when argv already carries dead-resume grammar
-/// (`--resume` / `codex resume` / pi `--session`). `--session-id` is premint,
+/// (`--resume` / `codex resume` / pi `--session` / agy `--conversation`). `--session-id` is premint,
 /// not resume.
 pub fn args_look_like_dead_resume(command: &str, args: &[String]) -> bool {
     if args
@@ -110,6 +110,10 @@ pub fn args_look_like_dead_resume(command: &str, args: &[String]) -> bool {
     }
     let bin = binary_token(command);
     if bin == "codex" && args.iter().any(|a| a == "resume") {
+        return true;
+    }
+    // Antigravity: `--conversation <id>`, and its `-r` alias.
+    if bin == "agy" && args.iter().any(|a| a == "--conversation" || a.starts_with("--conversation=") || a == "-r") {
         return true;
     }
     false

@@ -27,7 +27,7 @@ One conversation never runs twice: opening a live one prints its address.
 <id> is the short id from --past (6+ characters), the full id, or an address.
 Agents see their own workspace only. Opening, starting and stopping follow
 "Let this agent manage its sidecars" and the main-session rule (k2 study sessions).
-CLIs: claude, codex, grok, gemini, cursor (cursor-agent), pi, hermes.
+CLIs: claude, codex, grok, gemini, cursor (cursor-agent), pi, hermes; new also agy (Antigravity).
 Owner: --workspace <ws> on every verb. Also: archives (on-disk archives),
 live <ws> (the owner's raw PTY view), compact, set-label.
 More: k2 study sessions

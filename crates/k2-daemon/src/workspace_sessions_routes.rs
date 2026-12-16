@@ -757,6 +757,7 @@ pub fn handle_open(caller: &Caller, v: &Value, extra: OpenExtra) -> Result<Opene
     let name = sc::str_field(v, "name").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let harness = sc::str_field(v, "harness").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let model = sc::str_field(v, "model").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    crate::v1_host_sessions::check_model(model.as_deref()).map_err(|e| err("bad_request", 400, e))?;
     let force = v.get("force").and_then(Value::as_bool).unwrap_or(false);
     let brief: Option<String> = match v.get("brief") {
         None | Some(Value::Null) => None,

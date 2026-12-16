@@ -412,8 +412,8 @@ cmd_sessions_new() {
     case "$cli" in
         "") ;;
         cursor) harness="cursor-agent" ;;
-        claude|codex|grok|gemini|cursor-agent|pi|hermes) harness="$cli" ;;
-        *) echo "usage: unknown --cli '$cli' (claude, codex, grok, gemini, cursor, pi, hermes)" >&2; exit 2 ;;
+        claude|codex|grok|gemini|agy|cursor-agent|pi|hermes) harness="$cli" ;;
+        *) echo "usage: unknown --cli '$cli' (claude, codex, grok, gemini, agy, cursor, pi, hermes)" >&2; exit 2 ;;
     esac
     _sessions_brief_src "$brief_file" "$have_text"
     [ -z "$workspace" ] && workspace="$PROJECT"

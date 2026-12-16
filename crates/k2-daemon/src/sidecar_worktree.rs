@@ -720,6 +720,8 @@ fn retire_locked(ws: &Workspace, s: &Sidecar, discard: bool, keep_branch: bool) 
     // Stop the session (the person decided; a viewer doesn't hold it).
     let stopped = match live_session(&s.row.agent_name) {
         Some(session) => {
+            // agy: the last look for its conversation (as closing its tab does).
+            crate::agy_pairing::look_now(&session.session_id.to_string(), chrono::Utc::now().timestamp_millis());
             crate::v2_spawn::record_closed_tab(&s.row.agent_name);
             crate::v2_session_map::unregister(&s.row.agent_name);
             session.kill();

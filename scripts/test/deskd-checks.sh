@@ -136,10 +136,12 @@ case "$mode" in
     vdesktop)
         # The daemon's virtual desktops against a real Xvfb (L3, L8): each
         # test starts its own desktop. Then deskd's Xvfb tests (input, L7's
-        # clipboard).
+        # clipboard). One RUSTFLAGS across check and nextest so deps are not
+        # rebuilt mid-job.
         x11_socket_dir
+        export RUSTFLAGS="${RUSTFLAGS:--D warnings}"
         step "check deskd + daemon (xvfb-tests, -D warnings, as checks.sh)" \
-            env RUSTFLAGS="-D warnings" cargo check -p k2-deskd -p k2-desktop -p k2-daemon --all-targets --features k2-desktop/xvfb-tests,k2-daemon/xvfb-tests,k2-deskd/xvfb-tests
+            cargo check -p k2-deskd -p k2-desktop -p k2-daemon --all-targets --features k2-desktop/xvfb-tests,k2-daemon/xvfb-tests,k2-deskd/xvfb-tests
         step "virtual desktops with Xvfb (k2-desktop --features xvfb-tests)" \
             test_env cargo nextest run -p k2-desktop --lib --features xvfb-tests --no-fail-fast -E 'test(/virtual_desktop::tests::xvfb::/) | test(/desktop::env_routes/)'
         xvfb_tests

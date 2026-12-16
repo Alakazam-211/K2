@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compute easy mode, Lane A (prd-compute-easy-mode-0467) gates, one step per
 # run, meant for a compute node:
-#   k2 compute run <node> --sha <sha> --needs rust@stable,cmake@3,sys:pkg-config,cargo-nextest \
+#   k2 compute run <node> --sha <sha> --needs cmake@3,sys:pkg-config,cargo-nextest \
 #     --mem 24G -- scripts/test/compute-easy-gates.sh <step>
 #
 # Steps:
@@ -25,7 +25,9 @@ cd "$(dirname "$0")/../.."
 step="${1:?step: check|smoke|int|nextest}"
 case "$step" in
   check)
-    RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --exclude k2 --message-format short
+    # Keep one RUSTFLAGS across both commands so k2-core deps are not rebuilt mid-step.
+    export RUSTFLAGS="${RUSTFLAGS:--D warnings}"
+    cargo check --workspace --all-targets --exclude k2 --message-format short
     cargo run -q -p k2-core --bin contract-gen -- --check
     ;;
   smoke)

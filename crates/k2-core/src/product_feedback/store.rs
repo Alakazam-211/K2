@@ -727,9 +727,10 @@ mod tests {
         let c = db();
         insert(&c, &with_shot("pf_u1", b"a"), 0).unwrap();
         mark_retry(&c, "pf_u1", 10, "unreachable", 5).unwrap();
-        assert_eq!(give_up_stale(&c, GIVE_UP_AFTER_MS + 1).unwrap(), vec!["pf_u1".to_string()]);
+        // 7 days from the first try (5).
+        assert_eq!(give_up_stale(&c, GIVE_UP_AFTER_MS + 6).unwrap(), vec!["pf_u1".to_string()]);
         assert!(has_screenshot(&c, "pf_u1").unwrap(), "failed keeps it");
-        assert!(retry(&c, "pf_u1", GIVE_UP_AFTER_MS + 2).unwrap());
+        assert!(retry(&c, "pf_u1", GIVE_UP_AFTER_MS + 7).unwrap());
         assert_eq!(screenshot(&c, "pf_u1").unwrap().unwrap().png, b"a".to_vec(), "Retry resends the same bytes");
         // Orphans: a picture whose row is gone, or whose row is final.
         c.execute("INSERT INTO product_feedback_screenshots (feedback_id, png, sha256, created_at) VALUES ('pf_gone', x'00', 's', 0)", []).unwrap();

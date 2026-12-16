@@ -612,16 +612,18 @@ fn tidy_path(want: &str) -> String {
 
 /// Resolve a typed folder name against the tree. Pure.
 ///
-/// A folder id as is, then the whole path (`Inbox/Quotes`, exact or with
-/// the spaces around each `/` tidied on both sides), then the display
-/// name alone (`Quotes`), exact and any case. One match → its index; two
-/// or more → [`ListError::Usage`] naming each by path (the person picks
-/// one); none → [`ListError::UnknownFolder`] listing every path.
+/// A folder id as is; else a path with a `/` (`Inbox/Quotes`) matches
+/// whole paths (exact, or with the spaces around each `/` tidied on both
+/// sides), and a name without one (`Quotes`) matches display names at
+/// any level (a top-level folder's name is its path), any case. One
+/// match → its index; two or more → [`ListError::Usage`] naming each by
+/// path (the person picks one); none → [`ListError::UnknownFolder`]
+/// listing every path.
 ///
 /// When the tree is short ([`FolderTree::incomplete`]) a name alone is
 /// never trusted: a folder by that name may be among the ones not read,
-/// so the answer is a usage error asking for the path (an id or a whole
-/// path is still unique and still resolves).
+/// so the answer is a usage error asking for the path (an id or a path
+/// with a `/` is unique and still resolves).
 fn match_folder(tree: &FolderTree, want: &str) -> Result<usize, ListError> {
     let f = &tree.folders;
     let typed = want.trim();
@@ -629,12 +631,12 @@ fn match_folder(tree: &FolderTree, want: &str) -> Result<usize, ListError> {
         return Ok(i);
     }
     let wanted = tidy_path(want);
-    let by_path: Vec<usize> = (0..f.len())
-        .filter(|&i| same_name(&f[i].path, typed) || same_name(&tidy_path(&f[i].path), &wanted))
-        .collect();
-    let by_path_found = !by_path.is_empty();
-    let hits = if by_path_found {
-        by_path
+    // A path names one folder; a bare name may name several.
+    let by_path_found = wanted.contains('/');
+    let hits: Vec<usize> = if by_path_found {
+        (0..f.len())
+            .filter(|&i| same_name(&f[i].path, typed) || same_name(&tidy_path(&f[i].path), &wanted))
+            .collect()
     } else {
         (0..f.len()).filter(|&i| same_name(&f[i].name, typed) || same_name(&f[i].name, &wanted)).collect()
     };
@@ -2782,6 +2784,17 @@ mod tests {
             incomplete: None,
         };
         assert_eq!(match_folder(&tree, "ID-I").expect("by id"), 1);
+        // A bare name that is both a top-level path and a nested name is
+        // one name two folders share.
+        let both = FolderTree {
+            folders: vec![
+                GraphFolder { id: "ID-Q".into(), name: "Quotes".into(), path: "Quotes".into() },
+                GraphFolder { id: "ID-AQ".into(), name: "Quotes".into(), path: "Archive/Quotes".into() },
+            ],
+            incomplete: None,
+        };
+        assert!(matches!(match_folder(&both, "Quotes"), Err(ListError::Usage(_))));
+        assert_eq!(match_folder(&both, "Archive/Quotes").expect("by path"), 1);
         assert_eq!(match_folder(&tree, "Sales / Quotes").expect("as listed"), 0);
         assert_eq!(match_folder(&tree, "sales/quotes").expect("tidied"), 0);
     }

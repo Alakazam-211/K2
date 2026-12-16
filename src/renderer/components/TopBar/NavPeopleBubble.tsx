@@ -1,7 +1,7 @@
 // Server's people (the Home | Server bar, after the page tabs): while
 // someone besides you is on the server, their faces in a bubble of their
-// own, just touching the tabs' bubble (top-bar-merge.ts melts the two in
-// Glass and joins them in Terminal). It took the place of the ⋯ menu, whose
+// own, just touching the tabs' bubble (top-bar-merge.ts joins the two in
+// Terminal), with the bar's divider between them. It took the place of the ⋯ menu, whose
 // only row was "People here": a click opens the same people panel.
 //
 // The roster's own faces, colours and pictures (PresenceRoster), at most
@@ -15,6 +15,7 @@ import PresenceModal from '@/components/Presence/PresenceModal'
 import { PictureScopeContext } from '@/contexts/PictureScopeContext'
 import { useTopBarScope } from './top-bar-scope'
 import { navNeckStyle } from './top-bar-merge'
+import TopBarPipe from './TopBarPipe'
 import { useTip } from '@/lib/tip'
 
 /** Faces shown before the +N chip. */
@@ -37,6 +38,10 @@ export default function NavPeopleBubble(): React.JSX.Element | null {
   return (
     // Pictures come from this window's server.
     <PictureScopeContext.Provider value={scope}>
+      {/* The bar's own divider between the page tabs and the people, as in
+          the right cluster; only while the people show, so it never stands
+          alone. top-bar-merge.css centres it in the neck. */}
+      <TopBarPipe style={navNeckStyle(true)} />
       <div data-nav-people="" data-material="frost" data-frost-shape="pill" className="flex items-center no-drag" style={navNeckStyle(true)}>
         <button
           type="button"

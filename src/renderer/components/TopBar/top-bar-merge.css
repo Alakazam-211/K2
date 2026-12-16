@@ -70,6 +70,14 @@ html[data-style="glass"] [data-nav-people]:not([data-zen-root] *) { padding: 3px
 html[data-style="glass"] [data-nav-people] > button:not([data-zen-root] *) { height: 24px; padding-inline: 4px; border-radius: var(--radius-pill); }
 html[data-style="glass"] [data-nav-people] > button:hover:not([data-zen-root] *) { background: var(--k2-float-fill-hover); }
 
+/* The bar's divider (TopBarPipe) before the people: centred in their neck,
+   half of --bar-merge-gap each side of its 1px, in place of the cluster's
+   own gap; the people then take no pull of their own. */
+[data-top-bar-pipe]:has(+ [data-nav-people]) {
+  margin-inline: calc(var(--bar-merge-gap, 12px) / 2 - var(--k2-nav-cluster-gap, var(--bar-merge-gap, 12px)));
+}
+[data-top-bar-pipe] + [data-nav-people] { margin-left: 0; }
+
 /* ── Glass ─────────────────────────────────────────────────────────────── */
 html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] .top-bar-merge > [data-k2-merge="glass"] { display: block; }
 html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-merged] .top-bar-merge > [data-k2-merge="leave"]:not([hidden]) { display: block; }
@@ -114,9 +122,10 @@ html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] button[data-k2-m
 html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece][data-nav-people] {
   clip-path: var(--bar-merge-cut-end);
 }
-/* With no people after them, the tabs are its right end: the last tab's
-   selected and hover fills and its underline follow the cut corners too.
-   (The tabs are never its left end: the picker always comes first.) */
-html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-nav-group][data-k2-merge-piece]:not(:has(+ [data-nav-people][data-k2-merge-piece])) > [data-page-tab]:last-child {
+/* With no people after them (straight after, or after the divider before
+   them), the tabs are its right end: the last tab's selected and hover fills
+   and its underline follow the cut corners too. (The tabs are never its left
+   end: the picker always comes first.) */
+html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-nav-group][data-k2-merge-piece]:not(:has(+ [data-nav-people][data-k2-merge-piece], + [data-top-bar-pipe] + [data-nav-people][data-k2-merge-piece])) > [data-page-tab]:last-child {
   clip-path: var(--bar-merge-cut-end);
 }

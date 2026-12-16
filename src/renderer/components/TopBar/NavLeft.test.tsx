@@ -84,6 +84,7 @@ import TopBar from './TopBar'
 import PageTabs from './PageTabs'
 import ServerSwitcher from './ServerSwitcher'
 import TopBarUtilities from './TopBarUtilities'
+import TopBarPipe from './TopBarPipe'
 import { navTabsInOrder } from './NavLeft'
 import { __resetNavSwapForTests } from './nav-swap'
 import { usePageViewStore } from '@/stores/page-view'
@@ -497,8 +498,9 @@ describe('the people bubble (in place of ⋯)', () => {
     const bubble = container.querySelector('[data-nav-people]') as HTMLElement
     expect(bubble).not.toBeNull()
     expect(bubble.getAttribute('data-material')).toBe('frost')
-    // Right after the tabs, the neck's pull on it.
-    expect(bubble.previousElementSibling?.hasAttribute('data-nav-group')).toBe(true)
+    // After the tabs and the bar's divider, the neck's pull on it.
+    expect(bubble.previousElementSibling?.hasAttribute('data-top-bar-pipe')).toBe(true)
+    expect(bubble.previousElementSibling?.previousElementSibling?.hasAttribute('data-nav-group')).toBe(true)
     expect(bubble.style.getPropertyValue('--k2-nav-cluster-gap')).toBe('14px')
     // Three faces, then +2.
     expect(bubble.querySelectorAll('[data-presence-more]')).toHaveLength(1)
@@ -507,6 +509,39 @@ describe('the people bubble (in place of ⋯)', () => {
     expect(button.getAttribute('aria-label')).toBe('People here (5)')
     fireEvent.click(button)
     expect(getByText('Connected users')).toBeTruthy()
+  })
+
+  it('guard: with someone else here, exactly one divider before the people, the bar’s own (TopBarPipe)', () => {
+    setup('agents')
+    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner'), person('alice'), person('bo')], supported: true }))
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const left = leftCluster(container)
+    const pipes = left.querySelectorAll(':scope > [data-top-bar-pipe]')
+    expect(pipes).toHaveLength(1)
+    const bubble = left.querySelector(':scope > [data-nav-people]') as HTMLElement
+    expect(bubble.previousElementSibling).toBe(pipes[0])
+    // The shared divider itself, not a look-alike: its markup, plus the
+    // people's neck token for top-bar-merge.css to centre it with.
+    const shared = render(<TopBarPipe />).container.firstElementChild as HTMLElement
+    const pipe = pipes[0] as HTMLElement
+    expect(pipe.tagName).toBe(shared.tagName)
+    expect(pipe.className).toBe(shared.className)
+    expect(pipe.getAttribute('aria-hidden')).toBe('true')
+    expect(pipe.style.getPropertyValue('--k2-nav-cluster-gap')).toBe('14px')
+  })
+
+  it('guard: nobody else here, or Home: no people and no divider before them', () => {
+    setup('agents')
+    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner')], supported: true }))
+    const alone = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(leftCluster(alone.container).querySelector('[data-nav-people]')).toBeNull()
+    expect(leftCluster(alone.container).querySelector('[data-top-bar-pipe]')).toBeNull()
+    alone.unmount()
+    setup('home')
+    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner'), person('alice')], supported: true }))
+    const home = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(leftCluster(home.container).querySelector('[data-nav-people]')).toBeNull()
+    expect(leftCluster(home.container).querySelector('[data-top-bar-pipe]')).toBeNull()
   })
 
   it('alone, or in Home: no bubble', () => {

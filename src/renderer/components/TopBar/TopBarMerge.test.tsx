@@ -716,12 +716,21 @@ describe('the CSS', () => {
   it('Terminal: where the tabs end the joined bar, the last tab’s fills and underline follow its cut corner', () => {
     expect(
       rule(
-        'html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-nav-group][data-k2-merge-piece]:not(:has(+ [data-nav-people][data-k2-merge-piece])) > [data-page-tab]:last-child {',
+        'html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-nav-group][data-k2-merge-piece]:not(:has(+ [data-nav-people][data-k2-merge-piece], + [data-top-bar-pipe] + [data-nav-people][data-k2-merge-piece])) > [data-page-tab]:last-child {',
       ),
     ).toContain('clip-path: var(--bar-merge-cut-end);')
     // The people, when they end it, and the picker at the start, likewise.
     expect(rule('html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] [data-k2-merge-piece][data-nav-people] {')).toContain('clip-path: var(--bar-merge-cut-end);')
     expect(rule('html[data-style="terminal"] [data-chrome="bar"][data-k2-joined] button[data-k2-merge-piece][data-nav-picker] {')).toContain('clip-path: var(--bar-merge-cut-start);')
+  })
+
+  it('guard: the divider before the people sits in their neck, from the neck tokens, and takes their pull', () => {
+    // Half of --bar-merge-gap each side of the 1px divider, in place of the
+    // cluster's gap (navNeckStyle names it on the divider too).
+    expect(rule('[data-top-bar-pipe]:has(+ [data-nav-people]) {')).toContain(
+      'margin-inline: calc(var(--bar-merge-gap, 12px) / 2 - var(--k2-nav-cluster-gap, var(--bar-merge-gap, 12px)));',
+    )
+    expect(css).toContain('[data-top-bar-pipe] + [data-nav-people] { margin-left: 0; }')
   })
 
   it('Glass: the end tabs’ fills stay inside the pill’s round ends (24px circles, 3px in from the rim)', () => {

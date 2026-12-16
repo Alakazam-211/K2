@@ -36,6 +36,11 @@ fn choice_of(conv: &str, id: &str) -> k2_core::overlay::doc::ChoiceBody {
 
 #[test]
 fn no_caller_but_its_person_closes_an_action_card_through_the_route() {
+    // Its own DB: the card is a Keep-as-mine card, and another test's Garden
+    // access switch-on voids every waiting one on the binary's shared DB
+    // (`zen_garden_cards::void_on_switch_on`; nightly soak, shuffled
+    // k2-daemon seed 1, 12-15: "voided", not "pending").
+    let _db = k2_core::db::scoped_for_test();
     let handle = format!("ovlhyv{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let (project_id, _) = seed(&handle);
     let conv = uuid::Uuid::new_v4().to_string();

@@ -2141,6 +2141,22 @@ fn frames_for(rx: &mut tokio::sync::broadcast::Receiver<OverlayFrame>, id: &str)
     }
 }
 
+/// [`frames_for`] that keeps every other card's frames in `kept`, so a
+/// frame that arrives while the test looks for one card's is still there
+/// when it looks for the next card's.
+fn frames_kept(rx: &mut tokio::sync::broadcast::Receiver<OverlayFrame>, kept: &mut Vec<OverlayFrame>, id: &str) -> Vec<OverlayFrame> {
+    loop {
+        match rx.try_recv() {
+            Ok(f) => kept.push(f),
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        }
+    }
+    let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(kept).into_iter().partition(|f| f.id == id);
+    *kept = rest;
+    mine
+}
+
 /// A card has a time frame so it is not an open gate.
 /// Default 7 days; `--expires` sets it; `--no-expiry` keeps it open; a
 /// bad value is refused; prose never shortens or removes it.
@@ -2205,6 +2221,12 @@ fn expired_cards_close_on_the_sweep_and_refuse_late_answers() {
     let lasting = ask_with(&handle, serde_json::json!({ "expires": "1h" }));
     let lasting_id = lasting["id"].as_str().expect("id").to_string();
     let _ = frames_for(&mut rx, &swept_id);
+    // Frames from here on are kept per card: once any in-process daemon
+    // test in this binary has started the 60 s sweep loop, that loop may
+    // close both cards during the wait, and looking for the touched card's
+    // frame must not throw the swept card's away (nightly soak, shuffled
+    // k2-daemon seed 1, 12-15: "the sweep's frame: []").
+    let mut kept = Vec::new();
     std::thread::sleep(std::time::Duration::from_millis(2_100));
 
     // Check-on-touch: the answer is refused and the card closes now.
@@ -2216,7 +2238,7 @@ fn expired_cards_close_on_the_sweep_and_refuse_late_answers() {
     assert_eq!(late.status, "409 Conflict", "{}", late.body);
     assert!(late.body.contains("card_not_pending") && late.body.contains("expired"), "{}", late.body);
     assert_eq!(card_status(&handle, &touched_id), "expired");
-    let f = frames_for(&mut rx, &touched_id);
+    let f = frames_kept(&mut rx, &mut kept, &touched_id);
     assert_eq!(f.len(), 1, "one frame for the touched card: {f:?}");
     assert_eq!(f[0].doc.as_ref().expect("doc").choice.as_ref().expect("c").status, "expired");
 
@@ -2228,7 +2250,7 @@ fn expired_cards_close_on_the_sweep_and_refuse_late_answers() {
     sweep_expired_cards(overlay::now_secs());
     assert_eq!(card_status(&handle, &swept_id), "expired");
     assert_eq!(card_status(&handle, &lasting_id), "pending", "time left");
-    let f = frames_for(&mut rx, &swept_id);
+    let f = frames_kept(&mut rx, &mut kept, &swept_id);
     assert_eq!(f.len(), 1, "the sweep's frame: {f:?}");
     assert_eq!(f[0].conversation_id.as_deref(), Some(json_body(&dispatch("/cli/thread", &params_of(&[("addr", handle.as_str())])).expect("read"))["conversation_id"].as_str().expect("conv")));
 

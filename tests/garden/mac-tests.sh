@@ -8,7 +8,7 @@ set -euo pipefail
 unset MAC_TESTS_BUILD_JOBS
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$(mktemp -d)"
-trap 'rm -rf "$T"; rm -f "$HERE"/mac-tests-core.log "$HERE"/mac-tests-daemon.log "$HERE"/mac-tests-daemon.part.log' EXIT
+trap 'rm -rf "$T"; rm -f "$HERE"/mac-tests-core.log "$HERE"/mac-tests-daemon.log "$HERE"/mac-tests-daemon.part.log "$HERE"/mac-tests-start.mark' EXIT
 pass=0
 mkdir -p "$T/bin" "$T/calls"
 # cargo: `metadata` prints $FAKE_META; `build` is noted in calls/builds

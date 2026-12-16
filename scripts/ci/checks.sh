@@ -94,19 +94,69 @@ checks_finish() {
 # non-zero (in default run-to-end mode each failed command is recorded in
 # CHECKS_FAILED without double-counting; under --fail-fast returns 1 to stop
 # immediately). Compatible with macOS bash 3.2 (no `wait -n`).
+_CHECKS_PAR_WORK=""
+_CHECKS_PAR_PIDS=()
+
+_checks_par_kill_tree() {
+    local pid="$1" kid
+    for kid in $(pgrep -P "$pid" 2>/dev/null || true); do
+        _checks_par_kill_tree "$kid"
+    done
+    kill "$pid" 2>/dev/null || true
+}
+
+_checks_par_cleanup() {
+    local p
+    if [ "${#_CHECKS_PAR_PIDS[@]}" -gt 0 ]; then
+        for p in "${_CHECKS_PAR_PIDS[@]}"; do
+            _checks_par_kill_tree "$p"
+        done
+        for p in "${_CHECKS_PAR_PIDS[@]}"; do
+            wait "$p" 2>/dev/null || true
+        done
+        _CHECKS_PAR_PIDS=()
+    fi
+    if [ -n "$_CHECKS_PAR_WORK" ]; then
+        rm -rf "$_CHECKS_PAR_WORK"
+        _CHECKS_PAR_WORK=""
+    fi
+}
+
+_checks_par_on_signal() {
+    local sig="$1"
+    trap '' INT TERM HUP
+    _checks_par_cleanup
+    case "$sig" in
+        INT) exit 130 ;;
+        HUP) exit 129 ;;
+        *)   exit 143 ;;
+    esac
+}
+
+trap '_checks_par_cleanup' EXIT
+trap '_checks_par_on_signal INT' INT
+trap '_checks_par_on_signal TERM' TERM
+trap '_checks_par_on_signal HUP' HUP
+
 run_parallel_cmds() {
     local max_jobs="${K2_CI_PARALLEL_JOBS:-}"
     if [ -z "$max_jobs" ]; then
-        max_jobs="${K2_JOB_CPUS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
-        max_jobs="${max_jobs%%+*}"
+        local raw_cpus="${K2_JOB_CPUS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+        raw_cpus="${raw_cpus%%+*}"
+        case "$raw_cpus" in
+            ''|0*|*[!0-9]*) max_jobs=4 ;;
+            *) max_jobs="$raw_cpus" ;;
+        esac
         if [ "$max_jobs" -gt 8 ]; then
             max_jobs=8
         fi
     fi
-    case "$max_jobs" in ''|*[!0-9]*|0) echo "checks: K2_CI_PARALLEL_JOBS must be a positive integer (got $max_jobs)" >&2; exit 2 ;; esac
+    case "$max_jobs" in ''|0*|*[!0-9]*) echo "checks: K2_CI_PARALLEL_JOBS must be a positive integer (got $max_jobs)" >&2; exit 2 ;; esac
     local work cmd idx=0 rc=0 p
     local -a cmds=("$@") pids=() active=() failed=()
     work="$(mktemp -d "${TMPDIR:-/tmp}/k2-checks-par.XXXXXX")"
+    _CHECKS_PAR_WORK="$work"
+    _CHECKS_PAR_PIDS=()
     for cmd in "${cmds[@]}"; do
         while [ "${#active[@]}" -ge "$max_jobs" ]; do
             local -a next=()
@@ -126,7 +176,7 @@ run_parallel_cmds() {
             active=("${next[@]+"${next[@]}"}")
         done
         (
-            trap - ERR
+            trap - ERR EXIT INT TERM HUP
             set +e
             bash -euo pipefail -c "$cmd" > "$work/$idx.log" 2>&1
             wrc=$?
@@ -135,11 +185,13 @@ run_parallel_cmds() {
         ) &
         pids+=("$!")
         active+=("$!")
+        _CHECKS_PAR_PIDS+=("$!")
         idx=$((idx + 1))
     done
     for p in "${pids[@]}"; do
         wait "$p" || true
     done
+    _CHECKS_PAR_PIDS=()
     for idx in "${!cmds[@]}"; do
         echo ""
         echo "── checks (parallel): ${cmds[$idx]} ──"
@@ -158,6 +210,7 @@ run_parallel_cmds() {
         fi
     done
     rm -rf "$work"
+    _CHECKS_PAR_WORK=""
     if [ "$rc" != 0 ]; then
         echo "checks: ${#failed[@]} parallel step(s) failed" >&2
         if [ "$CHECKS_FAIL_FAST" = 1 ]; then
@@ -169,7 +222,7 @@ run_parallel_cmds() {
 run_web_parallel_cmds() {
     if [ -n "${K2_CHECKS_WEB_JOBS:-}" ]; then
         case "$K2_CHECKS_WEB_JOBS" in
-            ''|*[!0-9]*|0) echo "checks: K2_CHECKS_WEB_JOBS must be a positive integer (got $K2_CHECKS_WEB_JOBS)" >&2; exit 2 ;;
+            ''|0*|*[!0-9]*) echo "checks: K2_CHECKS_WEB_JOBS must be a positive integer (got $K2_CHECKS_WEB_JOBS)" >&2; exit 2 ;;
         esac
         K2_CI_PARALLEL_JOBS="$K2_CHECKS_WEB_JOBS" run_parallel_cmds "$@"
     else
@@ -178,6 +231,10 @@ run_web_parallel_cmds() {
 }
 
 part_web() {
+    # mac-tests.sh writes temp logs/marks inside $ROOT, so keep it outside the parallel batch.
+    step "macOS test run script (stubbed)";        bash tests/garden/mac-tests.sh
+    # mac-tests-build-jobs.sh runs mac-tests.sh (stubbed), so it stays out of the batch too.
+    step "macOS test run build-jobs isolation (stubbed)"; bash tests/packaging/mac-tests-build-jobs.sh
     step "packaging and release checks (parallel)"
     run_web_parallel_cmds \
         "bash tests/packaging/arch-omarchy-bundle.sh" \
@@ -212,8 +269,6 @@ part_web() {
         "bash tests/garden/k2-node-mac-tests.sh" \
         "bash scripts/ci/k2-daemon-mac-tests.sh check" \
         "bash tests/garden/k2-daemon-mac-tests.sh" \
-        "bash tests/garden/mac-tests.sh" \
-        "bash tests/packaging/mac-tests-build-jobs.sh" \
         "bash tests/check-embedded-python.sh" \
         "bash tests/packaging/rust-pin.sh" \
         "bash tests/packaging/bundled-libs.sh" \

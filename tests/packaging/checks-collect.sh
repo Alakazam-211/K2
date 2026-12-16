@@ -67,9 +67,47 @@ rc=0; K2_CHECKS_WEB_JOBS=2 bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par" 
     && ok "run_web_parallel_cmds runs siblings, keeps logs, reports exact exit code" \
     || bad "run_web_parallel_cmds fail: rc=$rc $(cat "$T/par")"
 
-rc=0; K2_CHECKS_WEB_JOBS=0 bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par-bad" 2>&1 || rc=$?
-[ "$rc" = 2 ] && grep -q "K2_CHECKS_WEB_JOBS must be a positive integer" "$T/par-bad" \
-    && ok "K2_CHECKS_WEB_JOBS=0 refused loudly (exit 2)" || bad "bad web jobs: rc=$rc $(cat "$T/par-bad")"
+for bad_j in 0 00 08 09 abc; do
+    rc=0; K2_CHECKS_WEB_JOBS="$bad_j" bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par-bad-$bad_j" 2>&1 || rc=$?
+    [ "$rc" = 2 ] && grep -q "K2_CHECKS_WEB_JOBS must be a positive integer" "$T/par-bad-$bad_j" \
+        && ok "K2_CHECKS_WEB_JOBS=$bad_j refused loudly (exit 2)" || bad "bad web jobs $bad_j: rc=$rc $(cat "$T/par-bad-$bad_j")"
+done
+for bad_j in 0 00 08; do
+    rc=0; K2_CI_PARALLEL_JOBS="$bad_j" bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/ci-bad-$bad_j" 2>&1 || rc=$?
+    [ "$rc" = 2 ] && grep -q "K2_CI_PARALLEL_JOBS must be a positive integer" "$T/ci-bad-$bad_j" \
+        && ok "K2_CI_PARALLEL_JOBS=$bad_j refused loudly (exit 2)" || bad "bad ci jobs $bad_j: rc=$rc $(cat "$T/ci-bad-$bad_j")"
+done
+
+part_selftest() {
+    step "parallel non-numeric K2_JOB_CPUS fallback"
+    run_web_parallel_cmds "touch '$MARK/ok-cpus'"
+}
+export -f part_selftest
+rm -rf "$MARK"; mkdir -p "$MARK"
+rc=0; K2_JOB_CPUS=abc bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par-cpus" 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ -f "$MARK/ok-cpus" ] \
+    && ok "non-numeric K2_JOB_CPUS=abc falls back cleanly without crashing" || bad "K2_JOB_CPUS=abc: rc=$rc $(cat "$T/par-cpus")"
+
+part_selftest() {
+    step "parallel sigterm cleanup"
+    run_parallel_cmds "echo \$\$ > '$MARK/child.pid'; sleep 30"
+}
+export -f part_selftest
+rm -rf "$MARK"; mkdir -p "$MARK"
+mkdir -p "$T/par-tmp"
+TMPDIR="$T/par-tmp" bash "$ROOT/scripts/ci/checks.sh" selftest >"$T/par-term" 2>&1 &
+CPID=$!
+for _ in $(seq 50); do [ -s "$MARK/child.pid" ] && break; sleep 0.1; done
+CHILDPID="$(cat "$MARK/child.pid" 2>/dev/null || true)"
+kill -TERM "$CPID" 2>/dev/null || true
+rc=0; wait "$CPID" || rc=$?
+sleep 0.1
+leftover="$(ls "$T/par-tmp" 2>/dev/null || true)"
+if [ "$rc" != 0 ] && [ -z "$leftover" ] && { [ -z "$CHILDPID" ] || ! kill -0 "$CHILDPID" 2>/dev/null; }; then
+    ok "SIGTERM during run_parallel_cmds kills worker child and cleans up temp dir"
+else
+    bad "SIGTERM parallel cleanup: rc=$rc child=$CHILDPID leftover=$leftover"
+fi
 
 export -nf part_selftest
 rc="$(run "$T/none" selftest)"

@@ -43,20 +43,41 @@ impl Pruned {
 
 /// One pass at `now` (unix seconds), in one transaction.
 pub fn prune(conn: &Connection, now: i64) -> Result<Pruned, String> {
+    prune_batch(conn, now, BATCH)
+}
+
+/// [`prune`] with `batch` rows per table at most. The old runs are picked
+/// once, oldest first and by id among runs of the same second, and their
+/// checks and the runs go by exactly those ids (0.47.6 review: two picks
+/// could disagree at a same-second boundary and orphan checks).
+pub fn prune_batch(conn: &Connection, now: i64, batch: i64) -> Result<Pruned, String> {
     let cut = now - KEEP_SECS;
     let msg_cut = now - MESSAGE_KEEP_SECS;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let e = |r: rusqlite::Result<usize>| r.map_err(|e| e.to_string());
-    const OLD_RUNS: &str = "SELECT id FROM ci_runs WHERE kind = 'checks' AND state != 'running' AND created_at < ?1 ORDER BY created_at LIMIT ?2";
-    let checks = e(tx.execute(&format!("DELETE FROM ci_checks WHERE run_id IN ({OLD_RUNS})"), params![cut, BATCH]))?;
-    let runs = e(tx.execute(&format!("DELETE FROM ci_runs WHERE id IN ({OLD_RUNS})"), params![cut, BATCH]))?;
-    let test_jobs = e(tx.execute("DELETE FROM ci_test_jobs WHERE rowid IN (SELECT rowid FROM ci_test_jobs WHERE at < ?1 LIMIT ?2)", params![cut, BATCH]))?;
-    let failures = e(tx.execute("DELETE FROM ci_test_failures WHERE id IN (SELECT id FROM ci_test_failures WHERE at < ?1 LIMIT ?2)", params![cut, BATCH]))?;
+    let ids: Vec<String> = {
+        let mut st = tx
+            .prepare("SELECT id FROM ci_runs WHERE kind = 'checks' AND state != 'running' AND created_at < ?1 ORDER BY created_at, id LIMIT ?2")
+            .map_err(|e| e.to_string())?;
+        let rows = st.query_map(params![cut, batch], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        rows.collect::<rusqlite::Result<Vec<String>>>().map_err(|e| e.to_string())?
+    };
+    let (mut checks, mut runs) = (0, 0);
+    {
+        let mut del_checks = tx.prepare("DELETE FROM ci_checks WHERE run_id = ?1").map_err(|e| e.to_string())?;
+        let mut del_run = tx.prepare("DELETE FROM ci_runs WHERE id = ?1").map_err(|e| e.to_string())?;
+        for id in &ids {
+            checks += e(del_checks.execute(params![id]))?;
+            runs += e(del_run.execute(params![id]))?;
+        }
+    }
+    let test_jobs = e(tx.execute("DELETE FROM ci_test_jobs WHERE rowid IN (SELECT rowid FROM ci_test_jobs WHERE at < ?1 LIMIT ?2)", params![cut, batch]))?;
+    let failures = e(tx.execute("DELETE FROM ci_test_failures WHERE id IN (SELECT id FROM ci_test_failures WHERE at < ?1 LIMIT ?2)", params![cut, batch]))?;
     let messages = e(tx.execute(
         "UPDATE ci_test_failures SET message = NULL WHERE id IN (SELECT id FROM ci_test_failures WHERE at < ?1 AND message IS NOT NULL LIMIT ?2)",
-        params![msg_cut, BATCH],
+        params![msg_cut, batch],
     ))?;
-    let stats = e(tx.execute("DELETE FROM ci_test_stats WHERE rowid IN (SELECT rowid FROM ci_test_stats WHERE last_seen < ?1 LIMIT ?2)", params![cut, BATCH]))?;
+    let stats = e(tx.execute("DELETE FROM ci_test_stats WHERE rowid IN (SELECT rowid FROM ci_test_stats WHERE last_seen < ?1 LIMIT ?2)", params![cut, batch]))?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(Pruned { runs, checks, test_jobs, failures, messages, stats })
 }
@@ -133,6 +154,25 @@ mod tests {
         assert_eq!(count(&c, "SELECT COUNT(*) FROM ci_test_failures WHERE test_id = 't-new' AND message IS NOT NULL"), 1, "a recent message stays");
         assert_eq!(count(&c, "SELECT COUNT(*) FROM ci_test_failures WHERE test_id = 't-mid' AND message IS NULL"), 1);
         assert_eq!(prune(&c, NOW).unwrap(), Pruned::default(), "nothing left to do");
+    }
+
+    /// 0.47.6 (review): old runs of the same second, more than one batch:
+    /// a pass takes the lowest ids and exactly their checks, so no check is
+    /// left without its run and no kept run loses one.
+    #[test]
+    fn a_batch_boundary_inside_one_second_orphans_nothing() {
+        let c = conn();
+        // Inserted newest id first, so insertion order isn't id order.
+        for tag in ["c", "b", "a"] {
+            put(&c, tag, 100, "checks", "passed");
+            c.execute("INSERT INTO ci_checks (run_id, name, state) VALUES (?1, 'lint', 'success')", params![format!("run-{tag}")]).unwrap();
+        }
+        let p = prune_batch(&c, NOW, 2).unwrap();
+        assert_eq!((p.runs, p.checks), (2, 4), "{p:?}");
+        let ids: Vec<String> = c.prepare("SELECT id FROM ci_runs").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(ids, ["run-c"], "the lowest ids go first");
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM ci_checks WHERE run_id NOT IN (SELECT id FROM ci_runs)"), 0, "no orphaned check");
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM ci_checks WHERE run_id = 'run-c'"), 2, "the kept run keeps both checks");
     }
 
     /// A pass deletes at most `BATCH` rows per table; the next pass goes on.

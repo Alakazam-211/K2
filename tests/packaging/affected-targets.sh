@@ -27,11 +27,14 @@ mkdir -p \
     "$fx/crates/k2-release-keys/src" \
     "$fx/crates/k2-client/src" \
     "$fx/crates/k2-core/src" \
+    "$fx/crates/k2-root-helper/src" \
     "$fx/crates/k2-daemon/src/bin" \
     "$fx/crates/k2-daemon/tests/it_compute" \
     "$fx/crates/k5-cli/src" \
     "$fx/crates/k5-cli/tests/common" \
     "$fx/crates/k5-handover/src" \
+    "$fx/crates/k5-handover/tests" \
+    "$fx/.config" \
     "$fx/brand/k5" \
     "$fx/cli/src" \
     "$fx/src/renderer/components" \
@@ -46,13 +49,14 @@ members = [
     "crates/k2-release-keys",
     "crates/k2-client",
     "crates/k2-core",
+    "crates/k2-root-helper",
     "crates/k2-daemon",
     "crates/k5-cli",
     "crates/k5-handover",
 ]
 EOF
 
-for c in k2-brand k2-release-keys k2-client k2-core; do
+for c in k2-brand k2-release-keys k2-client k2-core k2-root-helper; do
     printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n' "$c" > "$fx/crates/$c/Cargo.toml"
     printf 'pub fn ping() {}\n' > "$fx/crates/$c/src/lib.rs"
 done
@@ -72,10 +76,16 @@ test = false
 [[bin]]
 name = "k2-extra-bin"
 path = "src/bin/k2-extra-bin.rs"
+
+[[bin]]
+name = "k2-vmm-worker"
+path = "src/bin/k2-vmm-worker.rs"
+required-features = ["sandbox-microvm"]
 EOF
 printf 'pub fn lib_entry() {}\n' > "$fx/crates/k2-daemon/src/lib.rs"
 printf 'fn main() {}\n' > "$fx/crates/k2-daemon/src/main.rs"
 printf 'fn main() {}\n' > "$fx/crates/k2-daemon/src/bin/k2-extra-bin.rs"
+printf 'fn main() {}\n' > "$fx/crates/k2-daemon/src/bin/k2-vmm-worker.rs"
 printf 'mod compute_integration;\n' > "$fx/crates/k2-daemon/tests/it_compute/main.rs"
 printf '#[test]\nfn ok() {}\n' > "$fx/crates/k2-daemon/tests/it_compute/compute_integration.rs"
 
@@ -91,7 +101,7 @@ printf 'pub fn helper() {}\n' > "$fx/crates/k5-cli/tests/common/mod.rs"
 printf '#[test]\nfn ok() {}\n' > "$fx/crates/k5-cli/tests/msg_parity.rs"
 printf '#[test]\nfn ok() {}\n' > "$fx/crates/k5-cli/tests/old_parity.rs"
 
-# Bin-only crate: NO src/lib.rs.
+# Bin-only crate: NO src/lib.rs; integration tests live in tests/brand_mark.rs.
 cat > "$fx/crates/k5-handover/Cargo.toml" <<'EOF'
 [package]
 name = "k5-handover"
@@ -99,6 +109,8 @@ version = "0.1.0"
 edition = "2021"
 EOF
 printf 'fn main() {}\n' > "$fx/crates/k5-handover/src/main.rs"
+printf '#[test]\nfn brand_mark() {}\n' > "$fx/crates/k5-handover/tests/brand_mark.rs"
+printf '[profile.default]\nretries = 0\n' > "$fx/.config/nextest.toml"
 
 printf 'schema = 1\n' > "$fx/brand/k5/brand.toml"
 printf '#!/usr/bin/env bash\n' > "$fx/cli/src/prelude.sh"
@@ -140,24 +152,28 @@ else
     fail "missing base-sha" "rc=$rc $out"
 fi
 
-echo "P1-2: bin-only crate and dual lib+bin edits:"
+echo "bin-only crate, dual lib+bin edits, --no-tests=pass, and required-features:"
 printf '// edit\n' >> "$fx/crates/k5-handover/src/main.rs"
+printf '// edit\n' >> "$fx/crates/k5-cli/src/main.rs"
 printf '// edit\n' >> "$fx/crates/k2-daemon/src/bin/k2-extra-bin.rs"
 printf '// edit\n' >> "$fx/crates/k2-daemon/src/main.rs"
+printf '// edit\n' >> "$fx/crates/k2-daemon/src/bin/k2-vmm-worker.rs"
 commit_case "bin-only and dual bin edits"
 json="$(bash "$SCRIPT" --root "$fx" --json "$BASE")"
-python3 - "$json" <<'PY' && pass "bin-only crate emits --bins (never --lib); dual crate bin edits include --bin targets and respect test=false" || fail "P1-2 bin targets" "$json"
+python3 - "$json" <<'PY' && pass "bin-only crate runs --all-targets --no-tests=pass (never --lib); dual bin edits emit --no-tests=pass, include --lib in nextest, respect test=false and required-features" || fail "bin targets" "$json"
 import json, sys
 d = json.loads(sys.argv[1])
 cmds = d["commands"]
 assert "cargo check --locked -p k5-handover --bins" in cmds["cargo_check"], cmds["cargo_check"]
 assert "cargo clippy --locked -p k5-handover --bins --no-deps -- -D warnings" in cmds["cargo_clippy"], cmds["cargo_clippy"]
-assert "cargo nextest run --locked -p k5-handover --bins" in cmds["cargo_nextest"], cmds["cargo_nextest"]
+assert "cargo nextest run --locked -p k5-handover --all-targets --no-tests=pass" in cmds["cargo_nextest"], cmds["cargo_nextest"]
 assert not any("-p k5-handover --lib" in c for c in cmds["cargo_check"] + cmds["cargo_clippy"] + cmds["cargo_nextest"]), cmds
-assert "cargo check --locked -p k2-daemon --bin k2-daemon --bin k2-extra-bin" in cmds["cargo_check"], cmds["cargo_check"]
-assert "cargo clippy --locked -p k2-daemon --bin k2-daemon --bin k2-extra-bin --no-deps -- -D warnings" in cmds["cargo_clippy"], cmds["cargo_clippy"]
-# k2-daemon bin has test = false, so nextest runs k2-extra-bin (not k2-daemon bin).
-assert "cargo nextest run --locked -p k2-daemon --bin k2-extra-bin" in cmds["cargo_nextest"], cmds["cargo_nextest"]
+assert "cargo check --locked -p k5-cli --bin k5-cli" in cmds["cargo_check"], cmds["cargo_check"]
+assert "cargo nextest run --locked -p k5-cli --lib --bin k5-cli --no-tests=pass" in cmds["cargo_nextest"], cmds["cargo_nextest"]
+assert "cargo check --locked -p k2-daemon --bin k2-daemon --bin k2-extra-bin --bin k2-vmm-worker --features sandbox-microvm" in cmds["cargo_check"], cmds["cargo_check"]
+assert "cargo clippy --locked -p k2-daemon --bin k2-daemon --bin k2-extra-bin --bin k2-vmm-worker --features sandbox-microvm --no-deps -- -D warnings" in cmds["cargo_clippy"], cmds["cargo_clippy"]
+# k2-daemon bin has test = false, so nextest skips --bin k2-daemon, includes --lib, and carries --features + --no-tests=pass.
+assert "cargo nextest run --locked -p k2-daemon --lib --bin k2-extra-bin --bin k2-vmm-worker --features sandbox-microvm --no-tests=pass" in cmds["cargo_nextest"], cmds["cargo_nextest"]
 PY
 
 echo "P1-3 (1): shared test harness upgrades nextest to --all-targets:"
@@ -191,33 +207,48 @@ assert cmds["cargo_clippy"] == ["cargo clippy --locked --workspace --exclude k2 
 assert cmds["cargo_nextest"] == ["cargo nextest run --locked --workspace --exclude k2"], cmds["cargo_nextest"]
 PY
 
+echo "P1-3 (2b): .config/nextest.toml edit triggers workspace_wide:"
+reset_to_base
+printf '# nextest tweak\n' >> "$fx/.config/nextest.toml"
+commit_case "nextest config edit"
+json="$(bash "$SCRIPT" --root "$fx" --json "$BASE")"
+python3 - "$json" <<'PY' && pass ".config/nextest.toml triggers workspace_wide" || fail "P1-3 nextest.toml" "$json"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["flags"]["workspace_wide"] is True, d["flags"]
+assert d["unclassified_files"] == [], d["unclassified_files"]
+assert d["commands"]["cargo_nextest"] == ["cargo nextest run --locked --workspace --exclude k2"], d["commands"]
+PY
+
 echo "P1-3 (3): brand/*-only edit maps to brand embedder crates:"
 reset_to_base
 printf '# brand edit\n' >> "$fx/brand/k5/brand.toml"
 commit_case "brand only"
 json="$(bash "$SCRIPT" --root "$fx" --json "$BASE")"
-python3 - "$json" <<'PY' && pass "brand/*-only edit maps to k2-brand, k2-release-keys, k2-client, k5-cli" || fail "P1-3 brand" "$json"
+python3 - "$json" <<'PY' && pass "brand/*-only edit maps to k2-brand, k2-client, k2-core, k2-release-keys, k2-root-helper, k5-cli" || fail "P1-3 brand" "$json"
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["flags"]["brand_changed"] is True and d["flags"]["dual_brand_needed"] is True, d["flags"]
-assert d["crates"] == ["k2-brand", "k2-client", "k2-release-keys", "k5-cli"], d["crates"]
-assert len(d["commands"]["cargo_check"]) == 4, d["commands"]["cargo_check"]
-assert len(d["commands"]["cargo_nextest"]) == 4, d["commands"]["cargo_nextest"]
+assert d["crates"] == ["k2-brand", "k2-client", "k2-core", "k2-release-keys", "k2-root-helper", "k5-cli"], d["crates"]
+assert len(d["commands"]["cargo_check"]) == 6, d["commands"]["cargo_check"]
+assert len(d["commands"]["cargo_nextest"]) == 6, d["commands"]["cargo_nextest"]
 PY
 
-echo "P1-3 (4): cli/*-only edit maps to k5-cli and k2-daemon plus help_native.sh:"
+echo "P1-3 (4): cli/*-only edit maps to k2-core, k2-daemon, k2-root-helper, k5-cli plus help_native.sh:"
 reset_to_base
 printf '# cli edit\n' >> "$fx/cli/src/prelude.sh"
 commit_case "cli only"
 json="$(bash "$SCRIPT" --root "$fx" --json "$BASE")"
-python3 - "$json" <<'PY' && pass "cli/*-only edit maps to k2-daemon and k5-cli plus bash tests/cli/help_native.sh" || fail "P1-3 cli" "$json"
+python3 - "$json" <<'PY' && pass "cli/*-only edit maps to k2-core, k2-daemon, k2-root-helper, k5-cli plus bash tests/cli/help_native.sh" || fail "P1-3 cli" "$json"
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["flags"]["cli_changed"] is True and d["flags"]["help_native_needed"] is True, d["flags"]
-assert d["crates"] == ["k2-daemon", "k5-cli"], d["crates"]
+assert d["crates"] == ["k2-core", "k2-daemon", "k2-root-helper", "k5-cli"], d["crates"]
 assert "bash tests/cli/help_native.sh" in d["commands"]["shell_tests"], d["commands"]["shell_tests"]
 assert any("-p k5-cli --lib" in c for c in d["commands"]["cargo_nextest"]), d["commands"]["cargo_nextest"]
 assert any("-p k2-daemon --lib" in c for c in d["commands"]["cargo_nextest"]), d["commands"]["cargo_nextest"]
+assert any("-p k2-core --lib" in c for c in d["commands"]["cargo_nextest"]), d["commands"]["cargo_nextest"]
+assert any("-p k2-root-helper --lib" in c for c in d["commands"]["cargo_nextest"]), d["commands"]["cargo_nextest"]
 PY
 
 echo "P1-3 (5): unclassified files reported with fallback notice:"

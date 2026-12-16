@@ -195,6 +195,16 @@ def inspect_member(m_dir):
                         bins_by_path[b_path] = info
                         bins_by_name.setdefault(entry.name, info)
 
+    tests_by_name = {}
+    for t in data.get("test", []):
+        name = t.get("name")
+        if not name:
+            continue
+        tests_by_name[name] = {
+            "name": name,
+            "required_features": t.get("required-features", []),
+        }
+
     return {
         "dir": m_dir,
         "pkg": pkg,
@@ -202,6 +212,7 @@ def inspect_member(m_dir):
         "has_bins": bool(bins_by_name),
         "bins_by_path": bins_by_path,
         "bins_by_name": bins_by_name,
+        "tests_by_name": tests_by_name,
     }
 
 
@@ -237,8 +248,15 @@ web_typecheck = False
 
 TEST_EXTS = (".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 SRC_EXTS = (".ts", ".tsx", ".mts", ".cts")
-BRAND_EMBEDDER_CRATES = ("k2-brand", "k2-release-keys", "k2-client", "k5-cli")
-CLI_EMBEDDER_CRATES = ("k5-cli", "k2-daemon")
+BRAND_EMBEDDER_CRATES = (
+    "k2-brand",
+    "k2-release-keys",
+    "k2-client",
+    "k2-core",
+    "k2-root-helper",
+    "k5-cli",
+)
+CLI_EMBEDDER_CRATES = ("k5-cli", "k2-core", "k2-root-helper", "k2-daemon")
 
 
 def match_member(rel_path):
@@ -269,9 +287,13 @@ def match_bin_subpath(meta, sub):
 for rel in changed_files:
     classified = False
 
-    if rel in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml") or rel.startswith(
-        ("vendor/", "third_party/")
-    ):
+    if rel in (
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config.toml",
+        ".config/nextest.toml",
+        "rust-toolchain.toml",
+    ) or rel.startswith(("vendor/", "third_party/")):
         workspace_wide = True
         classified = True
 
@@ -380,46 +402,95 @@ for pkg, bin_name in sorted(integration_tests):
     tests_by_crate.setdefault(pkg, []).append(bin_name)
 
 
+def crate_required_features(pkg, for_nextest=False):
+    """Collect sorted unique required-features for touched [[bin]]/[[test]] targets."""
+    meta = members_by_pkg[pkg]
+    feats = set()
+    for b in bins_touched_by_crate.get(pkg, set()):
+        b_info = meta["bins_by_name"].get(b, {})
+        if for_nextest and b_info.get("test") is False:
+            continue
+        feats.update(b_info.get("required_features", []))
+    for t in tests_by_crate.get(pkg, []):
+        t_info = meta["tests_by_name"].get(t, {})
+        feats.update(t_info.get("required_features", []))
+    return sorted(feats)
+
+
 def crate_target_flags(pkg, for_nextest=False):
     """Build cargo target flags for `pkg`, respecting lib vs bin-only layouts."""
     meta = members_by_pkg[pkg]
+    feats = crate_required_features(pkg, for_nextest=for_nextest)
+    feat_flags = ["--features", ",".join(feats)] if feats else []
+
     if pkg in shared_test_harness_crates:
-        return ["--all-targets"]
+        return ["--all-targets", *feat_flags]
 
     touched_tests = tests_by_crate.get(pkg, [])
     touched_bins = sorted(bins_touched_by_crate.get(pkg, set()))
 
     if not meta["has_lib"]:
         parts = []
+        if for_nextest:
+            # Bin-only crates often keep tests under tests/*.rs (e.g. k5-handover)
+            # or have zero tests at all (e.g. test fakes). Run integration tests
+            # too and pass --no-tests=pass so zero-test bins don't exit 4.
+            bin_or_other_touched = (
+                bool(touched_bins)
+                or pkg in generic_bin_touched_crates
+                or pkg in lib_touched_crates
+                or not touched_tests
+            )
+            if bin_or_other_touched:
+                parts.append("--all-targets")
+            else:
+                for t in touched_tests:
+                    parts.extend(["--test", t])
+            parts.extend(feat_flags)
+            parts.append("--no-tests=pass")
+            return parts
         if meta["has_bins"]:
             parts.append("--bins")
         for t in touched_tests:
             parts.extend(["--test", t])
-        return parts or ["--all-targets"]
+        return (parts or ["--all-targets"]) + feat_flags
 
     parts = []
+    has_bin_selection = False
     want_lib = pkg in lib_touched_crates or (
         not touched_bins and pkg not in generic_bin_touched_crates and not touched_tests
     )
+    if for_nextest and (touched_bins or pkg in generic_bin_touched_crates):
+        # Include --lib alongside binary targets in dual crates so unit tests
+        # in the library run even when the binary shim itself has zero tests.
+        want_lib = True
     if want_lib:
         parts.append("--lib")
 
     if pkg in generic_bin_touched_crates and meta["has_bins"]:
         parts.append("--bins")
+        has_bin_selection = True
     else:
         for b in touched_bins:
             b_info = meta["bins_by_name"].get(b, {})
             if for_nextest and b_info.get("test") is False:
                 continue
             parts.extend(["--bin", b])
+            has_bin_selection = True
 
     for t in touched_tests:
         parts.extend(["--test", t])
 
     if not parts:
-        # E.g. only a `test = false` bin shim was edited: run lib tests for nextest.
         parts.append("--lib")
+    parts.extend(feat_flags)
+    if for_nextest and has_bin_selection:
+        parts.append("--no-tests=pass")
     return parts
+
+
+def fmt_cmd(parts):
+    return " ".join(shlex.quote(p) for p in parts)
 
 
 # Build recommended tier-0 commands (never flipping RUSTFLAGS mid-job).
@@ -440,16 +511,18 @@ if workspace_wide:
     commands["cargo_nextest"].append("cargo nextest run --locked --workspace --exclude k2")
 elif sorted_crates:
     for pkg in sorted_crates:
-        flags = " ".join(crate_target_flags(pkg, for_nextest=False))
-        commands["cargo_check"].append(f"cargo check --locked -p {pkg} {flags}")
+        flags = crate_target_flags(pkg, for_nextest=False)
+        commands["cargo_check"].append(fmt_cmd(["cargo", "check", "--locked", "-p", pkg, *flags]))
         commands["cargo_clippy"].append(
-            f"cargo clippy --locked -p {pkg} {flags} --no-deps -- -D warnings"
+            fmt_cmd(["cargo", "clippy", "--locked", "-p", pkg, *flags, "--no-deps", "--", "-D", "warnings"])
         )
         if pkg == "k2":
             # Desktop Tauri crate tests run on macOS; keep check/clippy only.
             continue
-        nx_flags = " ".join(crate_target_flags(pkg, for_nextest=True))
-        commands["cargo_nextest"].append(f"cargo nextest run --locked -p {pkg} {nx_flags}")
+        nx_flags = crate_target_flags(pkg, for_nextest=True)
+        commands["cargo_nextest"].append(
+            fmt_cmd(["cargo", "nextest", "run", "--locked", "-p", pkg, *nx_flags])
+        )
 
 if help_native_needed:
     help_cmd = "bash tests/cli/help_native.sh"

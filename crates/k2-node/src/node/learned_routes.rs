@@ -60,7 +60,7 @@ pub fn write(pin: &Path, controller_fp: &str, routes: &[String]) -> Result<bool,
         return Ok(false);
     }
     let kept = Kept { controller_fp: fp.to_string(), routes: routes.iter().take(MAX_KEPT).cloned().collect() };
-    if read(pin, fp) == kept.routes && path_for(pin).is_file() {
+    if read(pin, fp) == kept.routes && std::fs::symlink_metadata(path_for(pin)).is_ok_and(|m| m.file_type().is_file()) {
         return Ok(false);
     }
     let body = serde_json::to_vec_pretty(&kept).map_err(|e| format!("encode learned routes: {e}"))?;

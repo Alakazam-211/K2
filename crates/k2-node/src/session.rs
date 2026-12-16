@@ -1168,9 +1168,12 @@ fn forget_slot(layout: &crate::paths::Layout, slot: Slot) {
             Err(e) => crate::nlog!("server slot {slot}: forget {}: {e}", state.display()),
         }
     }
-    if let Err(e) = std::fs::remove_file(&pin) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            crate::nlog!("server slot {slot}: forget {}: {e}", pin.display());
+    // The pin and the routes it learned (beside it, node::tenant::learned_routes).
+    for f in [pin.clone(), crate::node::tenant::learned_routes::path_for(&pin)] {
+        if let Err(e) = std::fs::remove_file(&f) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                crate::nlog!("server slot {slot}: forget {}: {e}", f.display());
+            }
         }
     }
 }

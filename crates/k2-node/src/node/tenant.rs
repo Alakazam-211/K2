@@ -330,19 +330,29 @@ impl Tenant {
                 Ok(p) => *self.pin.lock().unwrap() = p,
                 Err(e) => crate::nlog!("{e}"),
             }
-            return;
-        }
-        match identity::read_tenant_pin(&self.paths.pin()) {
-            Ok(Some((p, f))) => {
-                *self.pin.lock().unwrap() = Some(p);
-                *self.flags.lock().unwrap() = f;
+        } else {
+            match identity::read_tenant_pin(&self.paths.pin()) {
+                Ok(Some((p, f))) => {
+                    *self.pin.lock().unwrap() = Some(p);
+                    *self.flags.lock().unwrap() = f;
+                }
+                Ok(None) => {
+                    *self.pin.lock().unwrap() = None;
+                    *self.flags.lock().unwrap() = TenantFlags::default();
+                }
+                Err(e) => crate::nlog!("{e}"),
             }
-            Ok(None) => {
-                *self.pin.lock().unwrap() = None;
-                *self.flags.lock().unwrap() = TenantFlags::default();
-            }
-            Err(e) => crate::nlog!("{e}"),
         }
+        self.reload_learned_routes();
+    }
+
+    /// The learned routes for the pin held now, from beside it on disk:
+    /// none for a key that taught none (a live re-enrol to another server
+    /// never dials the old server's routes first).
+    fn reload_learned_routes(&self) {
+        let fp = self.pin.lock().unwrap().as_ref().map(|p| p.controller_fp.clone());
+        let learned = fp.map(|fp| learned_routes::read(&self.paths.pin(), &fp)).unwrap_or_default();
+        *self.learned_routes.lock().unwrap() = learned;
     }
 
     /// Write this server's pin (and, for a non-owner, its runtime flags).
@@ -1041,5 +1051,25 @@ added_by = "owner-approval:req-1"
         t3.learn_routes(vec!["https://other.k5.dev".into()]);
         assert_eq!(Tenant::open(&l, 3).unwrap().routes(), ["https://other.k5.dev", "https://box.k2.dev"]);
         assert_eq!(Tenant::open(&l, 0).unwrap().routes(), ["https://box.k2.dev"], "the owner's file is its own");
+    }
+
+    /// A live re-enrol (a new pin, read with reload_pin) drops the old
+    /// server's learned routes at once; reloading the same pin keeps its own.
+    #[test]
+    fn a_live_re_enrol_drops_the_old_server_s_learned_routes() {
+        let d = crate::util::temp_dir("tenant-reenrol");
+        let l = Layout::new(d.join("home"), d.join("cfg"));
+        l.ensure().unwrap();
+        let mut pin = Pin::for_test("node-1");
+        pin.routes = vec!["https://new.k5.dev".into()];
+        identity::write_pin(&l.pin(), &Pin { routes: vec!["https://old.k2.dev".into()], ..Pin::for_test("node-1") }).unwrap();
+        let t = Tenant::open(&l, 0).unwrap();
+        t.learn_routes(vec!["https://old.k5.dev".into()]);
+        t.reload_pin();
+        assert_eq!(t.routes()[0], "https://old.k5.dev", "the same pin keeps what it taught");
+        pin.controller_fp = "e".repeat(64);
+        identity::write_pin(&l.pin(), &pin).unwrap();
+        t.reload_pin();
+        assert_eq!(t.routes(), ["https://new.k5.dev"], "the new server's own routes only");
     }
 }

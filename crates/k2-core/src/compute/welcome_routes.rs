@@ -70,7 +70,12 @@ pub fn for_this_box(stored: &[String]) -> Vec<String> {
         return stored.to_vec();
     }
     let held = if label.contains('.') { vec![label.clone()] } else { crate::tunnel::names::hosts(&cfg, &label) };
-    let names_held = crate::tunnel::names::current().is_some();
+    // Only the control plane's list in force (the names switch on) says a
+    // name is no longer held; a built name, or a full name in tunnel.json,
+    // drops nothing.
+    let names_held = !label.contains('.')
+        && crate::tunnel::names::mode_for(&cfg) == crate::tunnel::names::Mode::On
+        && crate::tunnel::names::current().is_some();
     welcome_routes(stored, &held, names_held)
 }
 

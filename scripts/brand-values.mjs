@@ -534,6 +534,10 @@ export function readBrand(dir) {
   itsOwn('names.company', ownCompany, base?.company)
   const company = inherit(file, ownCompany, base, 'company', 'names.company')
   const lockup = own(file, doc, 'names', 'lockup', checkName) ?? `${product} by ${company}`
+  // names.login: the account people sign in with ("K2 Connect" in ours).
+  const ownLogin = own(file, doc, 'names', 'login', checkName)
+  itsOwn('names.login', ownLogin, base?.login)
+  const login = inherit(file, ownLogin, base, 'login', 'names.login')
   const ownSite = own(file, doc, 'links', 'site', checkHttps)
   itsOwn('links.site', ownSite, base?.site)
   const site = inherit(file, ownSite, base, 'site', 'links.site')
@@ -558,7 +562,7 @@ export function readBrand(dir) {
   const favicons = faviconsField(file, dir, doc)
   const icons = iconsField(file, dir, doc)
   const { dashboard, connect, relay, serverAgentName, terms, privacy } = rendererHostFields(file, doc, base, ours)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, icons, dashboard, connect, relay, serverAgentName, terms, privacy }
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, login, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, icons, dashboard, connect, relay, serverAgentName, terms, privacy }
 }
 
 /** What a brand that isn't ours calls the server's own agent when its file
@@ -777,6 +781,10 @@ export function rendererModule(brand) {
     '',
     '/** The product with its maker. */',
     `export const PRODUCT_LOCKUP: string = ${q(brand.lockup)}`,
+    '',
+    '/** The account people sign in with (names.login): "K2 Connect" in ours,',
+    ' *  the brand\'s own name otherwise. Never built from the product\'s name. */',
+    `export const LOGIN_NAME: string = ${q(brand.login)}`,
     '',
     '/** The public website. */',
     `export const PUBLIC_SITE: string = ${q(brand.site)}`,

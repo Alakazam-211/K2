@@ -23,6 +23,10 @@ export const COMPANY_NAME: string = 'Alakazam Labs'
 /** The product with its maker. */
 export const PRODUCT_LOCKUP: string = 'K2 by Alakazam Labs'
 
+/** The account people sign in with (names.login): "K2 Connect" in ours,
+ *  the brand's own name otherwise. Never built from the product's name. */
+export const LOGIN_NAME: string = 'K2 Connect'
+
 /** The public website. */
 export const PUBLIC_SITE: string = 'https://k2.dev'
 

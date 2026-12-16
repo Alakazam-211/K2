@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { BRAND_ID, CLI_ALIASES, CLI_NAME, COMPANY_NAME, CONTACT_EMAIL, PRODUCT_LOCKUP, PRODUCT_NAME, PUBLIC_SITE, RELEASE_REPO, SUPPORT_EMAIL } from './brand'
+import { BRAND_ID, CLI_ALIASES, CLI_NAME, COMPANY_NAME, CONTACT_EMAIL, LOGIN_NAME, PRODUCT_LOCKUP, PRODUCT_NAME, PUBLIC_SITE, RELEASE_REPO, SUPPORT_EMAIL } from './brand'
 
 const ROOT = resolve(__dirname, '../../..')
 const SCRIPT = join(ROOT, 'scripts/brand-values.mjs')
@@ -87,6 +87,7 @@ const GOOD = [
   '[names]',
   'product = "Acme Desk"',
   'company = "Acme Inc"',
+  'login = "Acme Account"',
   '[cli]',
   'name = "ab"',
   'aliases = [',
@@ -121,6 +122,7 @@ describe('the renderer module', () => {
     expect(PUBLIC_SITE).toBe(field(file, 'links', 'site'))
     expect(SUPPORT_EMAIL).toBe(field(file, 'links', 'support_email'))
     expect(CONTACT_EMAIL).toBe(field(file, 'links', 'contact_email'))
+    expect(LOGIN_NAME).toBe(field(file, 'names', 'login'))
   })
 
   it('brand/xy\'s overlay and shell values name its own company and site', () => {
@@ -159,6 +161,7 @@ describe('the renderer module', () => {
     expect(made).toContain("export const PRODUCT_NAME: string = 'Globex Desk'")
     expect(made).toContain("export const COMPANY_NAME: string = 'Globex Corporation'")
     expect(made).toContain("export const PRODUCT_LOCKUP: string = 'Globex Desk by Globex Corporation'")
+    expect(made).toContain("export const LOGIN_NAME: string = 'Globex Account'")
     expect(made).toContain("export const PUBLIC_SITE: string = 'https://desk.example.invalid'")
     expect(made).toContain(`export const SUPPORT_EMAIL: string = '${field(file, 'links', 'support_email')}'`)
     expect(made).toContain("export const CONTACT_EMAIL: string = 'hello@desk.example.invalid'")
@@ -176,6 +179,7 @@ describe('the renderer module', () => {
 
   it.each([
     ['names.company', 'company = "Acme Inc"\n'],
+    ['names.login', 'login = "Acme Account"\n'],
     ['links.site', 'site = "https://acme.example"\n'],
     ['links.support_email', 'support_email = "help@acme.example"\n'],
     ['links.contact_email', 'contact_email = "hello@acme.example"\n'],
@@ -190,6 +194,7 @@ describe('the renderer module', () => {
 
   it.each([
     ['names.company', 'company = "Acme Inc"', 'names', 'company'],
+    ['names.login', 'login = "Acme Account"', 'names', 'login'],
     ['links.site', 'site = "https://acme.example"', 'links', 'site'],
     ['links.support_email', 'support_email = "help@acme.example"', 'links', 'support_email'],
     ['links.contact_email', 'contact_email = "hello@acme.example"', 'links', 'contact_email'],
@@ -207,6 +212,7 @@ describe('the renderer module', () => {
     const out = run(['renderer', '--print', '--brand', brandFolder('own-company', GOOD)])
     expect(out).toContain("export const COMPANY_NAME: string = 'Acme Inc'")
     expect(out).toContain("export const PRODUCT_LOCKUP: string = 'Acme Desk by Acme Inc'")
+    expect(out).toContain("export const LOGIN_NAME: string = 'Acme Account'")
     expect(out).toContain("export const PUBLIC_SITE: string = 'https://acme.example'")
     expect(out).toContain("export const SUPPORT_EMAIL: string = 'help@acme.example'")
     expect(out).toContain("export const CONTACT_EMAIL: string = 'hello@acme.example'")
@@ -221,6 +227,7 @@ describe('the renderer module', () => {
       expect(out, id).toContain(`export const CLI_NAME: string = '${field(file, 'cli', 'name')}'`)
       expect(out, id).toContain(`export const COMPANY_NAME: string = '${field(file, 'names', 'company')}'`)
       expect(out, id).toContain(`export const PRODUCT_LOCKUP: string = '${field(file, 'names', 'lockup')}'`)
+      expect(out, id).toContain(`export const LOGIN_NAME: string = '${field(file, 'names', 'login')}'`)
     }
   })
 
@@ -727,15 +734,17 @@ describe('the update keys', () => {
     const company = field(join(ROOT, 'brand/k2/brand.toml'), 'names', 'company')
     const copy = brandFolder('copy/brand/k2', k2)
     expect(refused(['update-keys', '--brand', copy])).toContain(`names.company is the default brand's own value "${company}": a brand that isn't ours sets its own`)
-    // Its own names, site, support and contact addresses, repo and feed,
-    // but still our keys.
+    // Its own names, sign-in name, site, support and contact addresses, repo
+    // and feed, but still our keys.
     const site = field(join(ROOT, 'brand/k2/brand.toml'), 'links', 'site')
     const support = field(join(ROOT, 'brand/k2/brand.toml'), 'links', 'support_email')
     const contact = field(join(ROOT, 'brand/k2/brand.toml'), 'links', 'contact_email')
     const repo = field(join(ROOT, 'brand/k2/brand.toml'), 'links', 'repo')
     const feed = field(join(ROOT, 'brand/k2/brand.toml'), 'package', 'update_feed')
+    const login = field(join(ROOT, 'brand/k2/brand.toml'), 'names', 'login')
     const own = k2
       .replace(`company = "${company}"`, 'company = "Acme Inc"')
+      .replace(`login = "${login}"`, 'login = "Acme Account"')
       .replace(`site = "${site}"`, 'site = "https://acme.example"')
       .replace(`support_email = "${support}"`, 'support_email = "help@acme.example"')
       .replace(`contact_email = "${contact}"`, 'contact_email = "hello@acme.example"')

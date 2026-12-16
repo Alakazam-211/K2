@@ -9,6 +9,7 @@ import {
   CONTACT_EMAIL,
   HOSTED_ZONES,
   INFRA_ZONE,
+  LOGIN_NAME,
   PRODUCT_LOCKUP,
   PRODUCT_NAME,
   PRODUCT_NAME_PATTERN,
@@ -128,6 +129,14 @@ describe('the renderer brand module', () => {
     expect(rustConstValue('SUPPORT_EMAIL')).toBe('k2_brand::links::SUPPORT_EMAIL')
   })
 
+  it('guard: the sign-in\'s name is the brand file\'s names.login, on both sides, never made from the product\'s', () => {
+    expect(LOGIN_NAME).toBe(brandString('names', 'login'))
+    expect(LOGIN_NAME).toBe(generated.LOGIN_NAME)
+    expect(LOGIN_NAME).toBe('K2 Connect')
+    // Rust's const reads the same macro, built from the same field.
+    expect(RUST).toMatch(/\bLOGIN_NAME\b/)
+  })
+
   it('one repo name everywhere: the CLI, the release tooling and the signer agree with brand.rs', () => {
     const repo = rustMacro('release_repo')
     // The one place the repo's URL is written for text is brand/k2's
@@ -219,7 +228,7 @@ describe('the renderer brand module', () => {
     expect(exported).not.toContain('productName')
     expect(exported).not.toContain('cliName')
     expect(exported).toEqual(
-      expect.arrayContaining(['BRAND_ID', 'PRODUCT_NAME', 'CLI_NAME', 'CLI_ALIASES', 'COMPANY_NAME', 'PRODUCT_LOCKUP', 'PUBLIC_SITE', 'SUPPORT_EMAIL']),
+      expect.arrayContaining(['BRAND_ID', 'PRODUCT_NAME', 'CLI_NAME', 'CLI_ALIASES', 'COMPANY_NAME', 'PRODUCT_LOCKUP', 'LOGIN_NAME', 'PUBLIC_SITE', 'SUPPORT_EMAIL']),
     )
   })
 })

@@ -80,6 +80,37 @@ pub fn set_move_listener(f: fn(&ConversationMove)) {
     let _ = MOVE_LISTENER.set(f);
 }
 
+/// Called by [`follow_conversation`] when a conversation's key changed but
+/// its Thread had nothing to move: `(from, to)`. The daemon registers one
+/// that tells live Thread views on `from` to follow `to`.
+static REKEY_LISTENER: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
+
+/// Register the rekey listener (first call wins; later calls no-op).
+pub fn set_rekey_listener(f: fn(&str, &str)) {
+    let _ = REKEY_LISTENER.set(f);
+}
+
+/// A conversation is known by a new key from now on (a chat's pane key →
+/// the id its AI tool minted): [`move_conversation`], and when its Thread
+/// had nothing to move (a fresh chat whose Thread was opened but never
+/// written), the rekey listener still fires, so a view already open on
+/// `from` follows `to`. Without it that view stayed on the empty `from`
+/// while the first message and the reply landed under `to`.
+pub fn follow_conversation(
+    conn: &Connection,
+    from: &str,
+    to: &str,
+) -> Result<Option<ConversationMove>, String> {
+    let moved = move_conversation(conn, from, to)?;
+    let (f, t) = (from.trim(), to.trim());
+    if moved.is_none() && !f.is_empty() && !t.is_empty() && f != t {
+        if let Some(listener) = REKEY_LISTENER.get() {
+            listener(f, t);
+        }
+    }
+    Ok(moved)
+}
+
 /// Move the Thread (and Chatter) of conversation `from` to `to`: the
 /// catalog row and the redb `seq → id` pointers, merged by doc id with
 /// any rows already under `to` and renumbered after them in time order

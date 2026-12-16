@@ -37,6 +37,10 @@
 //      the address the HTTP calls send swaps (it lives in a ref). The
 //      overlay `address` frame, a `movedFrom` answer and a Thread 404 go to
 //      the Thread address bus so the views holding the old one follow.
+//   5c. This window's own send to this view's address that comes back
+//      under another conversation (the chat's id was found while its Thread
+//      was still empty, so nothing moved and no `moved` frame came) shows at
+//      once, and the view follows that conversation like a move.
 //   6. The working strip (prd-daemon-activity-and-thread-working-v1 S7,
 //      TW11): `activity` frames on the same socket feed `turn`, never
 //      `items`. They are ephemeral (`since_seq` never replays them), so
@@ -297,6 +301,9 @@ export function useOverlayThread(opts: {
   const bootedConvRef = useRef('')
   /** Re-read the loaded window + turn on the current `addrRef` (S4). */
   const resyncRef = useRef<(() => void) | null>(null)
+  /** 5c: follow the Thread to conversation `to` in place (null while no
+   *  view runs). */
+  const followRef = useRef<((to: string) => void) | null>(null)
   /** §6.4: the running view's viewing sender (null while disabled). */
   const viewingSenderRef = useRef<ViewingSender | null>(null)
   const viewingRef = useRef(viewing)
@@ -785,6 +792,29 @@ export function useOverlayThread(opts: {
       }
     }
 
+    // 5c: this window's own send to this address landed under another
+    // conversation than the one this view is on. The chat's conversation
+    // was found after the view opened (agy pairing, Codex/Hermes discovery)
+    // while its Thread was still empty, so there was nothing to move and no
+    // `moved` frame. Follow it like a move: the socket re-subscribes there
+    // and the Thread is re-read whole.
+    followRef.current = (to: string) => {
+      if (cancelled || !to || to === conv) return
+      if (ws) {
+        followMove(ws, to)
+        return
+      }
+      syncCursor = null
+      conv = to
+      setResolvedConv(to)
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer)
+        retryTimer = null
+      }
+      backoffMs = reconnectBaseMs
+      void connect(() => 0, true)
+    }
+
     resyncRef.current = () => {
       if (cancelled) return
       lastResyncAt = Date.now()
@@ -810,6 +840,7 @@ export function useOverlayThread(opts: {
       turnBatch.cancel()
       bootedConvRef.current = ''
       resyncRef.current = null
+      followRef.current = null
       if (retryTimer !== null) clearTimeout(retryTimer)
       if (startingRetry !== null) clearTimeout(startingRetry)
       if (typeof window !== 'undefined') {
@@ -847,9 +878,16 @@ export function useOverlayThread(opts: {
   // Home) land at once, merged by id with the socket's echo.
   useEffect(() => {
     if (!enabled) return
-    return subscribeOverlayThreadLive((item) => {
+    return subscribeOverlayThreadLive((item, sentAddr) => {
       const conv = resolvedConv || conversationId || ''
-      if (item.conversation_id && item.conversation_id !== conv) return
+      if (item.conversation_id && item.conversation_id !== conv) {
+        // 5c: sent to this very address, so this view is on a stale key.
+        // Show the row now and follow its conversation.
+        if (!sentAddr || sentAddr !== addrRef.current.trim()) return
+        setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))
+        followRef.current?.(item.conversation_id)
+        return
+      }
       setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))
     })
   }, [conversationId, resolvedConv, enabled])

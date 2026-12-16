@@ -1436,7 +1436,9 @@ impl WorkspaceTabSession {
         if sid.is_empty() || pane_key.is_empty() || pane_key == sid {
             return;
         }
-        if let Err(e) = crate::overlay::move_conversation(conn, pane_key, sid) {
+        // An empty Thread has nothing to move, but a view may be open on
+        // the pane key already: it is told to follow (`follow_conversation`).
+        if let Err(e) = crate::overlay::follow_conversation(conn, pane_key, sid) {
             crate::log_debug!("[core/tab-session] move Thread {pane_key} -> {sid} failed: {e}");
         }
         if let Some(tool) = command.and_then(crate::llm_accounts::Tool::from_command) {

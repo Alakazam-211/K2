@@ -430,7 +430,14 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
         if is_api && !opts.include_api {
             continue;
         }
-        let conversation_id = crate::v2_spawn::conversation_id_from_args(s.program.as_deref(), &s.args);
+        // Its argv, else its tab row: a chat whose AI tool mints its own id
+        // (agy, Codex, Hermes) starts bare and is paired later, and its
+        // handle and name move to that id. Reading the argv alone gave such
+        // a chat no conversation and no address ("-") in `k2 sessions`.
+        let conversation_id = match s.cwd.as_ref().map(|c| c.to_string_lossy().into_owned()) {
+            Some(cwd) if !is_api => crate::v2_spawn::conversation_id_for_agent(key, &cwd, s.program.as_deref(), &s.args),
+            _ => crate::v2_spawn::conversation_id_from_args(s.program.as_deref(), &s.args),
+        };
         if conversation_id.is_some() && conversation_id == main_conversation && !is_api {
             // A runner on the main conversation outside the main slot is
             // the duplicate the one-runner rule refuses; it shows as main's.

@@ -471,6 +471,10 @@ pub fn publish_moved(mv: &k2_core::overlay::ConversationMove) {
 /// `adopt_sidecar`): nothing moved, so only the views on the old main
 /// Thread's key are told. The same `moved` frame as a move, sent on
 /// `from` only: a main Thread view re-subscribes on `to` and re-reads.
+///
+/// Also the rekey listener (`k2_core::overlay::follow_conversation`): a
+/// fresh chat found its conversation id while its Thread was still empty,
+/// so nothing moved, and a view open on the pane key follows the id.
 pub fn publish_repointed(from: &str, to: &str) {
     publish(OverlayFrame {
         rev: 0,
@@ -531,6 +535,9 @@ fn on_conversation_moved(mv: &k2_core::overlay::ConversationMove) {
 /// and by the test harness.
 pub fn install_move_listener() {
     k2_core::overlay::set_move_listener(on_conversation_moved);
+    // A fresh chat found its conversation while its Thread was still empty:
+    // nothing moved, but a view open on the pane key follows the new key.
+    k2_core::overlay::set_rekey_listener(publish_repointed);
     // ticket-thread-v1: every stored ticket message, whichever door wrote
     // it (the ticket routes, a Thread post, K2's own notices), goes out on
     // the overlay bus like any Thread post.

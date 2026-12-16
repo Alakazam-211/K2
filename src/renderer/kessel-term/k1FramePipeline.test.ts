@@ -1,3 +1,6 @@
+import { readFileSync } from 'fs'
+import { dirname, resolve } from 'path'
+import { fileURLToPath } from 'url'
 import { describe, expect, it } from 'vitest'
 
 import { decodeGridFrame } from './gridWire'
@@ -7,14 +10,26 @@ import {
   queueK1Binary,
 } from './k1FramePipeline'
 
-// Same Rust-encoded fixtures as gridWire.test.ts. Queue must not
-// require a full decode; apply/ack happens after the batch.
+// The frames are kessel-wire's shared k1 vectors
+// (crates/kessel-wire/tests/vectors/k1.json), the same file gridWire.test.ts
+// and the Rust codec check. Queue must not require a full decode;
+// apply/ack happens after the batch.
 
-const SNAPSHOT_HEX =
-  '6b0101070070616e652dcf800c000400efbeadde0000000003000000020005000105040000000200070068c3a96c6c6f200088ff00ffffffff010a00f09f908de4b8ade69687ffffffffff000000c606000000010001007e00000000ffffff0038010004007461696cffffffffffffffff00020000000000010007006f6c6420726f77ffffffffffffffff00'
+type FrameVector = { name: string; kind: 'snapshot' | 'delta'; hex: string }
 
-const DELTA_HEX =
-  '6b0102070070616e652dcf800c000400f0beadde0000000000000000010004000002000000010001000500ce94726f7700ff0000ffffffff00030000000100000001000c007363726f6c6c656420e29ca8ffffffffffffffff00'
+const HERE = dirname(fileURLToPath(import.meta.url))
+const vectors = JSON.parse(
+  readFileSync(resolve(HERE, '../../../crates/kessel-wire/tests/vectors/k1.json'), 'utf8'),
+) as { frames: FrameVector[] }
+
+function frameHex(name: string): string {
+  const f = vectors.frames.find((v) => v.name === name)
+  if (!f) throw new Error(`no vector named ${name}`)
+  return f.hex
+}
+
+const SNAPSHOT_HEX = frameHex('snapshot-mixed')
+const DELTA_HEX = frameHex('delta-mixed')
 
 function hexToArrayBuffer(hex: string): ArrayBuffer {
   const bytes = new Uint8Array(hex.length / 2)

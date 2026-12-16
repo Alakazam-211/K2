@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { dirname, resolve } from 'path'
 import { fileURLToPath } from 'url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { decodeGridFrame, peekK1Kind } from './gridWire'
 import { decodeK1Queued, queueK1Binary } from './k1FramePipeline'
@@ -114,6 +114,35 @@ describe('gridWire k1 decoder against the shared kessel-wire vectors', () => {
       /1 byte\(s\) after the end of the frame/,
     )
   })
+
+  it.each(['huge-row-count', 'huge-damaged-count'])(
+    'never sizes an array from an untrusted count (%s)',
+    (name) => {
+      const refused = vectors.refused.find((v) => v.name === name)
+      if (!refused) throw new Error(`no refused vector named ${name}`)
+      // Record every `new Array(n)` the decoder makes: a count read from
+      // the frame must never size an allocation before its bytes exist
+      // (20,000,000 slots would be ~150 MB for a frame of under 40 bytes).
+      const sizes: number[] = []
+      const RealArray = globalThis.Array
+      vi.stubGlobal(
+        'Array',
+        new Proxy(RealArray, {
+          construct(target, args, newTarget) {
+            if (args.length === 1 && typeof args[0] === 'number') sizes.push(args[0])
+            return Reflect.construct(target, args, newTarget)
+          },
+        }),
+      )
+      try {
+        expect(() => decodeGridFrame(hexToArrayBuffer(refused.hex))).toThrow(/truncated/)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+      expect(globalThis.Array).toBe(RealArray)
+      expect(sizes.filter((n) => n > 1024)).toStrictEqual([])
+    },
+  )
 
   it('names the reason when it refuses a header', () => {
     expect(() =>

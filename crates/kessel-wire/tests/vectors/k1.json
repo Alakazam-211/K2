@@ -504,6 +504,16 @@
       "name": "two-frames",
       "about": "Two whole frames (delta-cursor-only twice) in one message.",
       "hex": "6b010201007050001800090000000000000000000000050006000100000000000000006b01020100705000180009000000000000000000000005000600010000000000000000"
+    },
+    {
+      "name": "huge-row-count",
+      "about": "A snapshot whose grid claims 20,000,000 rows and ends there: refused as truncated, without sizing anything from the count.",
+      "hex": "6b0101000000000000000000000000000000000000000000000000002d3101"
+    },
+    {
+      "name": "huge-damaged-count",
+      "about": "A delta that claims 20,000,000 damaged rows and ends there: refused as truncated, without sizing anything from the count.",
+      "hex": "6b0102010070500018000900000000000000000000000500060001002d3101"
     }
   ]
 }

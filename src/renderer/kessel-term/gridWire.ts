@@ -212,17 +212,20 @@ class Reader {
     return run
   }
 
+  // Counts come from the frame: never size an array from one (a short
+  // frame can claim millions of rows). Grow as the bytes are read; a
+  // count the frame can't back ends in a truncation error.
   row(): WireCellRun[] {
     const n = this.u16()
-    const out: WireCellRun[] = new Array(n)
-    for (let i = 0; i < n; i++) out[i] = this.run()
+    const out: WireCellRun[] = []
+    for (let i = 0; i < n; i++) out.push(this.run())
     return out
   }
 
   rows(): WireCellRun[][] {
     const n = this.u32()
-    const out: WireCellRun[][] = new Array(n)
-    for (let i = 0; i < n; i++) out[i] = this.row()
+    const out: WireCellRun[][] = []
+    for (let i = 0; i < n; i++) out.push(this.row())
     return out
   }
 
@@ -315,10 +318,10 @@ export function decodeGridFrame(buf: ArrayBuffer): WireFrame {
     const displayOffset = r.u32()
     const cursor = r.cursor()
     const damagedCount = r.u32()
-    const damagedRows: WireDamagedRow[] = new Array(damagedCount)
+    const damagedRows: WireDamagedRow[] = []
     for (let i = 0; i < damagedCount; i++) {
       const row = r.u16()
-      damagedRows[i] = { row, runs: r.row() }
+      damagedRows.push({ row, runs: r.row() })
     }
     const scrollbackAppended = r.rows()
     r.end()

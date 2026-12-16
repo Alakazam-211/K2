@@ -823,3 +823,44 @@ fn blocking_and_non_blocking_input_share_a_stream() {
     assert_eq!(got.len(), want);
     assert_eq!(got.iter().filter(|b| **b == b'a').count(), 3 << 20);
 }
+
+/// An attach ticket made before an in-place upgrade stays an older owner's
+/// after it: the owner epoch carries across the exec (the boot id does
+/// too), so it can't take the stream of the first owner after the upgrade.
+#[test]
+fn a_ticket_from_before_an_upgrade_is_stale_after_it() {
+    let h = Home::new();
+    h.launch(&[]);
+    let mut a = Client::connect_owner(&h.paths(), "a", false).unwrap();
+    match a.request(spawn_req("echo", "while read l; do echo \"got:$l\"; done", false)).unwrap() {
+        Reply::Spawned { .. } => {}
+        other => panic!("{other:?}"),
+    }
+    let ticket = a.attach_ticket();
+    let exe = private_host(&h).to_string_lossy().into_owned();
+    let sha = kessel_pty::auth::sha256_hex(&std::fs::read(&exe).unwrap());
+    match a.request(Request::Upgrade { exe, sha256: Some(sha) }).unwrap() {
+        Reply::Ok => {}
+        other => panic!("{other:?}"),
+    }
+    drop(a);
+    let t = Instant::now();
+    let b = loop {
+        match Host::connect_existing(&h.config()) {
+            Ok(b) => break b,
+            Err(e) => {
+                assert!(t.elapsed() < Duration::from_secs(10), "{e}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    };
+    let key = b.find(&SessionId::new("echo").unwrap()).unwrap().unwrap().key;
+    let mut b_stream = b.attach(&key, 0).unwrap();
+    match ticket.attach("echo", 0) {
+        Err(ConnectError::Refused { code, .. }) => assert_eq!(code, "stale_owner"),
+        Err(other) => panic!("{other}"),
+        Ok(_) => panic!("a ticket from before the upgrade attached over the new owner's stream"),
+    }
+    b_stream.input().unwrap().send(b"b\n").unwrap();
+    read_until(&mut b_stream, "got:b");
+}

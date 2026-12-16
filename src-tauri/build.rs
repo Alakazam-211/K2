@@ -1,3 +1,6 @@
+#[path = "../crates/k2-brand/src/brand_path.rs"]
+mod brand_path;
+
 /// `[package] gui_binary` of a brand file: the one `gui_binary = "<name>"`
 /// line under `[package]` (brand files keep it on one line; a brand file
 /// that writes it another way stops the build rather than guess). None:
@@ -37,26 +40,18 @@ fn brand_gui_binary(file: &std::path::Path) -> Option<String> {
 /// k2-brand's build script finds it.
 fn print_linux_gui_binary() {
     println!("cargo:rerun-if-env-changed=K2_BRAND_DIR");
+    println!("cargo:rerun-if-changed=../crates/k2-brand/src/brand_path.rs");
     let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let root = manifest.parent().expect("src-tauri lives in the repo root");
     let default = root.join("brand").join("k2").join("brand.toml");
-    let file = match std::env::var_os("K2_BRAND_DIR") {
-        Some(d) if !d.is_empty() => root.join(d).join("brand.toml"),
-        _ => default.clone(),
-    };
-    let rerun = file
-        .strip_prefix(root)
-        .ok()
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| {
-            let c_file = file.canonicalize().ok()?;
-            let c_root = root.canonicalize().ok()?;
-            c_file.strip_prefix(&c_root).ok().map(std::path::Path::to_path_buf)
-        })
-        .map(|rel| std::path::Path::new("..").join(rel))
-        .unwrap_or_else(|| file.clone());
+    let raw_brand_dir = std::env::var_os("K2_BRAND_DIR");
+    let dir = brand_path::resolve_brand_dir(raw_brand_dir.as_deref(), root)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let file = dir.join("brand.toml");
+    let rerun = brand_path::rerun_if_changed_path(&file, &manifest, root);
     println!("cargo:rerun-if-changed={}", rerun.display());
-    println!("cargo:rerun-if-changed=../brand/k2/brand.toml");
+    let default_rerun = brand_path::rerun_if_changed_path(&default, &manifest, root);
+    println!("cargo:rerun-if-changed={}", default_rerun.display());
     let name = if k2_brand::BRAND_ID == "k2" {
         "k2".to_string()
     } else {

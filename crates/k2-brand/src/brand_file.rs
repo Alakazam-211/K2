@@ -68,10 +68,14 @@
 //! the product's, it is listed as an earlier form ([`earlier_markers`]),
 //! so an install or an undo still finds and replaces such a block.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[path = "ours.rs"]
 pub mod ours;
+
+#[path = "brand_path.rs"]
+pub mod brand_path;
+pub use brand_path::{rerun_if_changed_path, resolve_brand_dir};
 
 #[path = "brand_file_hosts.rs"]
 pub mod hosts;
@@ -526,91 +530,6 @@ pub fn install_tokens(name: &str) -> InstallTokens {
 /// `/usr/local/bin/<name>`.
 pub fn system_cli_path(name: &str) -> String {
     format!("{SYSTEM_BIN}/{name}")
-}
-
-/// Remove redundant `.` components and collapse lexical `..` segments
-/// where safe, without touching the filesystem.
-fn clean_lexical(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    out.pop();
-                } else if !matches!(
-                    out.components().next_back(),
-                    Some(Component::RootDir | Component::Prefix(_))
-                ) {
-                    out.push(comp);
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        out
-    }
-}
-
-/// Resolve `K2_BRAND_DIR` (relative or absolute) against the workspace
-/// `root`. Relative paths, `./brand/k5/`, and absolute paths pointing
-/// inside `root` (directly or through symlinks) all normalize to the same
-/// `<root>/<rel>` path, while out-of-tree brand folders keep their path.
-pub fn resolve_brand_dir(raw: Option<&std::ffi::OsStr>, root: &Path) -> PathBuf {
-    let joined = match raw {
-        Some(d) if !d.is_empty() => root.join(d),
-        _ => root.join("brand").join("k2"),
-    };
-    let cleaned = clean_lexical(&joined);
-    let clean_root = clean_lexical(root);
-    if let Ok(rel) = cleaned.strip_prefix(&clean_root) {
-        return clean_root.join(rel);
-    }
-    if let (Ok(canon_dir), Ok(canon_root)) = (cleaned.canonicalize(), clean_root.canonicalize()) {
-        if let Ok(rel) = canon_dir.strip_prefix(&canon_root) {
-            return clean_root.join(rel);
-        }
-    }
-    cleaned
-}
-
-/// Express `path` relative to `manifest` (`CARGO_MANIFEST_DIR`) for
-/// `cargo:rerun-if-changed=` whenever `path` lies inside `manifest` or the
-/// workspace `root`, so Cargo fingerprints stay checkout-path-independent.
-/// Paths outside `root` (such as out-of-tree partner brands) stay absolute.
-pub fn rerun_if_changed_path(path: &Path, manifest: &Path, root: &Path) -> PathBuf {
-    let cleaned = clean_lexical(path);
-    let clean_manifest = clean_lexical(manifest);
-    let clean_root = clean_lexical(root);
-    if let Ok(rel) = cleaned.strip_prefix(&clean_manifest) {
-        return rel.to_path_buf();
-    }
-    let under_root = cleaned
-        .strip_prefix(&clean_root)
-        .map(Path::to_path_buf)
-        .ok()
-        .or_else(|| {
-            let c_path = cleaned.canonicalize().ok()?;
-            let c_root = clean_root.canonicalize().ok()?;
-            c_path.strip_prefix(&c_root).ok().map(Path::to_path_buf)
-        });
-    if let Some(rel_from_root) = under_root {
-        if let Ok(manifest_from_root) = clean_manifest.strip_prefix(&clean_root) {
-            let mut out = PathBuf::new();
-            for comp in manifest_from_root.components() {
-                if matches!(comp, std::path::Component::Normal(_)) {
-                    out.push("..");
-                }
-            }
-            out.push(rel_from_root);
-            return out;
-        }
-    }
-    cleaned
 }
 
 /// Write `bytes` to `path` only when the file does not already hold the

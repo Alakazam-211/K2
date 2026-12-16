@@ -1978,23 +1978,99 @@ fn a_brand_with_no_control_table_has_our_six_addresses() {
 fn resolve_brand_dir_normalizes_relative_and_absolute_spellings() {
     use std::ffi::OsStr;
     let root = repo("");
-    let want_k2 = resolve_brand_dir(None, &root);
-    assert_eq!(resolve_brand_dir(Some(OsStr::new("")), &root), want_k2);
-    assert_eq!(resolve_brand_dir(Some(OsStr::new("brand/k2")), &root), want_k2);
-
-    let want_k5 = resolve_brand_dir(Some(OsStr::new("brand/k5")), &root);
-    assert_eq!(resolve_brand_dir(Some(OsStr::new("./brand/k5/")), &root), want_k5);
+    let want_k2 = resolve_brand_dir(None, &root).expect("default brand/k2 resolves");
     assert_eq!(
-        resolve_brand_dir(Some(root.join("brand/k5").as_os_str()), &root),
+        resolve_brand_dir(Some(OsStr::new("")), &root).expect("empty K2_BRAND_DIR"),
+        want_k2
+    );
+    assert_eq!(
+        resolve_brand_dir(Some(OsStr::new("brand/k2")), &root).expect("brand/k2"),
+        want_k2
+    );
+
+    let want_k5 = resolve_brand_dir(Some(OsStr::new("brand/k5")), &root).expect("brand/k5");
+    assert_eq!(
+        resolve_brand_dir(Some(OsStr::new("./brand/k5/")), &root).expect("./brand/k5/"),
+        want_k5
+    );
+    assert_eq!(
+        resolve_brand_dir(Some(root.join("brand/k5").as_os_str()), &root).expect("abs brand/k5"),
         want_k5
     );
     let canon_k5 = root.join("brand/k5").canonicalize().expect("brand/k5 exists");
-    assert_eq!(resolve_brand_dir(Some(canon_k5.as_os_str()), &root), want_k5);
+    assert_eq!(
+        resolve_brand_dir(Some(canon_k5.as_os_str()), &root).expect("canon brand/k5"),
+        want_k5
+    );
 
     let outside = TempBrand::new("outside-dir", None);
     let outside_dir = outside.file().parent().expect("parent").to_path_buf();
-    let resolved_outside = resolve_brand_dir(Some(outside_dir.as_os_str()), &root);
-    assert_eq!(resolved_outside, outside_dir);
+    let resolved_outside =
+        resolve_brand_dir(Some(outside_dir.as_os_str()), &root).expect("outside dir resolves");
+    assert_eq!(
+        resolved_outside,
+        outside_dir.canonicalize().expect("canonical outside dir")
+    );
+}
+
+#[test]
+fn resolve_brand_dir_fails_on_missing_intermediate_component() {
+    let root = repo("");
+    let missing = root.join("brand/nonexistent-parent/../k5");
+    let err = resolve_brand_dir(Some(missing.as_os_str()), &root)
+        .expect_err("missing intermediate path component must fail instead of folding to brand/k5");
+    assert!(err.contains("K2_BRAND_DIR"), "{err}");
+
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let watch = rerun_if_changed_path(&missing.join("brand.toml"), &manifest, &root);
+    assert_ne!(
+        watch,
+        PathBuf::from("../../brand/k5/brand.toml"),
+        "missing component must not fold to in-repo brand/k5 watch path"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_brand_dir_follows_symlink_parent_instead_of_lexical_folding() {
+    let scratch = TempBrand::new("symlink-parent", None);
+    let base = scratch.file().parent().expect("scratch parent").to_path_buf();
+    let fake_repo = base.join("repo");
+    let fake_manifest = fake_repo.join("crates/k2-brand");
+    let partners = base.join("partners");
+    std::fs::create_dir_all(fake_repo.join("brand/k5")).expect("in-repo k5");
+    std::fs::create_dir_all(&fake_manifest).expect("fake manifest");
+    std::fs::create_dir_all(partners.join("current")).expect("partner current");
+    std::fs::create_dir_all(partners.join("k5")).expect("partner k5");
+    std::fs::write(fake_repo.join("brand/k5/brand.toml"), "id = \"k5\"\n").expect("in-repo toml");
+    std::fs::write(partners.join("k5/brand.toml"), "id = \"k5\"\n").expect("partner toml");
+
+    std::os::unix::fs::symlink(partners.join("current"), fake_repo.join("brand/link"))
+        .expect("create symlink parent");
+
+    // OS resolves `brand/link/../k5` via `link -> partners/current`, so its parent
+    // is `partners`, yielding `partners/k5` (NOT `repo/brand/k5`).
+    let through_link = fake_repo.join("brand/link/../k5");
+    let resolved = resolve_brand_dir(Some(through_link.as_os_str()), &fake_repo)
+        .expect("symlink-parent path resolves");
+    let want_partner = partners.join("k5").canonicalize().expect("canon partner k5");
+    let in_repo_k5 = fake_repo
+        .join("brand/k5")
+        .canonicalize()
+        .expect("canon in-repo k5");
+    assert_eq!(resolved, want_partner);
+    assert_ne!(resolved, in_repo_k5);
+    assert!(
+        !ours::is_ours("k5", &resolved, &fake_repo),
+        "symlink-parent external brand must never be treated as our in-repo brand"
+    );
+
+    let watch = rerun_if_changed_path(&resolved.join("brand.toml"), &fake_manifest, &fake_repo);
+    assert_eq!(
+        watch,
+        want_partner.join("brand.toml"),
+        "rerun watch must point at the resolved external brand file, not ../../brand/k5/brand.toml"
+    );
 }
 
 #[test]
@@ -2022,7 +2098,7 @@ fn rerun_if_changed_path_is_manifest_relative_inside_workspace() {
     let outside_file = outside.file();
     assert_eq!(
         rerun_if_changed_path(&outside_file, &manifest, root),
-        outside_file
+        outside_file.canonicalize().expect("canonical outside file")
     );
 }
 

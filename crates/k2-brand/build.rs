@@ -20,6 +20,7 @@ mod brand_file;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=K2_BRAND_DIR");
+    println!("cargo:rerun-if-changed=src/brand_path.rs");
     let manifest =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let root = manifest
@@ -28,7 +29,13 @@ fn main() {
         .expect("k2-brand lives at crates/k2-brand in the workspace");
     let default = root.join("brand").join("k2").join("brand.toml");
     let raw_brand_dir = env::var_os("K2_BRAND_DIR");
-    let dir = brand_file::resolve_brand_dir(raw_brand_dir.as_deref(), root);
+    let dir = match brand_file::resolve_brand_dir(raw_brand_dir.as_deref(), root) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            process::exit(1);
+        }
+    };
     let file = dir.join("brand.toml");
     let rerun = |p: &Path| {
         let rel = brand_file::rerun_if_changed_path(p, &manifest, root);

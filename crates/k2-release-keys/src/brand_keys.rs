@@ -19,6 +19,11 @@ use base64::Engine as _;
 #[path = "../../k2-brand/src/ours.rs"]
 pub mod ours;
 
+/// Filesystem-first K2_BRAND_DIR resolution and rerun-watch normalization,
+/// shared with crates/k2-brand and src-tauri.
+#[path = "../../k2-brand/src/brand_path.rs"]
+pub mod brand_path;
+
 /// The ids of the brands that ship K2's own update keys (when ours).
 /// k5-preview is ours: it signs no update files (no feed), but its daemon
 /// trusts the Sew pins through them.
@@ -472,5 +477,68 @@ pub(crate) mod tests {
             let e = brand_keys(&text).expect_err(want);
             assert!(e.contains(want), "{e}");
         }
+    }
+
+    #[test]
+    fn missing_parent_component_is_refused_and_never_selects_our_keys() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let missing = root.join("brand/no-such-link/../k5");
+        let err = brand_path::resolve_brand_dir(Some(missing.as_os_str()), &root)
+            .expect_err("missing component must fail loudly");
+        assert!(err.contains("K2_BRAND_DIR"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_parent_resolves_to_partner_dir_and_never_selects_our_updater_keys() {
+        struct CleanDir(std::path::PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let base = std::env::temp_dir().join(format!(
+            "k2-release-keys-symlink-parent-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let _clean = CleanDir(base.clone());
+
+        let fake_repo = base.join("repo");
+        let fake_manifest = fake_repo.join("crates/k2-release-keys");
+        let partners = base.join("partners");
+        std::fs::create_dir_all(fake_repo.join("brand/k5")).expect("in-repo k5");
+        std::fs::create_dir_all(&fake_manifest).expect("fake manifest");
+        std::fs::create_dir_all(partners.join("current")).expect("partner current");
+        std::fs::create_dir_all(partners.join("k5")).expect("partner k5");
+        let k5_toml = repo("brand/k5/brand.toml");
+        std::fs::write(fake_repo.join("brand/k5/brand.toml"), &k5_toml).expect("in-repo toml");
+        std::fs::write(partners.join("k5/brand.toml"), &k5_toml).expect("partner toml");
+
+        std::os::unix::fs::symlink(partners.join("current"), fake_repo.join("brand/link"))
+            .expect("symlink parent");
+
+        let raw = fake_repo.join("brand/link/../k5");
+        let resolved = brand_path::resolve_brand_dir(Some(raw.as_os_str()), &fake_repo)
+            .expect("resolve via symlink parent");
+        let want_partner = partners.join("k5").canonicalize().expect("canon partner");
+        assert_eq!(resolved, want_partner);
+
+        // Because resolved points at the external partner folder rather than
+        // `<repo>/brand/k5`, `is_ours` is false and our ceremony keys are refused.
+        let (id, mine) = brand_keys(&k5_toml).expect("parse k5 keys");
+        let is_ours = ours::is_ours(&id, &resolved, &fake_repo);
+        assert!(!is_ours, "symlink-parent target outside repo must not be ours");
+        let (own_keys, retired) = own();
+        let err = choose(&id, is_ours, mine, &own_keys, &retired)
+            .expect_err("external brand carrying ceremony keys must be refused");
+        assert!(err.contains("carries the ceremony's update key"), "{err}");
+
+        let watch = brand_path::rerun_if_changed_path(
+            &resolved.join("brand.toml"),
+            &fake_manifest,
+            &fake_repo,
+        );
+        assert_eq!(watch, want_partner.join("brand.toml"));
     }
 }

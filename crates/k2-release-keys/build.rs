@@ -22,81 +22,6 @@ fn stop(msg: String) -> ! {
     process::exit(1);
 }
 
-fn clean_lexical(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    out.pop();
-                } else if !matches!(
-                    out.components().next_back(),
-                    Some(Component::RootDir | Component::Prefix(_))
-                ) {
-                    out.push(comp);
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        out
-    }
-}
-
-fn resolve_brand_dir(raw: Option<&std::ffi::OsStr>, root: &Path) -> PathBuf {
-    let joined = match raw {
-        Some(d) if !d.is_empty() => root.join(d),
-        _ => root.join("brand").join("k2"),
-    };
-    let cleaned = clean_lexical(&joined);
-    let clean_root = clean_lexical(root);
-    if let Ok(rel) = cleaned.strip_prefix(&clean_root) {
-        return clean_root.join(rel);
-    }
-    if let (Ok(canon_dir), Ok(canon_root)) = (cleaned.canonicalize(), clean_root.canonicalize()) {
-        if let Ok(rel) = canon_dir.strip_prefix(&canon_root) {
-            return clean_root.join(rel);
-        }
-    }
-    cleaned
-}
-
-fn rerun_if_changed_path(path: &Path, manifest: &Path, root: &Path) -> PathBuf {
-    let cleaned = clean_lexical(path);
-    let clean_manifest = clean_lexical(manifest);
-    let clean_root = clean_lexical(root);
-    if let Ok(rel) = cleaned.strip_prefix(&clean_manifest) {
-        return rel.to_path_buf();
-    }
-    let under_root = cleaned
-        .strip_prefix(&clean_root)
-        .map(Path::to_path_buf)
-        .ok()
-        .or_else(|| {
-            let c_path = cleaned.canonicalize().ok()?;
-            let c_root = clean_root.canonicalize().ok()?;
-            c_path.strip_prefix(&c_root).ok().map(Path::to_path_buf)
-        });
-    if let Some(rel_from_root) = under_root {
-        if let Ok(manifest_from_root) = clean_manifest.strip_prefix(&clean_root) {
-            let mut out = PathBuf::new();
-            for comp in manifest_from_root.components() {
-                if matches!(comp, std::path::Component::Normal(_)) {
-                    out.push("..");
-                }
-            }
-            out.push(rel_from_root);
-            return out;
-        }
-    }
-    cleaned
-}
-
 fn write_if_changed(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if fs::read(path).ok().as_deref() == Some(bytes) {
         return Ok(());
@@ -109,6 +34,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/lib.rs");
     println!("cargo:rerun-if-changed=src/brand_keys.rs");
     println!("cargo:rerun-if-changed=../k2-brand/src/ours.rs");
+    println!("cargo:rerun-if-changed=../k2-brand/src/brand_path.rs");
     println!("cargo::rustc-check-cfg=cfg(k2_own_update_keys)");
     let manifest =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
@@ -117,17 +43,20 @@ fn main() {
         .and_then(Path::parent)
         .expect("k2-release-keys lives at crates/k2-release-keys in the workspace");
     let raw_brand_dir = env::var_os("K2_BRAND_DIR");
-    let dir = resolve_brand_dir(raw_brand_dir.as_deref(), root);
+    let dir = brand_keys::brand_path::resolve_brand_dir(raw_brand_dir.as_deref(), root)
+        .unwrap_or_else(|e| stop(e));
     let file = dir.join("brand.toml");
-    let rerun = rerun_if_changed_path(&file, &manifest, root);
+    let rerun = brand_keys::brand_path::rerun_if_changed_path(&file, &manifest, root);
     println!("cargo:rerun-if-changed={}", rerun.display());
     // The tests read the very file this build compiled its keys from.
     println!(
         "cargo:rustc-env=K2_UPDATE_KEYS_BRAND_FILE={}",
         file.display()
     );
+    let canon_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let shown = file
-        .strip_prefix(root)
+        .strip_prefix(&canon_root)
+        .or_else(|_| file.strip_prefix(root))
         .unwrap_or(&file)
         .display()
         .to_string();

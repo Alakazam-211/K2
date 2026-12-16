@@ -20,7 +20,7 @@ import type { SettingEntry } from '../searchManifest'
 import { SETTING_ROW_HINT, SETTING_ROW_LABEL, SaveNote, SettingSwitchRow, SettingsGroup, useSaveStatus } from '../controls/SettingControls'
 import { BetaTag, Button, Toggle } from '@/components/ui'
 import { httpStatusOf } from '@/lib/daemon-http-error'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { LOGIN_NAME } from '@/lib/brand'
 import type { ServerScope } from '@/kessel/server-scope'
 import {
   fetchPostalSettings,
@@ -78,7 +78,7 @@ function ApprovalsRow({
       <p role="status" className="type-hint text-[var(--color-status-error-soft)] leading-relaxed max-w-[var(--measure-text,75ch)]">
         Friend requests can&rsquo;t be accepted on this server yet: it doesn&rsquo;t have its Postal approval token.
         {failed ? ` ${sentenceOf(failed)}` : ''}
-        {isOwner ? ` Link now gets it with this server’s ${PRODUCT_NAME} Connect account.` : ' The server’s owner links it here.'}
+        {isOwner ? ` Link now gets it with this server’s ${LOGIN_NAME} account.` : ' The server’s owner links it here.'}
       </p>
       {isOwner ? (
         <Button size="sm" onClick={onLink} disabled={busy} data-testid="postal-link-now">

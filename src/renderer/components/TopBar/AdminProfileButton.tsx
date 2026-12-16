@@ -80,7 +80,7 @@ import {
   type ProfileAccount,
   type ProfileRole,
 } from './admin-profile-api'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { LOGIN_NAME } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
 
 const noDrag = { WebkitAppRegion: 'no-drag' } as React.CSSProperties
@@ -131,8 +131,8 @@ function Tag({ children, testId }: { children: React.ReactNode; testId?: string 
 export function ingressLabel(ingress: string): string {
   if (ingress === 'loopback') return 'This computer'
   if (ingress === 'lan') return 'Local network'
-  if (ingress === 'tunnel') return `${PRODUCT_NAME} Connect`
-  if (ingress.startsWith('edge:')) return `${PRODUCT_NAME} Connect (edge)`
+  if (ingress === 'tunnel') return LOGIN_NAME
+  if (ingress.startsWith('edge:')) return `${LOGIN_NAME} (edge)`
   return ingress || '—'
 }
 

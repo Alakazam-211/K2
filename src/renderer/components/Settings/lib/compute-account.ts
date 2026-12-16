@@ -20,7 +20,7 @@
 
 import { AIRGAP_TEACHING, isAirgap } from '@/lib/airgap'
 import { listSubdomains, supabaseRestGet, type K2Subdomain } from './k2-account'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { LOGIN_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { CONNECT_BASE } from '@/lib/hosts'
 import { connectUrls, controlHostFallbackOn } from '@/lib/control-hosts'
 import { ACCOUNT_NAME } from '@/lib/brand-copy'
@@ -66,7 +66,7 @@ function enrollTicketUrls(): string[] {
 /** Shown while the account side isn't there yet (table or route missing,
  *  or the route is dormant). */
 export const ONE_CLICK_NEEDS_UPDATE =
-  `One-click needs a ${PRODUCT_NAME} Connect update; meanwhile add a machine with an enroll code`
+  `One-click needs a ${LOGIN_NAME} update; meanwhile add a machine with an enroll code`
 
 /** Statuses that mean "this control plane can't do one-click yet": no
  *  route (404/405) or the route is dormant (503). */
@@ -80,17 +80,17 @@ const CONNECT_ERROR_SENTENCES: Record<string, string> = {
   not_owner: `That server isn't on your ${ACCOUNT_NAME} account`,
   unknown: "Connect doesn't know that server",
   machine_not_advertised:
-    `That machine hasn't checked in with ${PRODUCT_NAME} Connect in the last 10 minutes. Make sure it's on and \"Let a server run jobs on this computer\" is on (Compute → This computer, on that machine), then try again`,
+    `That machine hasn't checked in with ${LOGIN_NAME} in the last 10 minutes. Make sure it's on and \"Let a server run jobs on this computer\" is on (Compute → This computer, on that machine), then try again`,
   rate_limited: 'Too many one-click requests. Wait a minute and try again',
   invalid_token: `Your ${ACCOUNT_NAME} sign-in has expired. Sign in again and retry`,
   unauthorized: `Your ${ACCOUNT_NAME} sign-in has expired. Sign in again and retry`,
   bad_request: "Connect couldn't read the request",
-  bad_version: `${PRODUCT_NAME} Connect expects a different request version. Update ${PRODUCT_NAME}`,
-  service_unavailable: `${PRODUCT_NAME} Connect is busy or being updated. Try again in a few minutes`,
-  supabase_error: `${PRODUCT_NAME} Connect couldn't reach its account store. Try again in a few minutes`,
+  bad_version: `${LOGIN_NAME} expects a different request version. Update ${PRODUCT_NAME}`,
+  service_unavailable: `${LOGIN_NAME} is busy or being updated. Try again in a few minutes`,
+  supabase_error: `${LOGIN_NAME} couldn't reach its account store. Try again in a few minutes`,
   supabase_disabled: ONE_CLICK_NEEDS_UPDATE,
   ticket_unavailable: ONE_CLICK_NEEDS_UPDATE,
-  internal: `${PRODUCT_NAME} Connect hit an internal error. Try again in a few minutes`,
+  internal: `${LOGIN_NAME} hit an internal error. Try again in a few minutes`,
 }
 
 function sentenceFor(code: string): string | null {

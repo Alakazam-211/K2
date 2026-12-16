@@ -41,7 +41,7 @@ import {
   type FirewallPort,
   type FirewallStatus,
 } from './domains-parse'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { LOGIN_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { ACCOUNT_NAME, ACCOUNT_SITE } from '@/lib/brand-copy'
 import { useTip } from '@/lib/tip'
 
@@ -198,7 +198,7 @@ export function nameStatus(n: DomainNameRow): { tone: TagTone; label: string; hi
     const s = appStatus(n.app)
     if (n.app.error === 'unknown_app') return { ...s, hint: `There’s no App called ${n.app.app} on this server. Remove this name, or add it again for another App.` }
     if (n.app.external) return { ...s, hint: `${role}. Your own web server answers for it, not ${PRODUCT_NAME}.` }
-    const extra = n.app.viaRelay ? ` Reaches this server through ${PRODUCT_NAME} Connect.` : ''
+    const extra = n.app.viaRelay ? ` Reaches this server through ${LOGIN_NAME}.` : ''
     const main = n.app.primary ? ' Its main address.' : ''
     return { ...s, hint: `${role}.${main}${extra}` }
   }
@@ -868,7 +868,7 @@ function AppRecords({ host, app: a, busy, onCheckNow }: { host: string; app: App
           {failing
             ? 'These records stopped pointing here. Check them where you manage this domain’s DNS.'
             : `Next: add these records where you manage this domain’s DNS. ${PRODUCT_NAME} checks by itself, or check now.`}
-          {a.recordsPath === 'connect' ? ` Visitors reach this server through ${PRODUCT_NAME} Connect.` : ''}
+          {a.recordsPath === 'connect' ? ` Visitors reach this server through ${LOGIN_NAME}.` : ''}
         </p>
         <Button variant="quiet" className="flex-shrink-0" disabled={busy} onClick={onCheckNow}>
           {busy ? 'Checking…' : 'Check now'}
@@ -890,7 +890,7 @@ function AppRecords({ host, app: a, busy, onCheckNow }: { host: string; app: App
       {a.pathB?.available && a.pathB.meter && <p className={SETTING_ROW_HINT} data-testid={`app-path-b-meter-${host}`}>{a.pathB.meter}</p>}
       {a.pathB && !a.pathB.available && a.pathB.why && (
         <p className={SETTING_ROW_HINT}>
-          Through {PRODUCT_NAME} Connect: {a.pathB.why}
+          Through {LOGIN_NAME}: {a.pathB.why}
           {a.pathB.upgrade && (
             <>
               {' '}
@@ -1307,7 +1307,7 @@ export function FirewallPanel(): React.JSX.Element {
           <div className="px-4 py-3">
             <Callout tone="info">
               <p className="type-hint text-[var(--color-text-primary)]">
-                This server is on a home or office connection, so your domains reach it through {PRODUCT_NAME} Connect (Pro).
+                This server is on a home or office connection, so your domains reach it through {LOGIN_NAME} (Pro).
               </p>
             </Callout>
           </div>

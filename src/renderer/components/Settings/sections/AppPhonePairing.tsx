@@ -25,7 +25,7 @@ import {
   type PairingStatus,
 } from './app-pairing-api'
 import { confirmWays } from '@/lib/desktop-words'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { LOGIN_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 const muted = 'type-hint text-[var(--color-text-muted)]'
@@ -204,7 +204,7 @@ export function AppPhonePairing({ app }: { app: string }): React.JSX.Element {
               </p>
             ))}
             {status.hosts.length === 0 ? (
-              <p className={muted}>No public address yet: the App needs {PRODUCT_NAME} Connect and its own address before phones can pair.</p>
+              <p className={muted}>No public address yet: the App needs {LOGIN_NAME} and its own address before phones can pair.</p>
             ) : (
               status.hosts.map((h) => {
                 const c = (checks ?? status.lastCheck ?? []).find((x) => x.host === h.host)

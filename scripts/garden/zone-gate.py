@@ -49,11 +49,13 @@ crates/k2-core/src/tunnel/names.rs: `primary_host`, `hosts`, `box_zone`;
 and crates/k2-core/src/tunnel/own_names.rs: `OwnNames::of`, every name the
 box is served under). A K5 server that kept `<label>.k2.dev` serves k2.dev,
 so a name built under the build's zone (k5.dev) is not its own. Counted,
-outside a comment: `box_host(`, `SUBDOMAIN_HOST`, `ZONE_SUFFIX`,
-`hosts::ZONE` (the build's zone by itself) and `hosts::app_host(`,
-`hosts::voice_host(` or `hosts::turn_host(`. Same files, same test rules as
-the rust area; the modules are hosts.rs, the seam and own_names.rs; the
-ceilings are scripts/garden/zone-ceilings-builders.txt.
+outside a comment: `box_host(`, `SUBDOMAIN_HOST`, `ZONE_SUFFIX`, the
+build's zone by itself (`hosts::ZONE`, `PRIMARY_ZONE`, `PLATFORM_ZONE`,
+`APP_ZONE`, `WEB_APP_HOST_SUFFIX`, `box_zone!()`), the name builders
+`app_host(`, `voice_host(` and `turn_host(` (by path or imported bare), and
+a one-line `use ...hosts::{...}` importing any of them. Same files, same
+test rules as the rust area; the modules are hosts.rs, brand.rs, the seam
+and own_names.rs; the ceilings are scripts/garden/zone-ceilings-builders.txt.
 
 The k5 area (--area k5) is the same rule for our second zone: Rust lines
 that spell out `k5.dev` outside a comment. Brand k5 names its boxes under
@@ -85,7 +87,14 @@ K2_DEV = re.compile(r"k2\.dev")
 K5_DEV = re.compile(r"k5\.dev")
 BUILDER = re.compile(
     r"(?<![A-Za-z0-9_])(box_host\(|SUBDOMAIN_HOST(?![A-Za-z0-9_])|ZONE_SUFFIX(?![A-Za-z0-9_])"
-    r"|hosts::ZONE(?![A-Za-z0-9_])|hosts::(?:app|voice|turn)_host\()")
+    # The build's zone by itself, or the brand's sign-in edge zone.
+    r"|hosts::(?:ZONE|PRIMARY_ZONE|PLATFORM_ZONE|APP_ZONE|WEB_APP_HOST_SUFFIX)(?![A-Za-z0-9_])"
+    r"|box_zone!\s*\("
+    # The hosts module's name builders, by path or imported bare.
+    r"|hosts::(?:app|voice|turn)_host\(|(?<![A-Za-z0-9_:.])(?<!fn )(?:app|voice|turn)_host\()"
+    # A one-line `use ...hosts::{...}` import of any of them.
+    r"|hosts::\{[^}]*(?<![A-Za-z0-9_])(?:ZONE|PRIMARY_ZONE|PLATFORM_ZONE|APP_ZONE|WEB_APP_HOST_SUFFIX|ZONE_SUFFIX"
+    r"|box_host|app_host|voice_host|turn_host)(?![A-Za-z0-9_])")
 COMMENT_TAIL = re.compile(r"\s//.*$")
 
 # Per area: where to look, which files, which are tests, the module that may
@@ -123,14 +132,14 @@ AREA_RULES = {
         "dirs": ("crates", "src-tauri/src"),
         "ext": (".rs",),
         "test_file": re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)"),
-        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-core/src/tunnel/names.rs",
-                    "crates/k2-core/src/tunnel/own_names.rs"),
+        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-client/src/brand.rs",
+                    "crates/k2-core/src/tunnel/names.rs", "crates/k2-core/src/tunnel/own_names.rs"),
         "ceilings": "zone-ceilings-builders.txt",
         "use": "the box's held names (k2_core::tunnel::own_names::OwnNames::of, or names::primary_host / box_zone)",
         "comment": ("//",),
         "skip_test_mods": True,
         "pattern": BUILDER,
-        "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX, hosts::ZONE, hosts::app_host/voice_host/turn_host)",
+        "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX, the build's zone, app_host/voice_host/turn_host)",
     },
     "k5": {
         "dirs": ("crates", "src-tauri/src"),

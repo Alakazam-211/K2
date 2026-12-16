@@ -236,17 +236,30 @@ cat > "$T/crates/a/src/zone.rs" <<'RS'
 fn g(l: &str) -> String { format!("{l}.{}", k2_core::hosts::ZONE) }
 fn h(l: &str) -> String { k2_core::hosts::app_host(l) + &crate::hosts::voice_host(l) + &hosts::turn_host(l) }
 fn i() -> &'static [&'static str] { k2_core::hosts::ZONES } // hosts::ZONE in a comment
-fn j(l: &str) -> Option<String> { turn_host(l).or(voice::voice_host(l)) }
+fn j(l: &str) -> Option<String> { voice::voice_host(l).or(self.app_host(l)) }
 fn k() -> &'static str { k2_core::hosts::ZONE_X }
+fn l() -> bool { z == k2_core::hosts::PRIMARY_ZONE || k2_core::hosts::PLATFORM_ZONE.is_some() }
+fn m() -> &'static str { k2_core::hosts::APP_ZONE }
+fn n(h: &str) -> bool { h.ends_with(k2_core::hosts::WEB_APP_HOST_SUFFIX) }
+const O: &str = k2_core::box_zone!();
+use k2_core::hosts::{app_host, RELAY_HOST};
+fn p(l: &str) -> String { app_host(l) }
+fn turn_host(l: &str) -> String { my_app_host(l) + k2_core::hosts::PRIMARY_ZONES[0] }
+use k2_core::hosts::{RELAY_HOST, ZONES};
 RS
 printf 'pub fn of(l: &str) -> String { format!("{l}.{}", crate::hosts::ZONE) }\n' > "$T/crates/k2-core/src/tunnel/own_names.rs"
+printf 'pub const INFRA_ZONE: &str = crate::hosts::PRIMARY_ZONE;\n' > "$T/crates/k2-client/src/brand.rs"
 out="$(python3 "$GATE" --area builders --root "$T" --ceilings "$T/b.txt" --list)"
-case "$out" in *zone.rs:1:*) ;; *) echo "FAIL: the builders list lacks hosts::ZONE: $out" >&2; exit 1 ;; esac
-case "$out" in *zone.rs:2:*) ;; *) echo "FAIL: the builders list lacks the hosts name builders: $out" >&2; exit 1 ;; esac
-case "$out" in *zone.rs:3:*|*zone.rs:4:*|*zone.rs:5:*|*own_names.rs*) echo "FAIL: the builders list has a line it should not: $out" >&2; exit 1 ;; esac
+for n in 1 2 6 7 8 9 10 11; do
+    case "$out" in *zone.rs:$n:*) ;; *) echo "FAIL: the builders list lacks zone.rs:$n: $out" >&2; exit 1 ;; esac
+done
+for n in 3 4 5 12 13; do
+    case "$out" in *zone.rs:$n:*) echo "FAIL: the builders list has zone.rs:$n, which it should not: $out" >&2; exit 1 ;; esac
+done
+case "$out" in *own_names.rs*|*brand.rs*) echo "FAIL: the builders list has a module: $out" >&2; exit 1 ;; esac
 pass=$((pass + 1))
 brun 1 "crates/a/src/zone.rs:1 spells out a box name builder"
-rm "$T/crates/a/src/zone.rs" "$T/crates/k2-core/src/tunnel/own_names.rs"
+rm "$T/crates/a/src/zone.rs" "$T/crates/k2-core/src/tunnel/own_names.rs" "$T/crates/k2-client/src/brand.rs"
 # The builders area never reads the k2.dev ceilings: a k2.dev literal alone is not a builder.
 printf 'fn f() -> &str { "relay.k2.dev" }\n' > "$T/crates/a/src/lit.rs"
 brun 0 "zone-gate: ok (0 lines in 0 files"

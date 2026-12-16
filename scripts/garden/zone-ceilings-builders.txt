@@ -1,29 +1,36 @@
-# Rust code lines that build a box's name from its label, per file:
-# `<lines> <path>`. Checked by scripts/garden/zone-gate.py --area builders
-# (multi-zone step A2). Counted: `box_host(`, `SUBDOMAIN_HOST`,
-# `ZONE_SUFFIX`, `hosts::ZONE` and `hosts::app_host(` / `voice_host(` /
-# `turn_host(` outside a comment. A file may not go over its ceiling and a
-# file that is not here may have none. Never raise one by hand: a box's own
-# names come from what it holds (k2_core::tunnel::own_names::OwnNames::of,
+# Rust code lines that build a box's name from its label, or take the
+# build's zone for the box's own, per file: `<lines> <path>`. Checked by
+# scripts/garden/zone-gate.py --area builders (multi-zone step A2; run by
+# scripts/brand-gate.sh). Counted: `box_host(`, `SUBDOMAIN_HOST`,
+# `ZONE_SUFFIX`, the build's zone by itself (`hosts::ZONE`, `PRIMARY_ZONE`,
+# `PLATFORM_ZONE`, `APP_ZONE`, `WEB_APP_HOST_SUFFIX`, `box_zone!()`), the
+# name builders `app_host(` / `voice_host(` / `turn_host(` (by path or
+# imported bare) and a one-line `use ...hosts::{...}` of any of them,
+# outside a comment. A file may not go over its ceiling and a file that is
+# not here may have none. Never raise one by hand: a box's own names come
+# from what it holds (k2_core::tunnel::own_names::OwnNames::of,
 # names::primary_host / box_zone), so a K5 server that kept <label>.k2.dev
 # is never named under k5.dev. The list only shrinks; it reaches zero when
-# the old path is retired (step A13). The rows for `hosts::ZONE` and the
-# three `hosts::*_host(` calls were first counted in 0.47.6 (move-m2).
+# the old path is retired (step A13). The rows for the patterns past the
+# first three were first counted in 0.47.6 (move-m2).
 
 6 crates/k2-core/src/tunnel/subdomains.rs
 6 crates/k5-cli/src/families/tunnel/status.rs
 5 crates/k5-cli/src/families/msg/remote.rs
 5 crates/k5-cli/src/families/publish/cp.rs
 5 crates/k5-cli/src/transport/remote.rs
+4 crates/k2-core/src/federation/dial.rs
 4 crates/k2-core/src/sources/presets_cards.rs
 4 crates/k5-cli/src/families/remote/logout.rs
 4 crates/k5-cli/src/families/tunnel.rs
+3 crates/k2-daemon/src/domains/bind.rs
+3 crates/k2-daemon/src/routes/sign_in_root.rs
 3 crates/k2-daemon/src/tunnel_tls_listener.rs
 2 crates/k2-core/src/connections.rs
-2 crates/k2-core/src/federation/dial.rs
 2 crates/k2-core/src/tunnel/identity.rs
+2 crates/k2-daemon/src/app_pairing/mod.rs
 2 crates/k2-daemon/src/apps/catalog_job.rs
-2 crates/k2-daemon/src/routes/sign_in_root.rs
+2 crates/k2-daemon/src/dns/proxy.rs
 2 crates/k5-cli/src/families/app/catalog.rs
 2 crates/k5-cli/src/families/app/domains.rs
 2 crates/k5-cli/src/families/connect/login.rs
@@ -33,18 +40,22 @@
 2 crates/k5-cli/src/families/wiki/publish.rs
 1 crates/k2-core/src/app_templates/mod.rs
 1 crates/k2-core/src/overlay/transfer.rs
+1 crates/k2-core/src/tunnel/cert_broker.rs
 1 crates/k2-core/src/tunnel/config.rs
 1 crates/k2-core/src/tunnel/confirmed_label.rs
 1 crates/k2-core/src/tunnel/connector.rs
+1 crates/k2-core/src/tunnel/failover.rs
 1 crates/k2-daemon/src/apps/catalog_routes.rs
 1 crates/k2-daemon/src/apps/skin_move.rs
+1 crates/k2-daemon/src/cross_brand_clients.rs
 1 crates/k2-daemon/src/domains/acme.rs
 1 crates/k2-daemon/src/domains/renew.rs
+1 crates/k2-daemon/src/domains/routes.rs
 1 crates/k2-daemon/src/firewall/mod.rs
-1 crates/k2-daemon/src/homes_routes.rs
+1 crates/k2-daemon/src/first_owner_claim.rs
 1 crates/k2-daemon/src/inbox_routes.rs
 1 crates/k2-daemon/src/routes/http.rs
-1 crates/k2-daemon/src/tunnel_identity_routes.rs
+1 crates/k2-daemon/src/sew/voice.rs
 1 crates/k5-cli/src/families/dns.rs
 1 crates/k5-cli/src/families/domain/dom.rs
 1 crates/k5-cli/src/families/hostmail/dns.rs

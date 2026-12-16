@@ -7,7 +7,8 @@
 # Three scripts, all ratchets (a count may only fall):
 #   1. k2.dev: scripts/garden/zone-gate.py for Rust and for the renderer,
 #      ceilings in scripts/garden/zone-ceilings*.txt. Use k2_core::hosts or
-#      @/lib/hosts.
+#      @/lib/hosts; and k5.dev, and a box's name built from the build's zone
+#      (--area builders: use the box's held names, tunnel::own_names).
 #   2. scripts/garden/brand-gate.py, one read of each file for every kind:
 #      - the product's names (K2, K5, the release repo), allowlist
 #        scripts/brand-allowlist.txt. Use k2_core::brand or @/lib/brand.
@@ -30,5 +31,6 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 python3 "$HERE/scripts/garden/zone-gate.py"
 python3 "$HERE/scripts/garden/zone-gate.py" --area renderer
 python3 "$HERE/scripts/garden/zone-gate.py" --area k5
+python3 "$HERE/scripts/garden/zone-gate.py" --area builders
 python3 "$HERE/scripts/garden/brand-gate.py"
 python3 "$HERE/scripts/garden/k2-literal-gate.py"

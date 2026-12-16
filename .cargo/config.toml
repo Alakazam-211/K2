@@ -16,3 +16,11 @@ CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 # helper's LSMinimumSystemVersion (scripts/macos-daemon-helper-app.sh).
 # Harmless on Linux. An explicit MACOSX_DEPLOYMENT_TARGET in the env wins.
 MACOSX_DEPLOYMENT_TARGET = "11.0"
+
+# Linux linker note: rust-toolchain.toml pins rustc 1.99.1, which already links
+# x86_64-unknown-linux-gnu with its bundled rust-lld (LLD 23) by default, and
+# aarch64-unknown-linux-gnu cross-builds link with zig's lld (cargo-zigbuild).
+# We intentionally do NOT set [target.x86_64-unknown-linux-gnu] rustflags with
+# -fuse-ld=lld here: Cargo drops target rustflags whenever RUSTFLAGS is set in
+# the environment, which would split build fingerprints between plain cargo
+# runs and CI/release runs that export RUSTFLAGS.

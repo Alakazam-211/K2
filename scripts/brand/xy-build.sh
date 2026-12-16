@@ -126,6 +126,7 @@ trap 'exit 143' TERM
 trap cleanup EXIT
 export CARGO_TARGET_DIR="$XY_TARGET"
 export CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG:-0}"
 # What the MPL list's installed files hold before any brand step runs (the
 # check at the end proves the rest against git and the crate archives).
 # The check runs from a copy taken now, outside the tree.

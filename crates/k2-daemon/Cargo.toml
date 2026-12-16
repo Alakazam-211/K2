@@ -18,6 +18,8 @@ test = false
 [[bin]]
 name = "k2-mail-helper"
 path = "src/bin/k2-mail-helper.rs"
+# Thin shim over `k2_daemon::mail::helper`; unit tests live in the library.
+test = false
 
 # Heartbeat S2 (D11) — macOS power door: wake events (and S6's lid-closed
 # keep-awake). Copied to /Library/PrivilegedHelperTools by one admin
@@ -25,6 +27,8 @@ path = "src/bin/k2-mail-helper.rs"
 [[bin]]
 name = "k2-power-helper"
 path = "src/bin/k2-power-helper.rs"
+# Thin shim over `k2_daemon::power::helper`; unit tests live in the library.
+test = false
 
 # Sandbox P2b — the privilege-dropped libkrun VMM jail. The real body is
 # linux+sandbox-microvm only and links libkrun (see build.rs); on every other

@@ -85,6 +85,7 @@ cleanup() {
 trap cleanup EXIT
 export CARGO_TARGET_DIR="$K5_TARGET"
 export CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG:-0}"
 
 step "cargo check, K2_BRAND_DIR=brand/k5"
 cargo check --locked -p k2-core -p k2-client -p k2-daemon -p k2-node-proto -p k2-node \

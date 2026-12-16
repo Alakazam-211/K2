@@ -140,6 +140,13 @@ exclude = [
 [profile.dev]
 opt-level = 1
 
+# Test profile: inherits opt-level = 1 and [profile.dev.package.*] overrides
+# from [profile.dev]. Keeping only line tables shrinks test binaries and cuts
+# link time while preserving panic backtraces; CI overrides with
+# CARGO_PROFILE_TEST_DEBUG=0.
+[profile.test]
+debug = "line-tables-only"
+
 # k2-signer: minisign secret keys are scrypt-encrypted (N = 2^20, 1 GiB):
 # its tests decrypt one, which crawls unoptimized.
 [profile.dev.package.scrypt]
@@ -147,7 +154,49 @@ opt-level = 3
 [profile.dev.package.salsa20]
 opt-level = 3
 
+# Password hashing, KDFs and fast checksums: dev and test builds run these
+# heavily (auth, vault, parity hashing) and crawl at opt-level = 1.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.bcrypt]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+# Raster, font, image and deflate/inflate crates (deckcraft slide rendering,
+# 3D stills, embedded CLI compression): slow unoptimized in preview and
+# renderer tests.
 [profile.dev.package.fontdue]
+opt-level = 3
+[profile.dev.package.vello_cpu]
+opt-level = 3
+[profile.dev.package.vello_common]
+opt-level = 3
+[profile.dev.package.deckcraft-render]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.skrifa]
+opt-level = 3
+[profile.dev.package.read-fonts]
 opt-level = 3
 
 # kessel-audio's DSP and codec dependencies: real-time audio needs them

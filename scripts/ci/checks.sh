@@ -377,6 +377,8 @@ part_rust_test() {
     # is set, every nextest call gets --partition count:I/N --no-tests=pass
     # and one-shot steps run on shard 1 only.
     export RUSTFLAGS="-D warnings"
+    export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
+    export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG:-0}"
     local -a shard_args=()
     if [ "$SHARD_TOTAL" -gt 1 ]; then
         step "rust-test shard ${SHARD_INDEX}/${SHARD_TOTAL}"

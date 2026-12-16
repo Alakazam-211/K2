@@ -3,14 +3,22 @@
 //! binary in a scratch HOME whose tunnel.json and stored names list
 //! (`tunnel-names.json`) say the box is served in that zone, the control
 //! plane down (the stored list is all it has, as at any boot before the
-//! first relay refresh). The private-site swap (`POST /cli/publish/open
-//! {url}`) answers for a site's address in the zone the box is served in,
-//! and not for the build's zone, which the box isn't served in. A partner's
-//! brand holds its own zone's list and answers there.
+//! first relay refresh). In the zone the box is served in, and not in the
+//! build's zone (which the box isn't served in):
+//! - `/boot-status` names that host (`publicHost`);
+//! - an App's own address (`GET /cli/app/domains`) is under it;
+//! - the private-site swap (`POST /cli/publish/open {url}`) answers for a
+//!   site's address there, its one-time link there too;
+//! - Sew Voice takes a voice URL there (`POST /cli/sew/media/url`; Linux,
+//!   where voice runs).
+//!
+//! A partner's brand holds its own zone's list and answers there.
 //!
 //! Spawn guards: scratch HOME, private XDG_RUNTIME_DIR, `SHELL=/bin/false`,
 //! an empty agent shim dir, every control endpoint on a dead local port,
 //! no real `~/.k2`.
+
+#![cfg(unix)]
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -31,6 +39,16 @@ fn kept_zone() -> &'static str {
         return k2_core::hosts::PRIMARY_ZONE;
     }
     k2_core::hosts::ZONES[..2].iter().copied().find(|z| *z != k2_core::hosts::ZONE).expect("our other zone")
+}
+
+/// The scratch HOME, removed when the test ends, a panic included. Made
+/// before the daemon and so dropped after it (locals drop in reverse).
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 struct Daemon {
@@ -62,13 +80,24 @@ impl Daemon {
     }
     /// `POST path?token=` with a JSON body: the status and the body.
     fn post_json(&self, path: &str, body: &serde_json::Value) -> (u16, serde_json::Value) {
-        let body = body.to_string();
+        self.call("POST", path, &body.to_string())
+    }
+
+    /// `GET path` (`?` and the owner token added): the status and the body.
+    fn get_json(&self, path_and_query: &str) -> (u16, serde_json::Value) {
+        let (path, q) = path_and_query.split_once('?').unwrap_or((path_and_query, ""));
+        let q = if q.is_empty() { String::new() } else { format!("&{q}") };
+        self.call("GET", &format!("{path}?token={}{q}", self.token()), "")
+    }
+
+    fn call(&self, method: &str, target: &str, body: &str) -> (u16, serde_json::Value) {
+        let path = target;
+        let target = if method == "POST" { format!("{target}?token={}", self.token()) } else { target.to_string() };
         let mut s = TcpStream::connect(("127.0.0.1", self.port())).expect("connect daemon");
         s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
         write!(
             s,
-            "POST {path}?token={} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            self.token(),
+            "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
         .unwrap();
@@ -101,8 +130,8 @@ fn wait_until(secs: u64, what: &str, log: impl Fn() -> String, mut f: impl FnMut
     }
 }
 
-fn scratch() -> PathBuf {
-    let home = k2_core::test_env::short_tmp(format!("k2kz-{}", std::process::id()));
+fn scratch() -> Scratch {
+    let home = k2_core::test_env::short_tmp(format!("k2kz-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
     std::fs::create_dir_all(k2_core::paths::home_in_use(&home)).unwrap();
     for d in ["run", "tmp", "agent-shim-empty"] {
         std::fs::create_dir_all(home.join(d)).unwrap();
@@ -111,7 +140,7 @@ fn scratch() -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(home.join("run"), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
-    home
+    Scratch(home)
 }
 
 /// tunnel.json (paired as [`SUB`], the tunnel off) and the stored names
@@ -183,13 +212,53 @@ fn private_site(home: &Path, label: &str) {
     k2_core::site_visibility::set_private(&c, label, "test").expect("private");
 }
 
+/// A tunnelled runtime App `app` (its service row and its App row).
+fn runtime_app(home: &Path, app: &str) {
+    let c = Connection::open(k2_core::paths::home_in_use(home).join("k2.db")).expect("open k2.db");
+    c.busy_timeout(Duration::from_secs(10)).unwrap();
+    c.execute("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('p-kz', 'kz', '/tmp/p-kz')", []).unwrap();
+    c.execute(
+        "INSERT INTO published_services (id, project_id, name, cmd, cwd, port, expose, desired) VALUES ('svc-app-kz', 'p-kz', ?1, 'true', '/tmp/p-kz', 2, 'tunnel', 'stopped')",
+        [app],
+    )
+    .unwrap();
+    k2_core::deploy::store::insert_app(
+        &c,
+        &k2_core::deploy::store::NewApp {
+            app_id: app,
+            service_id: "svc-app-kz",
+            seed_id: None,
+            owner_workspace: "p-kz",
+            isolation: "process",
+            memory_limit_bytes: None,
+            front_port: 0,
+            created_by: "test",
+        },
+    )
+    .expect("the App row");
+}
+
 #[test]
-fn brand_rule_the_site_swap_answers_in_the_zone_the_box_is_served_in() {
+fn brand_rule_the_box_answers_in_the_zone_it_is_served_in() {
     let home = scratch();
     let kept = kept_zone();
-    pair_with_names(&home, kept);
-    let d = boot(&home);
-    private_site(&home, "guide");
+    let built = k2_core::hosts::ZONE;
+    pair_with_names(&home.0, kept);
+    let d = boot(&home.0);
+    private_site(&home.0, "guide");
+    runtime_app(&home.0, "hearth");
+
+    // /boot-status names the host the box is served at.
+    let (st, v) = d.get_json("/boot-status");
+    assert_eq!(st, 200, "{v}\n{}", d.log_tail());
+    assert_eq!(v["publicHost"], format!("{SUB}.{kept}"), "{v}");
+
+    // An App's own address.
+    let (st, v) = d.get_json("/cli/app/domains?app=hearth");
+    assert_eq!(st, 200, "{v}\n{}", d.log_tail());
+    assert_eq!(v["own"]["host"], format!("hearth.{SUB}.{kept}"), "the App's address is in {kept}: {v}");
+
+    // The private-site swap, and its one-time link.
     let swap = |zone: &str| {
         let (st, v) = d.post_json("/cli/publish/open", &serde_json::json!({ "url": format!("https://guide.{SUB}.{zone}/start") }));
         assert_eq!(st, 200, "{zone}: {v}\n{}", d.log_tail());
@@ -199,10 +268,23 @@ fn brand_rule_the_site_swap_answers_in_the_zone_the_box_is_served_in() {
     assert_eq!(v["swap"], true, "the site's address in {kept}, the zone the box is served in: {v}\n{}", d.log_tail());
     let link = v["url"].as_str().expect("a one-time link");
     assert!(link.starts_with(&format!("https://guide.{SUB}.{kept}/")) && link.contains("open?code="), "the link is in {kept} too: {v}");
-    if kept != k2_core::hosts::ZONE {
-        let v = swap(k2_core::hosts::ZONE);
+    if kept != built {
+        let v = swap(built);
         assert_eq!(v["swap"], false, "the build's zone is not this box's: {v}");
     }
-    drop(d);
-    let _ = std::fs::remove_dir_all(&home);
+
+    // Sew Voice takes a voice URL on this box's own name (voice runs on
+    // Linux; elsewhere the route says so before it reads the URL).
+    let voice = |zone: &str| d.post_json("/cli/sew/media/url", &serde_json::json!({ "publicUrl": format!("wss://voice.{SUB}.{zone}") }));
+    let (st, v) = voice(kept);
+    if cfg!(target_os = "linux") {
+        assert_eq!(st, 200, "a voice URL in {kept}: {v}\n{}", d.log_tail());
+        assert_eq!(v["publicUrl"], format!("wss://voice.{SUB}.{kept}"), "{v}");
+        if kept != built {
+            let (st, v) = voice(built);
+            assert_eq!((st, v["error"]["code"].as_str()), (400, Some("url_not_on_this_box")), "the build's zone: {v}");
+        }
+    } else {
+        assert_eq!(st, 409, "voice is Linux only: {v}");
+    }
 }

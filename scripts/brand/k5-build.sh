@@ -100,6 +100,8 @@ cargo test --locked -p k2-daemon --lib -- brand_rule_ app_web_root_location_test
 cargo test --locked -p k2-node --test brand_hosts
 cargo test --locked -p k2-node --lib -- enroll
 cargo test --locked -p k2-daemon --test it_misc -- brand_hosts::
+# A server that kept <label>.k2.dev: the real daemon answers in that zone.
+cargo test --locked -p k2-daemon --test kept_zone_names_integration
 cargo test --locked -p k5-cli --lib -- families::update::
 
 LIST=scripts/brand/shipped-bins-linux.txt

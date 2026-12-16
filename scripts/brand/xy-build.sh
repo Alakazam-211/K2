@@ -164,6 +164,8 @@ cargo test --locked -p k2-core --lib -- brand_rule_
 cargo test --locked -p k2-daemon --lib -- brand_rule_
 cargo test --locked -p k2-node --test brand_hosts
 cargo test --locked -p k2-daemon --test it_misc -- brand_hosts::
+# The real daemon holding its names list answers in its own zone.
+cargo test --locked -p k2-daemon --test kept_zone_names_integration
 
 # The programs a brand's Linux build ships, from their one list. Each is
 # built on its own (`-p <crate> --bin <program>`): one cargo call with

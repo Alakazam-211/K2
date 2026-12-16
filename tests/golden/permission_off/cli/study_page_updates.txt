@@ -60,7 +60,7 @@ TEST RELEASES (K5)
   with apt, dnf or pacman gets its updates from there.
   A computer without K5 0.47.5 or later gets a test release only by hand,
   from GitHub, where each one is a prerelease:
-    https://github.com/Alakazam-211/K2/releases
+    https://github.com/AlakazamLabs/K5/releases
 
 MOVING FROM K2 TO K5
   K5 is a new app, not a K2 update: K2 never installs it as one.

@@ -99,6 +99,10 @@ pub mod codes {
     /// clone (ext4 and the like): every fork would be a full byte copy
     /// (0.47.6). `--allow-copy` turns it on anyway.
     pub const CACHE_GENS_NO_CLONE: &str = "cache_gens_no_clone";
+    /// The generations and the forks they clone into (or the job folders)
+    /// are on different filesystems: a clone there is a full copy, and a
+    /// fork can't be renamed in as a generation (0.47.6).
+    pub const CACHE_GENS_SPLIT_MOUNT: &str = "cache_gens_split_mount";
     /// The signer can't prove a release build's cache chain (§4.2.3).
     pub const WARM_CACHE_UNPROVEN: &str = "warm_cache_unproven";
     /// `--mem auto` with no history and no fallback, exit 2 (§4.4.3).

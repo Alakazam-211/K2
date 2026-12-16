@@ -196,6 +196,11 @@ pub fn cache_gens(config_dir: &Path, home: &Path, on: bool, allow_copy: bool) ->
     let gens = crate::gens::gens_root(home);
     let at = if gens.is_dir() { gens } else { home.to_path_buf() };
     let clone = if on { Some(crate::gens::probe_clone_at(&at)?) } else { None };
+    if on {
+        if let Some(why) = crate::gens::mount_split(&crate::gens::gens_roots(home)) {
+            return Err(why);
+        }
+    }
     cache_gens_unchecked(config_dir, on, crate::wall::network_none_supported(config_dir), clone.as_ref().map(|(fs, m)| (fs.as_str(), *m)), allow_copy)
 }
 

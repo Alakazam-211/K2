@@ -47,6 +47,11 @@ pub fn open_gens(switch: &crate::gens::SwitchFile, wall: &crate::wall::Wall, exe
         return None;
     }
     let root = crate::gens::gens_root(home);
+    // 0.47.6: one filesystem for everything a fork moves between.
+    if let Some(why) = crate::gens::mount_split(&crate::gens::gens_roots(home)) {
+        crate::nlog!("cache generations: off ({why})");
+        return None;
+    }
     match crate::gens::ensure_closed(&root).and_then(|_| crate::gens::probe(&root)) {
         Ok(fs) => {
             crate::nlog!("cache generations: on ({}, clone by {:?}{})", fs.fs, fs.clone, if fs.volume { ", cache volume" } else { "" });
@@ -288,22 +293,21 @@ impl Node {
     /// The eviction limits now (§4.1.3): generations get the warm budget
     /// (half the disk budget, as warm slots), one lineage half of that
     /// unless the owner's switch file says otherwise; low disk drops
-    /// scratch first. `other_bytes` starts at the warm slots' bytes this
-    /// node knows (0.47.6: they share the warm budget); the evicting pass
-    /// adds the other servers' generations.
+    /// scratch first. The warm slots' bytes and the other servers'
+    /// generations share the budget: the evicting pass adds them
+    /// ([`Self::gens_evict`], 0.47.6).
     fn gens_policy(&self) -> crate::gens::EvictPolicy {
         let (cap, floor) = {
             let l = self.local.lock().unwrap();
             (super::disk::warm_cap(&l.policy), l.policy.disk_floor_bytes)
         };
         let max = self.opts.cache_gens.as_ref().and_then(|s| s.lineage_max_gb).map(|g| g.saturating_mul(1 << 30)).unwrap_or(cap / 2);
-        let warm = self.slot_use.lock().unwrap().iter().filter(|(d, _)| d.exists()).map(|(_, u)| u.bytes).fold(0u64, u64::saturating_add);
         crate::gens::EvictPolicy {
             now: self.now(),
             budget_bytes: cap,
             lineage_max_bytes: max,
             pressure: self.disk_free_bytes() < floor.saturating_add(super::disk::RECLAIM_MARGIN),
-            other_bytes: warm,
+            other_bytes: 0,
         }
     }
 
@@ -314,9 +318,14 @@ impl Node {
     /// passes never both evict for the same overage.
     pub(super) fn gens_evict(&self, root: &std::path::Path) {
         let Some(g) = self.gens.clone() else { return };
-        let (p, root) = (self.gens_policy(), root.to_path_buf());
+        let (mut p, root) = (self.gens_policy(), root.to_path_buf());
         let others: Vec<std::path::PathBuf> = self.tenants().iter().map(|t| t.paths.root()).filter(|r| *r != root).collect();
+        // The warm slots on disk, not only the ones this run measured (a
+        // restart forgets those; a generation job never leases a slot).
+        let caches: Vec<std::path::PathBuf> = self.tenants().iter().map(|t| t.paths.cache()).collect();
+        let known: std::collections::HashMap<std::path::PathBuf, u64> = self.slot_use.lock().unwrap().iter().map(|(d, u)| (d.clone(), u.bytes)).collect();
         tokio::task::spawn_blocking(move || {
+            p.other_bytes = warm_slot_bytes(&caches, &known);
             let (lines, doomed) = g.evict(&root, &others, &p);
             for l in lines {
                 crate::nlog!("cache generations: {l}");
@@ -434,5 +443,79 @@ pub fn git_on_branch(g: &crate::sync::Git, mirror: &std::path::Path, commit: &st
         Some(0) => Ok(true),
         Some(1) => Ok(false),
         _ => Err(format!("git merge-base {r}: {}", String::from_utf8_lossy(&out.stderr).trim())),
+    }
+}
+
+/// Every warm target slot (`<cache>/<project>/target-<n>`) under `caches`,
+/// summed: as this run measured it (`known`), else its slot meta's last
+/// measured size (kept on disk, so a fresh process counts it), else walked
+/// now. Blocking.
+pub fn warm_slot_bytes(caches: &[PathBuf], known: &std::collections::HashMap<PathBuf, u64>) -> u64 {
+    let mut total = 0u64;
+    for cache in caches {
+        let Ok(projects) = std::fs::read_dir(cache) else { continue };
+        for project in projects.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+            let Ok(inner) = std::fs::read_dir(project.path()) else { continue };
+            for e in inner.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let Some(n) = name.strip_prefix("target-").and_then(|n| n.parse::<u32>().ok()) else { continue };
+                let dir = e.path();
+                let bytes = known
+                    .get(&dir)
+                    .copied()
+                    .or_else(|| super::disk::read_slot_meta(&project.path(), n).map(|m| m.bytes).filter(|b| *b > 0))
+                    .unwrap_or_else(|| super::disk_usage(&dir));
+                total = total.saturating_add(bytes);
+            }
+        }
+    }
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 0.47.6 (review): a fresh process (nothing measured yet) still counts
+    /// the warm slots on disk against the shared budget: from their slot
+    /// meta, else by walking them; what this run measured wins.
+    #[test]
+    fn warm_slots_on_disk_count_after_a_restart() {
+        let home = crate::util::temp_dir("gens-warm-count");
+        let cache = home.join("cache");
+        let project = cache.join("0123456789abcdef");
+        std::fs::create_dir_all(project.join("target-1")).unwrap();
+        std::fs::create_dir_all(project.join("target-2")).unwrap();
+        std::fs::write(project.join("target-2").join("big"), vec![7u8; 64 << 10]).unwrap();
+        std::fs::create_dir_all(project.join("not-a-slot")).unwrap();
+        super::super::disk::write_slot_meta(&project, 1, &super::super::disk::SlotMeta { bytes: 70 << 30, ..Default::default() });
+        let fresh = warm_slot_bytes(std::slice::from_ref(&cache), &Default::default());
+        assert!(fresh >= (70u64 << 30) + (64 << 10), "the meta's 70 GiB and the walked 64 KiB: {fresh}");
+        let mut known = std::collections::HashMap::new();
+        known.insert(project.join("target-1"), 5u64);
+        let measured = warm_slot_bytes(std::slice::from_ref(&cache), &known);
+        assert!((5 + (64 << 10)..(70u64 << 30)).contains(&measured), "this run's measure wins: {measured}");
+    }
+
+    /// 0.47.6 (review): generations refuse a split mount at start: a
+    /// server's cache on another filesystem than its generations would make
+    /// every clone a copy and every promotion a failed rename.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn generations_stay_off_on_a_split_mount() {
+        let on = crate::gens::SwitchFile { on: true, lineage_max_gb: None };
+        let wall = crate::wall::Wall::Seatbelt;
+        let home = crate::util::temp_dir("gens-split-ok");
+        assert!(open_gens(&on, &wall, true, &home, true).is_some(), "one filesystem: on");
+        let shm = std::path::Path::new("/dev/shm");
+        assert!(shm.is_dir(), "the Linux test needs /dev/shm (tmpfs) as a second filesystem");
+        let elsewhere = shm.join(format!("k2-gens-split-{}", std::process::id()));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let home = crate::util::temp_dir("gens-split");
+        std::os::unix::fs::symlink(&elsewhere, home.join("cache")).unwrap();
+        let split = crate::gens::mount_split(&crate::gens::gens_roots(&home));
+        assert!(split.as_deref().is_some_and(|s| s.starts_with(k2_node_proto::gens::codes::CACHE_GENS_SPLIT_MOUNT)), "{split:?}");
+        assert!(open_gens(&on, &wall, true, &home, true).is_none(), "a split mount: off");
+        std::fs::remove_dir_all(&elsewhere).unwrap();
     }
 }

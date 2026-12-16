@@ -393,6 +393,48 @@ pub fn probe_clone_at(home: &Path) -> Result<(String, k2_node_proto::gens::Clone
     Ok((fs, method))
 }
 
+/// The roots cache generations use on this node: the node's home (the
+/// owner's) and every other server's root (`<home>-t/<slot>`).
+pub fn gens_roots(home: &Path) -> Vec<PathBuf> {
+    let mut out = vec![home.to_path_buf()];
+    let tenants = crate::paths::Layout::new(home.to_path_buf(), PathBuf::new()).tenants_root();
+    if let Ok(rd) = std::fs::read_dir(&tenants) {
+        let mut more: Vec<PathBuf> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
+        more.sort();
+        out.extend(more);
+    }
+    out
+}
+
+/// The folders a fork moves between under one root: the root, its
+/// generations, its cache and forks, its job folders (a secret job's fork).
+fn fork_paths(root: &Path) -> [PathBuf; 5] {
+    [root.to_path_buf(), gens_root(root), root.join("cache"), forks_root(root), root.join("jobs")]
+}
+
+/// Why cache generations can't work across `roots`, if they can't
+/// (0.47.6): a fork is cloned from a generation and renamed in as the
+/// next one, so every folder that takes part must be on one filesystem
+/// (else a clone is a byte copy and the rename fails). Folders not made
+/// yet are left out (they're made on the root's filesystem).
+pub fn mount_split(roots: &[PathBuf]) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let seen: Vec<(PathBuf, u64)> = roots.iter().flat_map(|r| fork_paths(r)).filter_map(|p| std::fs::metadata(&p).ok().map(|m| (p, m.dev()))).collect();
+    split_of(&seen)
+}
+
+/// [`mount_split`] over `(folder, device)` pairs.
+pub fn split_of(seen: &[(PathBuf, u64)]) -> Option<String> {
+    let (first, dev) = seen.first()?;
+    let (other, _) = seen.iter().find(|(_, d)| d != dev)?;
+    Some(format!(
+        "{}: {} and {} are on different filesystems; cache generations clone between them and rename forks in, so they must be on one (mount the cache volume at the node's home, not inside it)",
+        k2_node_proto::gens::codes::CACHE_GENS_SPLIT_MOUNT,
+        first.display(),
+        other.display()
+    ))
+}
+
 /// The marker `k2-node setup --cache-volume` leaves at the volume's top.
 pub const VOLUME_MARKER: &str = ".k2-cache-volume";
 
@@ -1306,6 +1348,21 @@ mod tests {
         }
         assert!(cache_gens_unchecked(&d, true, true, ext4, true).unwrap().contains("off → on"), "--allow-copy");
         assert!(read_switch(&d).on);
+    }
+
+    /// 0.47.6 (review): every folder a fork moves between must share one
+    /// filesystem; the refusal names two that don't.
+    #[test]
+    fn a_split_mount_is_named() {
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(split_of(&[]), None);
+        assert_eq!(split_of(&[(p("/h"), 1), (p("/h/gens"), 1), (p("/h/cache/forks"), 1)]), None);
+        let e = split_of(&[(p("/h"), 1), (p("/h/gens"), 1), (p("/h/cache"), 2)]).expect("split");
+        assert!(e.starts_with(k2_node_proto::gens::codes::CACHE_GENS_SPLIT_MOUNT) && e.contains("/h ") && e.contains("/h/cache"), "{e}");
+        let root = crate::util::temp_dir("gens-one-fs");
+        std::fs::create_dir_all(forks_root(&root)).unwrap();
+        std::fs::create_dir_all(gens_root(&root)).unwrap();
+        assert_eq!(mount_split(&gens_roots(&root)), None, "one temp folder: one filesystem");
     }
 
     /// The probe `admin cache-gens on` runs: in a scratch folder of its own

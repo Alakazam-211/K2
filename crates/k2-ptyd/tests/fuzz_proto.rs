@@ -132,7 +132,7 @@ fn arb_request(r: &mut Rng, sids: &[String]) -> Request {
         8 => Request::TakeFd { name: r.string(8) },
         9 => Request::ReleaseFd { name: r.string(8) },
         10 => Request::HoldFd { name: r.string(8) },
-        11 => Request::Attach { sid: sid(r), from: r.u64_edge() },
+        11 => Request::Attach { sid: sid(r), from: r.u64_edge(), owner_epoch: None },
         12 => Request::Hello {
             proto: r.next() as u32,
             client: r.string(8),

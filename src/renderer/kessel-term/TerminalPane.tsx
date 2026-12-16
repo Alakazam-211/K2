@@ -2080,9 +2080,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
               inPlaceResyncRef.current?.noteRefused(ws)
               break
             case 'input_denied': {
-              // S5 — one-time-per-connection "your keystrokes were
-              // dropped" signal from the daemon gate.
-              setReadOnlyHint(true)
+              // S5 — "your keystrokes were dropped" from the daemon gate. `busy`
+              // (the program isn't reading its input) is not a permission.
+              if (parsed.payload.reason !== 'busy') setReadOnlyHint(true)
               break
             }
             case 'error':

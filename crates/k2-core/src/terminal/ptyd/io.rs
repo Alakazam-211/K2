@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -44,22 +44,95 @@ pub enum IoMsg {
     Stop,
 }
 
+/// Input bytes one session may have queued in this process: in the
+/// channel, in the loop's write queue and not yet taken by the socket.
+/// ptyd holds the next bytes (its own budget) and stops reading the stream
+/// when the child doesn't read; past both, input is refused here instead
+/// of growing the daemon's memory.
+pub const INPUT_BUDGET: usize = 2 << 20;
+/// What each queued message costs on top of its bytes (so a flood of tiny
+/// messages is bounded too).
+pub const INPUT_MSG_OVERHEAD: usize = 64;
+
+/// Why input was not queued. Nothing of a refused message is queued.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputRefused {
+    /// The session's input budget is full: its child isn't reading.
+    Full,
+    /// The IO loop has ended.
+    Closed,
+}
+
+/// One session's input budget, shared by every producer.
+#[derive(Debug)]
+pub struct InputBudget {
+    used: AtomicUsize,
+    limit: usize,
+}
+
+impl InputBudget {
+    fn new(limit: usize) -> InputBudget {
+        InputBudget { used: AtomicUsize::new(0), limit }
+    }
+
+    /// Take `n` bytes of credit, all or nothing.
+    fn reserve(&self, n: usize) -> bool {
+        let mut cur = self.used.load(Ordering::Acquire);
+        loop {
+            let Some(next) = cur.checked_add(n).filter(|v| *v <= self.limit) else { return false };
+            match self.used.compare_exchange_weak(cur, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return true,
+                Err(now) => cur = now,
+            }
+        }
+    }
+
+    /// Give back credit for bytes written to the socket or discarded.
+    fn release(&self, n: usize) {
+        let _ = self.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| Some(v.saturating_sub(n)));
+    }
+
+    /// Credit in use (bytes queued plus message overhead).
+    pub fn used(&self) -> usize {
+        self.used.load(Ordering::Acquire)
+    }
+}
+
 /// Cheap, cloneable handle for queueing input (also used by the
 /// query-reply sink).
 #[derive(Clone)]
 pub struct IoSender {
     tx: mpsc::Sender<IoMsg>,
     wake: Arc<OwnedFd>,
+    budget: Arc<InputBudget>,
 }
 
 impl IoSender {
-    pub fn send(&self, msg: IoMsg) {
-        if self.tx.send(msg).is_ok() {
-            let b = 1u8;
-            // SAFETY: one byte to our non-blocking wake pipe; EAGAIN means a
-            // wake is already pending, which is fine.
-            unsafe { libc::write(self.wake.as_raw_fd(), &b as *const u8 as *const libc::c_void, 1) };
+    /// Queue a message. Input is charged against the session's budget
+    /// first and refused whole when it doesn't fit; `Stop` always goes.
+    /// Never blocks.
+    pub fn send(&self, msg: IoMsg) -> Result<(), InputRefused> {
+        let charge = match &msg {
+            IoMsg::Input(b) => b.len() + INPUT_MSG_OVERHEAD,
+            IoMsg::Stop => 0,
+        };
+        if charge > 0 && !self.budget.reserve(charge) {
+            return Err(InputRefused::Full);
         }
+        if self.tx.send(msg).is_err() {
+            self.budget.release(charge);
+            return Err(InputRefused::Closed);
+        }
+        let b = 1u8;
+        // SAFETY: one byte to our non-blocking wake pipe; EAGAIN means a
+        // wake is already pending, which is fine.
+        unsafe { libc::write(self.wake.as_raw_fd(), &b as *const u8 as *const libc::c_void, 1) };
+        Ok(())
+    }
+
+    /// The session's input budget (diagnostics, tests).
+    pub fn budget(&self) -> &InputBudget {
+        &self.budget
     }
 }
 
@@ -100,8 +173,15 @@ impl PtydIo {
         self.sender.clone()
     }
 
-    pub fn write(&self, bytes: Cow<'static, [u8]>) {
-        self.sender.send(IoMsg::Input(bytes));
+    /// Queue input for the child: `Err(Full)` when its budget is full
+    /// (nothing of `bytes` is queued then), `Err(Closed)` after the loop.
+    pub fn write(&self, bytes: Cow<'static, [u8]>) -> Result<(), InputRefused> {
+        self.sender.send(IoMsg::Input(bytes))
+    }
+
+    /// Input credit in use (bytes queued in this process plus overhead).
+    pub fn queued_input(&self) -> usize {
+        self.sender.budget.used()
     }
 
     /// Bytes read so far (diagnostics/tests).
@@ -112,7 +192,7 @@ impl PtydIo {
     /// Stop the loop (if still running) and join it. Idempotent; returns
     /// the loop's end report the first time.
     pub fn stop(&self) -> Option<IoEnd> {
-        self.sender.send(IoMsg::Stop);
+        let _ = self.sender.send(IoMsg::Stop);
         let h = match self.join.lock() {
             Ok(mut g) => g.take(),
             Err(p) => p.into_inner().take(),
@@ -199,7 +279,8 @@ where
 {
     let (wake_r, wake_w) = pipe()?;
     let (tx, rx) = mpsc::channel();
-    let sender = IoSender { tx, wake: Arc::new(wake_w) };
+    let budget = Arc::new(InputBudget::new(INPUT_BUDGET));
+    let sender = IoSender { tx, wake: Arc::new(wake_w), budget: Arc::clone(&budget) };
     install_sink(sender.clone());
     let reader_pos = Arc::new(AtomicU64::new(stream.start));
     let pos = Arc::clone(&reader_pos);
@@ -218,6 +299,7 @@ where
             parser: Processor::new(),
             shadow: Shadow::at(stream.start),
             wq: VecDeque::new(),
+            budget,
             pos,
             replay,
             // OSC 7501: nothing below the adoption's live offset counts
@@ -247,6 +329,9 @@ struct Loop<L: EventListener> {
     parser: Processor,
     shadow: Shadow,
     wq: VecDeque<u8>,
+    /// Shared with every [`IoSender`]: `wq` and the channel together stay
+    /// within [`INPUT_BUDGET`].
+    budget: Arc<InputBudget>,
     pos: Arc<AtomicU64>,
     replay: Option<Replay>,
     /// OSC 7501 program status, read beside the parser (passive).
@@ -529,7 +614,11 @@ impl<L: EventListener> Loop<L> {
             while unsafe { libc::read(self.wake_r.as_raw_fd(), b.as_mut_ptr() as *mut libc::c_void, b.len()) } > 0 {}
             while let Ok(m) = self.rx.try_recv() {
                 match m {
-                    IoMsg::Input(bytes) => self.wq.extend(bytes.iter()),
+                    IoMsg::Input(bytes) => {
+                        // The bytes stay charged until written or discarded.
+                        self.budget.release(INPUT_MSG_OVERHEAD);
+                        self.wq.extend(bytes.iter());
+                    }
                     IoMsg::Stop => return Step::Stopped,
                 }
             }
@@ -576,6 +665,7 @@ impl<L: EventListener> Loop<L> {
                 match sock.write(a) {
                     Ok(n) => {
                         self.wq.drain(..n);
+                        self.budget.release(n);
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -583,6 +673,7 @@ impl<L: EventListener> Loop<L> {
                         // S7: input typed while ptyd upgrades goes to the
                         // reattached stream.
                         if !self.owner.upgrade_in_flight(self.gen) {
+                            self.budget.release(self.wq.len());
                             self.wq.clear();
                         }
                         break;

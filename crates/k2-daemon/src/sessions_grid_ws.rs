@@ -2050,7 +2050,13 @@ pub async fn serve_session_grid_connection(
                                 if !text.is_empty() && !matches!(identity, ConnIdentity::StreamToken) {
                                     session.osc_status().dismiss_finished(std::time::Instant::now());
                                 }
-                                session.write(text.into_bytes());
+                                // The child isn't reading (its input budget is
+                                // full): say so instead of queueing without end.
+                                if session.try_write(text.into_bytes()) == Err(k2_core::terminal::daemon_pty::WriteRefused::Busy)
+                                    && send_outbound(&mut write, &Outbound::InputDenied { reason: "busy" }).await.is_err()
+                                {
+                                    break;
+                                }
                             }
                             Ok(Inbound::Resize { cols, rows }) => {
                                 // Remember our own requested dims even when the

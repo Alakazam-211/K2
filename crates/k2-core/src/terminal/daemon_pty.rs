@@ -255,6 +255,17 @@ pub struct ClipboardCopy {
 /// behind drops the oldest.
 const CLIPBOARD_CHANNEL_CAPACITY: usize = 16;
 
+/// Why [`DaemonPtySession::try_write`] queued nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteRefused {
+    /// The current work acts for a login that may not type here.
+    NotAllowed,
+    /// The session's input budget is full: its child isn't reading.
+    Busy,
+    /// The session's IO has ended.
+    Closed,
+}
+
 #[derive(Clone)]
 pub struct DaemonEventListener {
     tx: broadcast::Sender<AlacEvent>,
@@ -1879,7 +1890,12 @@ impl DaemonPtySession {
             |sender| {
                 assert!(
                     query_reply
-                        .set(Box::new(move |text: String| sender.send(pio::IoMsg::Input(text.into_bytes().into()))) as QueryReplySink)
+                        // A terminal-query reply never waits: when the child
+                        // stopped reading its input (the budget is full), the
+                        // reply is dropped, as a stuck program can't read it.
+                        .set(Box::new(move |text: String| {
+                            let _ = sender.send(pio::IoMsg::Input(text.into_bytes().into()));
+                        }) as QueryReplySink)
                         .is_ok(),
                     "query-reply sink is set exactly once, here"
                 );
@@ -2464,14 +2480,40 @@ impl DaemonPtySession {
     /// 0.46.20: nothing is written when the current work acts for a login
     /// below Admin that may not type here ([`super::write_floor`]).
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        if let Err(e) = self.try_write(bytes) {
+            log_debug!("[daemon-pty] input not queued for session={}: {:?}", self.session_id, e);
+        }
+    }
+
+    /// [`Self::write`], saying why nothing was queued: the login may not
+    /// type here, the session's input budget is full (its child isn't
+    /// reading; nothing of `bytes` is queued, retry later), or its IO loop
+    /// ended. Never blocks.
+    pub fn try_write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> Result<(), WriteRefused> {
         if !self.may_write() {
             log_debug!("[daemon-pty] write refused for session={}: the login may not type here", self.session_id);
-            return;
+            return Err(WriteRefused::NotAllowed);
         }
         match &self.pty_io {
-            PtyIo::Alac(n) => n.lock().notify(bytes),
+            PtyIo::Alac(n) => {
+                n.lock().notify(bytes);
+                Ok(())
+            }
             #[cfg(unix)]
-            PtyIo::Ptyd(p) => p.io.write(bytes.into()),
+            PtyIo::Ptyd(p) => p.io.write(bytes.into()).map_err(|e| match e {
+                crate::terminal::ptyd::io::InputRefused::Full => WriteRefused::Busy,
+                crate::terminal::ptyd::io::InputRefused::Closed => WriteRefused::Closed,
+            }),
+        }
+    }
+
+    /// Input bytes queued in this process for the child (ptyd sessions;
+    /// 0 in-process). At most [`crate::terminal::ptyd::io::INPUT_BUDGET`].
+    #[cfg(unix)]
+    pub fn queued_input(&self) -> usize {
+        match &self.pty_io {
+            PtyIo::Alac(_) => 0,
+            PtyIo::Ptyd(p) => p.io.queued_input(),
         }
     }
 

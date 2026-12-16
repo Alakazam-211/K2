@@ -85,6 +85,11 @@ pub struct Owner {
     generation: AtomicU64,
     /// An upgrade was requested: a dropped connection is reconnected.
     reconnecting: AtomicBool,
+    /// The owner epoch ptyd gave the current connection (a ptyd that
+    /// reports one): data streams name it, so a stream of an owner ptyd
+    /// already replaced can never take a session's stream from the new
+    /// owner.
+    epoch: Mutex<Option<u64>>,
 }
 
 impl Owner {
@@ -111,6 +116,7 @@ impl Owner {
             proto_range: (hello.proto_min, hello.proto_max),
             generation: AtomicU64::new(0),
             reconnecting: AtomicBool::new(false),
+            epoch: Mutex::new(hello.epoch),
         });
         let weak = Arc::downgrade(&owner);
         std::thread::Builder::new()
@@ -236,6 +242,7 @@ impl Owner {
         if hello.boot_id != self.boot_id {
             return Err((true, "a different ptyd instance answered".into()));
         }
+        *lock(&self.epoch) = hello.epoch;
         // Exits that happened while no owner was connected were never sent
         // as events: learn them from `list` (id 0 is never a request id).
         conn.send(&Frame::new(Some(0), Request::List)).map_err(|e| (false, format!("list:{}", e.kind())))?;
@@ -430,10 +437,19 @@ impl Owner {
 
     /// Open a data stream for `sid` from `from`.
     pub fn attach(&self, sid: &str, from: u64) -> io::Result<DataStream> {
+        // An owner ptyd replaced (or that lost its connection) never opens
+        // a stream: it would displace the current owner's.
+        if self.is_dead() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "the owner connection is gone"));
+        }
         let mut conn = Conn::connect(&self.sock)?;
         conn.set_timeout(Some(REQUEST_TIMEOUT))?;
-        conn.handshake(k2_ptyd::CLIENT, &self.key, &self.client_version, Role::Data, false).map_err(io::Error::other)?;
-        conn.send(&Frame::new(Some(1), Request::Attach { sid: sid.into(), from }))?;
+        let hello = conn.handshake(k2_ptyd::CLIENT, &self.key, &self.client_version, Role::Data, false).map_err(io::Error::other)?;
+        if hello.boot_id != self.boot_id {
+            return Err(io::Error::other("attach: a different ptyd instance answered"));
+        }
+        let owner_epoch = *lock(&self.epoch);
+        conn.send(&Frame::new(Some(1), Request::Attach { sid: sid.into(), from, owner_epoch }))?;
         match conn.recv()?.body {
             Reply::Attached { start, end } => {
                 let pending = conn.take_rest();

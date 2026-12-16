@@ -1058,3 +1058,99 @@ fn an_overrun_reattach_clears_old_records_and_later_reports_still_show() {
     }
     panic!("no round overran; the test proves nothing");
 }
+
+/// Wait until the session's visible text holds `needle`.
+fn wait_text(s: &DaemonPtySession, needle: &str, within: Duration) {
+    let t = Instant::now();
+    while !s.visible_text_rows().iter().any(|r| r.contains(needle)) {
+        assert!(t.elapsed() < within, "{needle:?} never reached the Term: {:?}", s.visible_text_rows());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Fill a session whose child doesn't read until input is refused. Returns
+/// every byte accepted, in order, and how many writes were refused.
+fn fill_until_busy(s: &DaemonPtySession) -> (Vec<u8>, usize) {
+    use k2_core::terminal::daemon_pty::WriteRefused;
+    use k2_core::terminal::ptyd::io::INPUT_BUDGET;
+    let mut accepted = Vec::new();
+    let mut busy = 0usize;
+    let mut n = 0u64;
+    let t = Instant::now();
+    while busy < 50 && t.elapsed() < Duration::from_secs(20) && accepted.len() < (64 << 20) {
+        // Each chunk starts with its number: a reorder or a repeat shows.
+        let mut chunk = format!("{n:08}").into_bytes();
+        chunk.extend((0..(16 << 10)).map(|i| b'a' + ((n as usize + i) % 26) as u8));
+        match s.try_write(chunk.clone()) {
+            Ok(()) => {
+                accepted.extend_from_slice(&chunk);
+                n += 1;
+            }
+            Err(WriteRefused::Busy) => {
+                busy += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("write refused for another reason: {e:?}"),
+        }
+        assert!(s.queued_input() <= INPUT_BUDGET, "the daemon holds {} input bytes, over its budget", s.queued_input());
+    }
+    (accepted, busy)
+}
+
+/// A child that stops reading its input: sustained input meets the
+/// session's budget and the caller is told (busy), the daemon's queue stays
+/// bounded, another session stays responsive, every accepted byte reaches
+/// the child exactly once and in order when it reads again, and a kill
+/// under pressure is prompt.
+#[test]
+fn a_child_that_stops_reading_bounds_the_daemons_input_and_says_busy() {
+    let _g = setup();
+    let dir = home().join(format!("stall-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let go = dir.join("go");
+    let out = dir.join("out");
+    let script = format!("stty raw -echo; printf ready; while [ ! -e '{}' ]; do sleep 0.05; done; exec cat > '{}'", go.display(), out.display());
+    let s = DaemonPtySession::spawn(cfg(&script)).expect("spawn the stalled child");
+    wait_text(&s, "ready", Duration::from_secs(10));
+    let other = DaemonPtySession::spawn(DaemonPtyConfig { program: Some("cat".into()), args: vec![], ..cfg("") }).expect("spawn cat");
+
+    let (accepted, busy) = fill_until_busy(&s);
+    assert!(busy > 0, "the input budget never pushed back after {} bytes", accepted.len());
+    // ptyd's budget (1 MiB), the socket and terminal buffers, and the
+    // daemon's own budget (1 MiB): far below what was offered.
+    assert!(accepted.len() < (16 << 20), "{} bytes accepted for a child that reads nothing", accepted.len());
+
+    // Another session is unaffected.
+    other.write(b"still-here\r".to_vec());
+    wait_text(&other, "still-here", Duration::from_secs(10));
+
+    // The child reads again: exactly the accepted bytes, in order.
+    std::fs::write(&go, b"").unwrap();
+    let t = Instant::now();
+    loop {
+        let len = std::fs::metadata(&out).map(|m| m.len() as usize).unwrap_or(0);
+        if len >= accepted.len() {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "the child got {len} of {} accepted bytes", accepted.len());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let got = std::fs::read(&out).unwrap();
+    assert_eq!(got.len(), accepted.len(), "the child got more than was accepted");
+    assert!(got == accepted, "the child's input differs from the accepted bytes");
+    assert_eq!(s.queued_input(), 0, "nothing left queued once the child read it all");
+    s.kill();
+    other.kill();
+
+    // A kill while the input is saturated is prompt.
+    let stuck = DaemonPtySession::spawn(cfg("stty raw -echo; printf ready; sleep 600")).expect("spawn");
+    wait_text(&stuck, "ready", Duration::from_secs(10));
+    let (_, busy) = fill_until_busy(&stuck);
+    assert!(busy > 0);
+    let t = Instant::now();
+    stuck.kill();
+    assert!(t.elapsed() < Duration::from_secs(5), "kill under input pressure took {:?}", t.elapsed());
+    assert!(!stuck.is_child_alive());
+    let _ = std::fs::remove_dir_all(&dir);
+}

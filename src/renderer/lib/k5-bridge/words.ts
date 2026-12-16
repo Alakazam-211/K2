@@ -6,7 +6,7 @@
  * Built only for the brand that serves the handover (`serve.ts`), so the
  * product names are this brand's own and the new app's.
  */
-import { PRODUCT_NAME } from '@/lib/brand'
+import { LOGIN_NAME, PRODUCT_NAME } from '@/lib/brand'
 
 /** This app (the one handing over). */
 const OLD = PRODUCT_NAME
@@ -53,7 +53,7 @@ export const W = {
   confirmBody: `${NEW} is downloaded and checked. When you confirm, ${OLD} hands these to ${NEW}, once:`,
   itemServerList: 'This app’s server list',
   itemSignIns: 'Your sign-ins to those servers',
-  itemConnect: `Your ${OLD} Connect sign-in`,
+  itemConnect: `Your ${LOGIN_NAME} sign-in`,
   itemVault: 'Your vault key',
   itemVaultMac: `${NEW} then gives your vault a new key, so ${OLD}’s copy stops working.`,
   itemServer: 'This computer’s server',

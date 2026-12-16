@@ -1,6 +1,7 @@
 // The page that was Tunnel is Server handle, and the sign-in's name is the
 // brand's (LOGIN_NAME), never the product's name plus "Connect". A source
-// read: words a person sees, in the files that show them, outside comments.
+// read of every renderer file: words a person sees, outside comments, a
+// line and the next read together so a wrapped phrase is found too.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,41 +21,54 @@ function sources(dir: string): string[] {
   return out
 }
 
-/** The file's lines that aren't comments only, with their numbers. */
-function codeLines(path: string): Array<[number, string]> {
-  return readFileSync(path, 'utf8')
+const isComment = (line: string) => /^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line)
+
+/**
+ * The file's code lines (not comments only), with their numbers, each with
+ * the next code line joined on, so a phrase wrapped across two lines reads
+ * as one.
+ */
+function codeLines(path: string): Array<[number, string, string]> {
+  const lines = readFileSync(path, 'utf8')
     .split('\n')
     .map((line, i): [number, string] => [i + 1, line])
-    .filter(([, line]) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line))
+    .filter(([, line]) => !isComment(line))
+  return lines.map(([n, line], i): [number, string, string] => [n, line, `${line.trimEnd()} ${(lines[i + 1]?.[1] ?? '').trimStart()}`])
 }
 
 /** Ways a screen names the old page or the old setup step. */
-const OLD_PAGE = [/→ Tunnel\b/, /Open Tunnel\b/, /\bin Tunnel\b/, /(label|title): 'Tunnel'/, /'Tunnel'/, /Link your subdomain/]
+const OLD_PAGE = [/→\s*Tunnel\b/, /\bTunnel\s*→/, /Open Tunnel\b/, /\bin Tunnel\b/, /(label|title): 'Tunnel'/, /'Tunnel'/, /"Tunnel"/, /`Tunnel`/, /Link your subdomain/]
 
-/** Where the page's name, its links and the setup step are shown. */
-const SHOWN = [
-  here,
-  join(renderer, 'components/AgentIdentity'),
-  join(renderer, 'components/AgentPanel'),
-  join(renderer, 'components/Help'),
-  join(renderer, 'components/SetupChecklist'),
-  join(renderer, 'lib/tours'),
-  join(renderer, 'lib/federation.ts'),
-  join(renderer, 'lib/published-subdomains.ts'),
-]
+/** The lines of `files` where `re` (one of) matches, the line or it and the next. */
+function scan(files: string[], res: RegExp[]): string[] {
+  const found: string[] = []
+  for (const f of files) {
+    for (const [n, line, joined] of codeLines(f)) {
+      if (res.some((re) => re.test(line) || re.test(joined))) found.push(`${relative(renderer, f)}:${n}: ${line.trim()}`)
+    }
+  }
+  return found
+}
 
 describe('guard: the Server handle page', () => {
   it('guard: no screen names the Tunnel page or the Link your subdomain step', () => {
-    const files = SHOWN.flatMap((p) => (statSync(p).isDirectory() ? sources(p) : [p]))
+    const files = sources(renderer)
     // A scan that finds nothing would pass vacuously.
-    expect(files.length).toBeGreaterThan(100)
-    const found: string[] = []
-    for (const f of files) {
-      for (const [n, line] of codeLines(f)) {
-        if (OLD_PAGE.some((re) => re.test(line))) found.push(`${relative(renderer, f)}:${n}: ${line.trim()}`)
-      }
+    expect(files.length).toBeGreaterThan(500)
+    expect(scan(files, OLD_PAGE)).toEqual([])
+  })
+
+  it('guard: the scan finds the old name quoted either way and wrapped across lines', () => {
+    const lines = (text: string) => text.split('\n')
+    const hit = (text: string) => {
+      const ls = lines(text)
+      return ls.some((line, i) => OLD_PAGE.some((re) => re.test(line) || re.test(`${line.trimEnd()} ${(ls[i + 1] ?? '').trimStart()}`)))
     }
-    expect(found).toEqual([])
+    expect(hit(`label: "Tunnel",`)).toBe(true)
+    expect(hit(`Settings → Network →\n  Tunnel`)).toBe(true)
+    expect(hit(`Tunnel\n→ Advanced`)).toBe(true)
+    expect(hit(`panel: 'tunnel',`)).toBe(false)
+    expect(hit(`Settings → Network → Server handle`)).toBe(false)
   })
 
   it('guard: the nav, the page title and the search name all say Server handle', () => {
@@ -68,12 +82,7 @@ describe('guard: the sign-in is named by the brand', () => {
   it('guard: no screen builds the product name plus "Connect"; LOGIN_NAME says it', () => {
     const files = sources(renderer)
     expect(files.length).toBeGreaterThan(500)
-    const found: string[] = []
-    for (const f of files) {
-      for (const [n, line] of codeLines(f)) {
-        if (/\{PRODUCT_NAME\} Connect\b/.test(line)) found.push(`${relative(renderer, f)}:${n}: ${line.trim()}`)
-      }
-    }
-    expect(found).toEqual([])
+    // Any name put in before " Connect" (`${PRODUCT_NAME}`, `${OLD}`, …).
+    expect(scan(files, [/\$\{[\w.]+\}\s+Connect\b/])).toEqual([])
   })
 })

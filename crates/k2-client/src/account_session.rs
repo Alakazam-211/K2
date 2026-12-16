@@ -21,12 +21,14 @@ pub const LEGACY_ACCOUNT_KEYCHAIN_SERVICE: &str =
     crate::brand::k2so_legacy_or("com.k2so.connect.account", ACCOUNT_KEYCHAIN_SERVICE);
 /// Human-facing item LABEL (kSecAttrLabel). The service above is the
 /// stable lookup KEY; the label is the only string macOS shows in the
-/// "K2 wants to use your confidential information stored in '<label>'"
+/// "<app> wants to use your confidential information stored in '<label>'"
 /// keychain dialog. macOS owns that dialog's body text entirely (no
 /// per-prompt reason string like osascript's `with prompt`), so a clear
 /// label is the only lever we have to explain what's being unlocked.
-#[cfg(target_os = "macos")] // consumed only by the mac keychain paths below
-pub const ACCOUNT_KEYCHAIN_LABEL: &str = "K2 Connect sign-in";
+/// Built from the brand's sign-in name (`names.login`), never spelled
+/// out; an item an older build labelled otherwise is relabelled when it
+/// is next read ([`crate::keychain_exact::move_to_exact`]).
+pub const ACCOUNT_KEYCHAIN_LABEL: &str = concat!(crate::login_name!(), " sign-in");
 /// CURRENT session layout (renderer double-prompt fix, `SESSION_BLOB_KEY`
 /// in `K2ConnectSection.tsx`): ONE keychain item under this account key
 /// holding a JSON blob `{"refreshToken": "...", "email": "..."}`.
@@ -410,3 +412,38 @@ pub fn try_write_account_session(_sess: &AccountSession) -> bool {
 /// (see [`read_account_session`]'s note); nothing for the daemon to clear.
 #[cfg(not(target_os = "macos"))]
 pub fn clear_account_session() {}
+
+#[cfg(test)]
+mod label_tests {
+    use std::path::PathBuf;
+
+    use super::ACCOUNT_KEYCHAIN_LABEL;
+    use crate::keychain_exact::fake::FakeItems;
+    use crate::keychain_exact::{check_exact, move_to_exact, write_exact, ExactItems, Moved};
+
+    const SVC: &str = "dev.k2.test.connect";
+
+    fn paths() -> Vec<PathBuf> {
+        vec![PathBuf::from("/Applications/Test.app/Contents/MacOS/k2"), PathBuf::from("/Applications/Test.app/Contents/Helpers/Test Daemon.app/Contents/MacOS/k2-daemon")]
+    }
+
+    /// The name macOS shows for the item is the brand's sign-in name,
+    /// never one spelled out here.
+    #[test]
+    fn guard_the_sign_in_label_is_built_from_the_login_name() {
+        assert_eq!(ACCOUNT_KEYCHAIN_LABEL, format!("{} sign-in", crate::brand::LOGIN_NAME));
+    }
+
+    /// An item an older build labelled otherwise reads as before and comes
+    /// out under the brand's label, same bytes, same narrow list.
+    #[test]
+    fn guard_an_item_under_an_older_label_is_relabelled_on_read() {
+        let items = FakeItems::new();
+        write_exact(&items, SVC, "session", Some("An older sign-in name"), b"{\"refreshToken\":\"t\",\"email\":\"alice@example.k2.dev\"}", &paths()).expect("write");
+        let m = move_to_exact(&items, SVC, "session", Some(ACCOUNT_KEYCHAIN_LABEL), &paths(), &|| panic!("an exact item isn't read the old way")).expect("read");
+        assert!(matches!(&m, Moved::AlreadyExact(b) if b.starts_with(b"{\"refreshToken\"")), "{m:?}");
+        assert_eq!(items.label(SVC, "session").expect("label").as_deref(), Some(ACCOUNT_KEYCHAIN_LABEL));
+        let trusted = items.trusted(&paths()).expect("trusted");
+        check_exact(&items.get(SVC, "session").expect("item").acl, &trusted).expect("still narrow");
+    }
+}

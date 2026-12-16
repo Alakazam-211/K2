@@ -46,6 +46,13 @@ extern "C" {
     fn SecACLCopyAuthorizations(acl: SecACLRef) -> CFArrayRef;
     fn SecACLCopyContents(acl: SecACLRef, application_list: *mut CFArrayRef, description: *mut CFStringRef, prompt_selector: *mut u16) -> i32;
     fn SecKeychainItemCopyAccess(item: SecKeychainItemRef, access: *mut SecAccessRef) -> i32;
+    fn SecKeychainItemCopyContent(
+        item: SecKeychainItemRef,
+        item_class: *mut u32,
+        attr_list: *mut SecKeychainAttributeList,
+        length: *mut u32,
+        out_data: *mut *mut c_void,
+    ) -> i32;
     fn SecKeychainItemCreateFromContent(
         item_class: u32,
         attr_list: *mut SecKeychainAttributeList,
@@ -262,6 +269,35 @@ impl ExactItems for MacItems {
             out.push(AclEntry { authorizations, apps, partitions });
         }
         Ok(Some(out))
+    }
+
+    fn label(&self, service: &str, account: &str) -> Result<Option<String>, ExactError> {
+        let _ui = NoUi::enter();
+        let kc = self.keychain.as_deref().map(mk::open_keychain).transpose().map_err(from_kc)?;
+        let Some(item) = mk::find_item(kc.as_ref(), service, account).map_err(from_kc)? else {
+            return Ok(None);
+        };
+        let mut attr = SecKeychainAttribute { tag: ATTR_LABEL, length: 0, data: ptr::null_mut() };
+        let mut list = SecKeychainAttributeList { count: 1, attr: &mut attr };
+        // The attributes only, no data pointer: nothing is decrypted, so
+        // the item's access list isn't asked.
+        let st = unsafe { SecKeychainItemCopyContent(item.0 as SecKeychainItemRef, ptr::null_mut(), &mut list, ptr::null_mut(), ptr::null_mut()) };
+        if st == ERR_NOT_FOUND {
+            return Ok(None);
+        }
+        if st != errSecSuccess {
+            return Err(status("read the item's label", st));
+        }
+        // SAFETY: the call filled the one attribute the list holds.
+        let got = unsafe { &*list.attr };
+        let text = if got.data.is_null() || got.length == 0 {
+            String::new()
+        } else {
+            // SAFETY: `length` bytes at `data`, owned by the list until freed below.
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(got.data as *const u8, got.length as usize) }).into_owned()
+        };
+        unsafe { security_framework_sys::keychain_item::SecKeychainItemFreeContent(&mut list, ptr::null_mut()) };
+        Ok(Some(text))
     }
 
     fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError> {

@@ -431,10 +431,12 @@ pub fn stop_failed(pid: i32, why: &str) -> String {
     format!("couldn't stop the old gateway (pid {pid}): {why}")
 }
 
-/// Debug builds only (tests): `K2_TEST_GATEWAY_SIGNALS=off` sends no signal
-/// to a verified helper, so a stop that fails can be tested.
+/// Test builds only: `K2_TEST_GATEWAY_SIGNALS=off` sends no signal to a
+/// verified helper, so a stop that fails can be tested. A shipped build
+/// can't honour it: `k2_core::test_hooks` is a constant `false` unless
+/// `cfg(test)` or k2-core's `test-util` feature (dev-dependencies only).
 fn signals_off() -> bool {
-    cfg!(debug_assertions) && std::env::var("K2_TEST_GATEWAY_SIGNALS").is_ok_and(|v| v == "off")
+    k2_core::test_hooks::gateway_signals_off()
 }
 
 /// What the start does with one verified helper.

@@ -854,6 +854,8 @@ pub fn guard_test_store_home(store: &str) {
 // mutation in tests (HOME, PATH, SHELL, K2_*). k2-daemon re-uses it.
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_env;
+// 0.47.6: switches only test builds honour (constants `false` otherwise).
+pub mod test_hooks;
 
 // Tests: this build's text in brand k2's names, beside files the tree
 // holds as brand k2 writes them.

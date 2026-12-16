@@ -547,7 +547,7 @@ async fn a_restart_keeps_the_helper_and_a_quit_stops_only_this_homes() {
 }
 
 /// A verified stale helper that can't be shown to have ended (here: no
-/// signal is sent, a debug-only switch) keeps its site in a clear state:
+/// signal is sent, a switch only test builds honour) keeps its site in a clear state:
 /// the row keeps its pid and says "couldn't stop the old gateway", nothing
 /// adopts it or starts a second one beside it, and a stop reports the
 /// failure instead of success. Once it can be stopped, a stop succeeds.

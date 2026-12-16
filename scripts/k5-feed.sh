@@ -172,7 +172,8 @@ brand() {
 # K5_DL_PACE_MS (default 700, 0 = off) between request starts, one shared
 # slot file in $WORK. A 429 or 5xx is tried again, up to 6 tries in all,
 # waiting the server's Retry-After (integer seconds, at most 60) when it
-# sends one, else try x K5_DL_BACKOFF seconds.
+# sends one, else try x K5_DL_BACKOFF seconds. No answer (000) is tried
+# again the same way.
 DL_TRIES=6
 
 # dl_pace: wait for this request's start slot (K5_DL_PACE_MS after the last).
@@ -202,23 +203,25 @@ retry_wait() {
     local ra
     ra="$(awk '/^HTTP\//{v=""} tolower($1)=="retry-after:"{v=$2} END{print v}' "$1" 2>/dev/null | tr -d '\r')"
     case "$ra" in
-        ''|*[!0-9]*) echo $(($2 * ${K5_DL_BACKOFF:-5})) ;;
+        ''|*[!0-9]*) echo $(($2 * 10#${K5_DL_BACKOFF:-5})) ;;
         *) if [ "${#ra}" -gt 2 ] || [ "$ra" -gt 60 ]; then echo 60; else echo $((10#$ra)); fi ;;
     esac
 }
 
 # fetch <url> <file>: a public URL, https only (redirects too), as clients do.
-# Paced; 429 and 5xx are tried again (above); anything else fails at once.
+# Paced; 429, 5xx and no answer are tried again (above); anything else
+# fails at once.
 fetch() {
     local url="$1" out="$2" code try=1 hdr
     hdr="$(mktemp "$WORK/hdr.XXXXXX")" || return 1
     while :; do
         dl_pace || { rm -f "$hdr"; return 1; }
+        : >"$hdr"
         code="$(curl -sSL --proto '=https' --proto-redir '=https' --max-redirs 10 --connect-timeout 20 \
             -D "$hdr" -o "$out" -w '%{http_code}' "$url")" || code="000"
         case "$code" in
             2??) rm -f "$hdr"; return 0 ;;
-            429|5??)
+            429|5??|000)
                 [ "$try" -lt "$DL_TRIES" ] || { echo "  ✗ $url: HTTP $code after $try tries" >&2; rm -f "$hdr"; return 1; }
                 sleep "$(retry_wait "$hdr" "$try")"; try=$((try + 1)) ;;
             *) rm -f "$hdr"; return 1 ;;
@@ -375,6 +378,7 @@ put() {
     hdr="$(mktemp "$WORK/hdr.XXXXXX")" || { rm -f "$body"; return 1; }
     while :; do
         dl_pace || { rm -f "$body" "$hdr"; return 1; }
+        : >"$hdr"
         code="$(curl -sS -X PUT --proto '=https' --data-binary @"$file" \
             -H @"$AUTH" -H "Content-Type: $(content_type "$file")" -H "X-Content-SHA256: $(sha "$file")" \
             -D "$hdr" -o "$body" -w '%{http_code}' "$API/$path")" || code="000"

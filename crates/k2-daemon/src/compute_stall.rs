@@ -76,9 +76,12 @@ pub fn node_stall_warning_text(job_id: &str, w: &StallWarning, stall_secs: i64) 
 
 /// Does this server's own watch warn about this job now? `quiet`: its
 /// silence so far; `stall`: its plan's limit; `features`: its node's
-/// offer. `None`: no; else whether the node's stall rule is CPU-aware
-/// (the words say so). A node offering `stall-alert` warns itself.
-pub fn sweep_warns(quiet: i64, stall: i64, features: &[String]) -> Option<bool> {
+/// offer this session (`None`: none yet: a node that just reattached
+/// hasn't said what it does, so nothing is decided for it). `None`: no;
+/// else whether the node's stall rule is CPU-aware (the words say so). A
+/// node offering `stall-alert` warns itself.
+pub fn sweep_warns(quiet: i64, stall: i64, features: Option<&[String]>) -> Option<bool> {
+    let features = features?;
     if features.iter().any(|f| f == FEATURE_STALL_ALERT) {
         return None;
     }
@@ -122,8 +125,8 @@ pub fn sweep_stalls(now: i64) {
         }
         let Some(since) = last_output_at(&j) else { continue };
         let quiet = now - since.max(awake);
-        let features = live_view(&j.node_id).2.map(|o| o.features).unwrap_or_default();
-        let Some(cpu_rule) = sweep_warns(quiet, stall, &features) else { continue };
+        let offer = live_view(&j.node_id).2;
+        let Some(cpu_rule) = sweep_warns(quiet, stall, offer.as_ref().map(|o| o.features.as_slice())) else { continue };
         let text = stall_warning_text(&j.id, quiet, stall, cpu_rule);
         warn_once(&j.id, j.generation, serde_json::json!({"quietSecs": quiet, "stallSecs": stall}), text);
     }

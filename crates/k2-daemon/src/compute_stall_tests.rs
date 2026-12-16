@@ -14,12 +14,15 @@ fn feats(f: &[&str]) -> Vec<String> {
 /// even 26 min into a 30 min window; any other node keeps the watch.
 #[test]
 fn the_sweep_leaves_a_stall_alert_nodes_jobs_to_the_node() {
-    let all = feats(&["stall", FEATURE_STALL_CPU, FEATURE_STALL_ALERT]);
-    assert_eq!(sweep_warns(1560, 1800, &all), None, "the node decides");
-    assert_eq!(sweep_warns(1560, 1800, &feats(&["stall", FEATURE_STALL_CPU])), Some(true), "an older CPU-aware node: as before");
-    assert_eq!(sweep_warns(1560, 1800, &feats(&["stall"])), Some(false), "an output-only node: as before");
-    assert_eq!(sweep_warns(1400, 1800, &feats(&["stall"])), None, "before the warning point");
-    assert_eq!(sweep_warns(1800, 1800, &feats(&["stall"])), None, "past the limit the node has ended it");
+    let w = |q: i64, f: &[&str]| sweep_warns(q, 1800, Some(feats(f).as_slice()));
+    assert_eq!(w(1560, &["stall", FEATURE_STALL_CPU, FEATURE_STALL_ALERT]), None, "the node decides");
+    assert_eq!(w(1560, &["stall", FEATURE_STALL_CPU]), Some(true), "an older CPU-aware node: as before");
+    assert_eq!(w(1560, &["stall"]), Some(false), "an output-only node: as before");
+    assert_eq!(w(1400, &["stall"]), None, "before the warning point");
+    assert_eq!(w(1800, &["stall"]), None, "past the limit the node has ended it");
+    // A node that just reattached (online, no offer yet): no warning on
+    // a guess, since it may be one that warns itself.
+    assert_eq!(sweep_warns(1560, 1800, None), None, "no offer yet: nothing decided");
     assert_eq!(WELCOME_FEATURES, &[FEATURE_STALL_ALERT], "the server says it takes the frame");
 }
 

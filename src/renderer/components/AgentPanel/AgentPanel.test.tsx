@@ -238,7 +238,7 @@ describe('Agent tab: a local agent (the window’s room)', () => {
       }),
     )
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm.mock.calls[0][0]).toMatchObject({ title: 'Change handle?', confirmLabel: 'Change handle' })
+    expect(confirm.mock.calls[0][0]).toMatchObject({ title: 'Change agent handle?', confirmLabel: 'Change agent handle' })
   })
 
   it('a cancelled handle change sends nothing', async () => {

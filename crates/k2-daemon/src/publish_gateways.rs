@@ -20,12 +20,16 @@
 //! - its `--app` is a service in this home's database;
 //! - it is this home's: its `--home-id` stamp (from 0.47.6, a hash of this
 //!   home's path, so a copied or restored home differs) is ours. A helper
-//!   from before the stamp counts only when it forwards to this daemon's
-//!   port or to a port nobody listens on any more; one that forwards to
-//!   another live daemon is that daemon's and is left alone.
+//!   from before the stamp counts only when it forwards to this daemon's own
+//!   port; one forwarding anywhere else may be another home's (whose daemon
+//!   may only be restarting), so it is left alone and its site reports a
+//!   bind clash.
 //!
 //! Each signal is sent only after checking the pid is still that process
-//! (its start time and argv), so a recycled pid is never signalled.
+//! (its start time and argv), so a recycled pid is never signalled. A stop
+//! that can't show the helper ended is an error: the site keeps its pid and
+//! says "couldn't stop the old gateway", and nothing adopts that helper or
+//! starts a second one beside it.
 //!
 //! **Start** ([`boot_sweep`], the first step of
 //! `publish_runtime::boot_desired_running`): a verified helper is stopped
@@ -343,10 +347,9 @@ pub struct Verified {
     pub exe: ExeState,
 }
 
-/// The ownership rule (pure past the process facts): `Err` says why `g`
-/// isn't positively this home's helper. `upstream_live` answers whether
-/// something listens on a port (asked only for an unstamped helper).
-pub fn owner_check(g: &GatewayProc, bin: &Binary, home: &Home, upstream_live: impl Fn(u16) -> bool) -> Result<ExeState, String> {
+/// The ownership rule (pure): `Err` says why `g` isn't positively this
+/// home's helper.
+pub fn owner_check(g: &GatewayProc, bin: &Binary, home: &Home) -> Result<ExeState, String> {
     let state = match bin {
         Binary::NotDaemon(why) => return Err(format!("not the daemon binary: {why}")),
         Binary::Daemon { state, old } => {
@@ -366,11 +369,11 @@ pub fn owner_check(g: &GatewayProc, bin: &Binary, home: &Home, upstream_live: im
     match &g.ident.home_id {
         Some(h) if *h == home.home_id => Ok(state),
         Some(h) => Err(format!("another home's helper (--home-id {h})")),
-        None if g.ident.upstream_port == home.daemon_port => Ok(state),
-        None if upstream_live(g.ident.upstream_port) => {
-            Err(format!("an unstamped helper forwarding to another live daemon (port {})", g.ident.upstream_port))
-        }
-        None => Ok(state),
+        // Unstamped (before 0.47.6): only one forwarding to this very daemon
+        // is provably ours. A dead upstream proves nothing: another home's
+        // daemon may just be restarting.
+        None if home.daemon_port != 0 && g.ident.upstream_port == home.daemon_port => Ok(state),
+        None => Err(format!("an unstamped helper forwarding to port {}, not this daemon's", g.ident.upstream_port)),
     }
 }
 
@@ -384,14 +387,20 @@ pub fn verify(g: GatewayProc, home: &Home) -> Result<Verified, String> {
         return Err("this daemon's binary can't be resolved".into());
     };
     let bin = binary_of(&g, current);
-    let exe = owner_check(&g, &bin, home, port_accepts)?;
+    let exe = owner_check(&g, &bin, home)?;
     Ok(Verified { g, exe })
 }
 
-/// Is `pid` positively `row`'s helper (this home's, its `--app`, its port)?
-/// What the boot and a start need before adopting a recorded pid.
+/// May the boot or a start adopt recorded `pid` as `row`'s helper? Only
+/// when it is positively that site's helper and the start would keep it
+/// (this binary, this daemon's port): never a stale one a stop failed on.
 pub fn is_sites_helper(pid: i32, row: &ps::PublishedService) -> bool {
-    sites_helper(pid, row).is_some()
+    let Some(v) = sites_helper(pid, row) else { return false };
+    // As a running site: a start adopts before it marks the row running.
+    let mut running = row.clone();
+    running.desired = DESIRED_RUNNING.into();
+    running.pid = Some(i64::from(pid));
+    verdict(&v.g, Some(&running), &v.exe, loopback_port()) == Verdict::Keep
 }
 
 fn sites_helper(pid: i32, row: &ps::PublishedService) -> Option<Verified> {
@@ -403,15 +412,29 @@ fn sites_helper(pid: i32, row: &ps::PublishedService) -> Option<Verified> {
 }
 
 /// Stop `pid` only if it verifies as `row`'s helper (a recorded pid that
-/// may have been recycled since). `false` when it wasn't, or still runs.
-pub fn stop_sites_helper(pid: i32, row: &ps::PublishedService) -> bool {
+/// may have been recycled since). `Ok(true)`: stopped; `Ok(false)`: not its
+/// helper (an unrelated process, or gone), not signalled; `Err`: its helper,
+/// which couldn't be shown to have ended ([`stop_failed`] has the words).
+pub fn stop_sites_helper(pid: i32, row: &ps::PublishedService) -> Result<bool, String> {
     match sites_helper(pid, row) {
-        Some(v) => stop_verified(&v),
+        Some(v) => stop_verified(&v).map(|()| true),
         None => {
             log_debug!("[publish] {}/{}: recorded pid {pid} is not its helper; not signalled", row.project_id, row.name);
-            false
+            Ok(false)
         }
     }
+}
+
+/// The site's state when a stop of its verified helper failed: what the row
+/// says (it keeps the pid) and the caller reports.
+pub fn stop_failed(pid: i32, why: &str) -> String {
+    format!("couldn't stop the old gateway (pid {pid}): {why}")
+}
+
+/// Debug builds only (tests): `K2_TEST_GATEWAY_SIGNALS=off` sends no signal
+/// to a verified helper, so a stop that fails can be tested.
+fn signals_off() -> bool {
+    cfg!(debug_assertions) && std::env::var("K2_TEST_GATEWAY_SIGNALS").is_ok_and(|v| v == "off")
 }
 
 /// What the start does with one verified helper.
@@ -458,15 +481,18 @@ const PORT_FREE_WAIT: Duration = Duration::from_secs(5);
 
 /// Signal `v` (its group when it leads one), checking before each signal
 /// that the pid is still that process; TERM, then KILL if it outlives the
-/// grace. Then wait for its port to close. `false` when the port still
-/// answers.
-pub fn stop_verified(v: &Verified) -> bool {
+/// grace. Then wait for its port to close. `Err` unless the process is
+/// shown to have ended and its port closed.
+pub fn stop_verified(v: &Verified) -> Result<(), String> {
     #[cfg(unix)]
     {
         let pid = v.g.pid;
         let send = |sig: libc::c_int| {
             if !still(&v.g) {
                 return false;
+            }
+            if signals_off() {
+                return true;
             }
             // SAFETY: plain signal calls on a pid just checked to be the helper.
             unsafe {
@@ -483,15 +509,28 @@ pub fn stop_verified(v: &Verified) -> bool {
             while still(&v.g) && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(50));
             }
-            send(libc::SIGKILL);
+            if send(libc::SIGKILL) {
+                let deadline = Instant::now() + TERM_GRACE;
+                while still(&v.g) && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+        if still(&v.g) {
+            return Err("it still runs after TERM and KILL".into());
         }
     }
+    #[cfg(not(unix))]
+    let _ = signals_off();
     let port = v.g.ident.listen_port;
     let deadline = Instant::now() + PORT_FREE_WAIT;
     while port_accepts(port) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(50));
     }
-    !port_accepts(port)
+    if port_accepts(port) {
+        return Err(format!("127.0.0.1:{port} still answers after it ended"));
+    }
+    Ok(())
 }
 
 fn load_by_id(id: &str) -> Option<ps::PublishedService> {
@@ -504,9 +543,17 @@ fn held_pids() -> HashSet<i32> {
     live_children().into_iter().map(|(_, _, pid)| pid).collect()
 }
 
+/// What the start's check did: how many it stopped, and the sites whose
+/// verified stale helper it couldn't stop (service id → the row's error).
+#[derive(Debug, Default)]
+pub struct Sweep {
+    pub stopped: usize,
+    pub failed: HashMap<String, String>,
+}
+
 /// The start's check of every running helper (see the module doc). Runs
-/// before the boot re-adopts or starts any. Returns how many it stopped.
-pub fn boot_sweep() -> usize {
+/// before the boot re-adopts or starts any.
+pub fn boot_sweep() -> Sweep {
     let rows = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -514,15 +561,15 @@ pub fn boot_sweep() -> usize {
             Ok(rows) => rows,
             Err(e) => {
                 log_debug!("[publish] gateway check skipped: published services: {e}");
-                return 0;
+                return Sweep::default();
             }
         }
     };
     if rows.is_empty() {
-        return 0; // no service here: no helper of ours to look for
+        return Sweep::default(); // no service here: no helper of ours to look for
     }
     let home = Home::now(&rows);
-    let mut stopped = 0;
+    let mut sweep = Sweep::default();
     for g in gateway_processes() {
         if held_pids().contains(&g.pid) {
             continue; // this daemon's own (a start racing the boot)
@@ -550,17 +597,25 @@ pub fn boot_sweep() -> usize {
         let fresh = load_by_id(&app);
         let Verdict::Stop(why) = verdict(&v.g, fresh.as_ref(), &v.exe, home.daemon_port) else { continue };
         let name = fresh.as_ref().map(|r| format!("{}/{}", r.project_id, r.name)).unwrap_or_default();
-        let freed = stop_verified(&v);
+        let outcome = stop_verified(&v);
         log_debug!(
-            "[publish] gateway {name} pid={pid} (--app {app} --listen {} --upstream {}{}){cg} stopped at start: {why}{}",
+            "[publish] gateway {name} pid={pid} (--app {app} --listen {} --upstream {}{}){cg} {} at start: {why}",
             v.g.ident.listen_port,
             v.g.ident.upstream_port,
             if v.g.ident.home_id.is_some() { " stamped" } else { " unstamped" },
-            if freed { "" } else { " (WARN: its port still answers)" }
+            match &outcome {
+                Ok(()) => "stopped".to_string(),
+                Err(e) => format!("NOT stopped ({e})"),
+            }
         );
-        stopped += 1;
+        match outcome {
+            Ok(()) => sweep.stopped += 1,
+            Err(e) => {
+                sweep.failed.insert(app, stop_failed(pid, &e));
+            }
+        }
     }
-    stopped
+    sweep
 }
 
 /// Does this daemon hold any `--skin` helper (started or re-adopted)?
@@ -604,7 +659,13 @@ pub fn stop_skin_helpers_on_quit() -> usize {
             // Re-adopted: signalled only once verified again.
             entry.stop_requested.store(true, Ordering::SeqCst);
             let pid = entry.pid;
-            work.push(thread::spawn(move || stop_sites_helper(pid, &row)));
+            work.push(thread::spawn(move || match stop_sites_helper(pid, &row) {
+                Ok(stopped) => stopped,
+                Err(e) => {
+                    log_debug!("[publish] quit: {}/{}: {}", row.project_id, row.name, stop_failed(pid, &e));
+                    false
+                }
+            }));
         }
     }
     let rows = {
@@ -619,7 +680,13 @@ pub fn stop_skin_helpers_on_quit() -> usize {
                 continue;
             }
             if let Ok(v) = verify(g, &home) {
-                work.push(thread::spawn(move || stop_verified(&v)));
+                work.push(thread::spawn(move || match stop_verified(&v) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        log_debug!("[publish] quit: {}", stop_failed(v.g.pid, &e));
+                        false
+                    }
+                }));
             }
         }
     }

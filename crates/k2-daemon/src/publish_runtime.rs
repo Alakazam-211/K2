@@ -396,8 +396,7 @@ fn end_entry(entry: &LiveChild, row: Option<&ps::PublishedService>) -> Result<()
         let readopted = entry.child.lock().unwrap_or_else(|e| e.into_inner()).is_none();
         if let Some(row) = row.filter(|r| readopted && r.kind == KIND_SKIN) {
             entry.stop_requested.store(true, Ordering::SeqCst);
-            gateways::stop_sites_helper(entry.pid, row);
-            return Ok(());
+            return gateways::stop_sites_helper(entry.pid, row).map(|_| ()).map_err(|e| gateways::stop_failed(entry.pid, &e));
         }
     }
     #[cfg(not(unix))]
@@ -1853,23 +1852,20 @@ pub fn stop(project_id: &str, name: &str) -> Result<ServiceJson, PublishError> {
     refuse_app_row(&row)?;
     if let Some(entry) = live_remove(project_id, &name) {
         if let Err(e) = end_entry(&entry, Some(&row)) {
-            // Windows: part of it outlived the cap. The owner asked for a
-            // stop, so it isn't restarted; the pid stays on the row, so the
-            // next stop ends that tree by pid. Never reported as stopped.
-            {
-                let db = k2_core::db::shared();
-                let conn = db.lock();
-                let _ = ps::set_desired(&conn, project_id, &name, DESIRED_STOPPED);
-            }
-            emit_changed(project_id);
-            return Err(PublishError::fail(format!("the stop didn't finish: {e}")));
+            // Windows: part of it outlived the cap; a --skin helper that
+            // couldn't be shown to end (0.47.6). The owner asked for a stop,
+            // so it isn't restarted; the pid stays on the row, so the next
+            // stop ends it by pid. Never reported as stopped.
+            return Err(stop_unfinished(project_id, &name, &e));
         }
     } else if let Some(pid) = row.pid.and_then(|p| i32::try_from(p).ok()) {
         // Reattached / unknown live pid: kill the group we own if pgid==pid.
         // A --skin site's only once it verifies as its helper.
         if row.kind == KIND_SKIN {
             if pid_alive(pid) {
-                gateways::stop_sites_helper(pid, &row);
+                if let Err(e) = gateways::stop_sites_helper(pid, &row) {
+                    return Err(stop_unfinished(project_id, &name, &gateways::stop_failed(pid, &e)));
+                }
             }
         } else {
             kill_pid_tree(pid);
@@ -1889,6 +1885,19 @@ pub fn stop(project_id: &str, name: &str) -> Result<ServiceJson, PublishError> {
     emit_changed(project_id);
     let row = load_row(project_id, &name).unwrap_or(row);
     Ok(to_json(&row))
+}
+
+/// A stop that didn't finish: the service stays stopped (not restarted),
+/// keeps its pid for the next stop, and its row says why.
+fn stop_unfinished(project_id: &str, name: &str, why: &str) -> PublishError {
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = ps::set_desired(&conn, project_id, name, DESIRED_STOPPED);
+        let _ = ps::set_error(&conn, project_id, name, Some(why));
+    }
+    emit_changed(project_id);
+    PublishError::fail(format!("the stop didn't finish: {why}"))
 }
 
 // ── dev servers: idle stop, wake, bind check (DM-6, PA-11, PV-4) ─────────
@@ -2502,14 +2511,22 @@ pub fn restart_skin_helper(project_id: &str, name: &str) -> Result<ServiceJson, 
     }
     let entry = live_remove(project_id, name);
     let had_live = entry.is_some();
-    if let Some(entry) = entry {
-        if let Err(e) = end_entry(&entry, Some(&row)) {
-            log_debug!("[publish] stop: {e}");
+    // The old helper must be shown to have ended: never a second one beside it.
+    let ended = match entry {
+        Some(entry) => end_entry(&entry, Some(&row)),
+        None => match row.pid.and_then(|p| i32::try_from(p).ok()) {
+            Some(pid) if pid_alive(pid) => gateways::stop_sites_helper(pid, &row).map(|_| ()).map_err(|e| gateways::stop_failed(pid, &e)),
+            _ => Ok(()),
+        },
+    };
+    if let Err(why) = ended {
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            let _ = ps::set_error(&conn, project_id, name, Some(&why));
         }
-    } else if let Some(pid) = row.pid.and_then(|p| i32::try_from(p).ok()) {
-        if pid_alive(pid) {
-            gateways::stop_sites_helper(pid, &row);
-        }
+        emit_changed(project_id);
+        return Err(PublishError::fail(format!("restart: {why}")));
     }
     if !had_live && row.desired != DESIRED_RUNNING {
         return Ok(to_json(&row));
@@ -2651,9 +2668,20 @@ pub enum FrameSetError {
 /// (another binary, an orphan, a stopped site's) are stopped
 /// ([`gateways::boot_sweep`]), so their sites start from this binary.
 pub fn boot_desired_running() {
-    let n = gateways::boot_sweep();
-    if n > 0 {
-        log_debug!("[publish] stopped {n} skin gateway(s) left by an earlier daemon");
+    let sweep = gateways::boot_sweep();
+    if sweep.stopped > 0 {
+        log_debug!("[publish] stopped {} skin gateway(s) left by an earlier daemon", sweep.stopped);
+    }
+    // A stale helper the sweep couldn't stop: its site says so, keeps the
+    // pid, and is neither adopted nor started beside it.
+    for (id, why) in &sweep.failed {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        if let Ok(Some(r)) = ps::get_by_id(&conn, id) {
+            let _ = ps::set_error(&conn, &r.project_id, &r.name, Some(why));
+            drop(conn);
+            emit_changed(&r.project_id);
+        }
     }
     let rows = {
         let db = k2_core::db::shared();
@@ -2665,6 +2693,9 @@ pub fn boot_desired_running() {
     for (i, row) in rows.into_iter().enumerate() {
         if i > 0 {
             thread::sleep(stagger());
+        }
+        if sweep.failed.contains_key(&row.id) {
+            continue;
         }
         let port = row.port as u16;
         let pid = row.pid.and_then(|p| i32::try_from(p).ok()).unwrap_or(0);
@@ -2728,7 +2759,14 @@ pub fn boot_desired_running() {
         }
         if live_pid {
             if skin {
-                gateways::stop_sites_helper(pid, &row);
+                if let Err(e) = gateways::stop_sites_helper(pid, &row) {
+                    let db = k2_core::db::shared();
+                    let conn = db.lock();
+                    let _ = ps::set_error(&conn, &row.project_id, &row.name, Some(&gateways::stop_failed(pid, &e)));
+                    drop(conn);
+                    emit_changed(&row.project_id);
+                    continue;
+                }
             } else {
                 kill_pid_tree(pid);
             }

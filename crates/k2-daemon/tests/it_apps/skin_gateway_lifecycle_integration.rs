@@ -77,8 +77,9 @@ fn with_temp_home<F: FnOnce(&Path)>(f: F) {
             let _ = std::fs::remove_dir_all(&self.tmp);
         }
     }
-    const NAMES: [&str; 7] = [
+    const NAMES: [&str; 8] = [
         "HOME",
+        "K2_TEST_GATEWAY_SIGNALS",
         "K2_HOME_OVERRIDE",
         "K5_HOME_OVERRIDE",
         "K2_SKIN_GATEWAY_EXE",
@@ -90,7 +91,7 @@ fn with_temp_home<F: FnOnce(&Path)>(f: F) {
     std::fs::create_dir_all(&tmp).expect("temp HOME");
     let _restore = Restore { prev: NAMES.iter().map(|n| (*n, std::env::var_os(n))).collect(), tmp: tmp.clone() };
     std::env::set_var("HOME", &tmp);
-    for n in ["K2_HOME_OVERRIDE", "K5_HOME_OVERRIDE", "K2_SKIN_GATEWAY_EXE"] {
+    for n in ["K2_HOME_OVERRIDE", "K5_HOME_OVERRIDE", "K2_SKIN_GATEWAY_EXE", "K2_TEST_GATEWAY_SIGNALS"] {
         std::env::remove_var(n);
     }
     std::env::set_var("K2_PUBLISH_HELPER_EXIT_WITH_PARENT", "1");
@@ -417,6 +418,13 @@ async fn only_this_homes_helpers_are_stopped_at_the_start() {
         let other_daemon = TcpListener::bind("127.0.0.1:0").expect("another daemon");
         let uport = k2_core::test_env::loopback_test_port();
         let mut other_upstream = spawn_helper(&exe, uport, other_daemon.local_addr().expect("addr").port(), Some(&ws), &id, None);
+        // Another home's unstamped helper for the same id while its daemon
+        // is briefly down (its upstream answers nothing): not provably ours.
+        let down = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let down_port = down.local_addr().expect("addr").port();
+        drop(down);
+        let dport2 = k2_core::test_env::loopback_test_port();
+        let mut other_down = spawn_helper(&exe, dport2, down_port, Some(&ws), &id, None);
         // A copy of the binary under another name, stamped as ours.
         let renamed = home.join("elsewhere").join("not-the-daemon");
         copy_exe(&renamed);
@@ -442,6 +450,11 @@ async fn only_this_homes_helpers_are_stopped_at_the_start() {
         assert!(running(&mut other_home) && port_up(hport), "another home's helper is left running");
         assert!(running(&mut other_upstream) && port_up(uport), "another live daemon's helper is left running");
         assert!(running(&mut renamed_one) && port_up(rport), "another program is left running");
+        assert!(running(&mut other_down) && port_up(dport2), "an unstamped helper whose daemon is down is left running");
+        // A quit leaves all of them too.
+        gateways::stop_skin_helpers_on_quit();
+        assert!(running(&mut other_home) && running(&mut other_upstream) && running(&mut renamed_one) && running(&mut other_down), "a quit stops only this home's");
+        stop(other_down);
         stop(other_home);
         stop(other_upstream);
         stop(renamed_one);
@@ -529,6 +542,53 @@ async fn a_restart_keeps_the_helper_and_a_quit_stops_only_this_homes() {
         assert_eq!(http(gport, "GET", "/login", None).0, 200);
         assert_eq!(helpers_on(&id, gport).len(), 1);
         stop(other_home);
+        drop(daemon);
+    });
+}
+
+/// A verified stale helper that can't be shown to have ended (here: no
+/// signal is sent, a debug-only switch) keeps its site in a clear state:
+/// the row keeps its pid and says "couldn't stop the old gateway", nothing
+/// adopts it or starts a second one beside it, and a stop reports the
+/// failure instead of success. Once it can be stopped, a stop succeeds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_helper_that_wont_stop_is_never_adopted_or_reported_stopped() {
+    let _g = lock();
+    with_temp_home(|home| {
+        let daemon = futures_block(test_harness::start(OWNER_TOKEN));
+        let dport = daemon.port;
+        let exe = daemon_exe();
+        let gport = k2_core::test_env::loopback_test_port();
+        let (ws, id) = publish_site(dport, home, gport);
+        drop_daemons_helper(gport);
+        // This home's helper, but forwarding to another port: stale.
+        let gone = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let gone_port = gone.local_addr().expect("addr").port();
+        drop(gone);
+        let mut stale = spawn_helper(&exe, gport, gone_port, Some(&ws), &id, ours(&exe));
+        let stale_pid = i64::from(stale.id());
+        set_row_pid(&ws, Some(stale_pid));
+        std::env::set_var("K2_TEST_GATEWAY_SIGNALS", "off");
+
+        pr::boot_desired_running();
+        assert!(running(&mut stale), "not stopped (no signal was sent)");
+        let r = row(&ws);
+        assert_eq!(r.pid, Some(stale_pid), "the row keeps its pid");
+        assert!(r.error.as_deref().is_some_and(|e| e.contains("couldn't stop the old gateway")), "{:?}", r.error);
+        assert!(!pr::live_children().iter().any(|(_, _, p)| i64::from(*p) == stale_pid), "not adopted");
+        assert_eq!(helpers_on(&id, gport).len(), 1, "no second helper beside it");
+
+        let err = pr::stop(&ws, NAME).expect_err("a stop that didn't finish is no success");
+        assert!(err.message.contains("couldn't stop the old gateway"), "{}", err.message);
+        assert!(running(&mut stale));
+        let r = row(&ws);
+        assert_eq!(r.pid, Some(stale_pid), "still recorded for the next stop");
+        assert_eq!(r.desired, DESIRED_STOPPED, "the owner's stop holds: not restarted");
+
+        std::env::remove_var("K2_TEST_GATEWAY_SIGNALS");
+        pr::stop(&ws, NAME).expect("now it stops");
+        assert!(ended(&mut stale), "stopped");
+        assert!(!port_up(gport));
         drop(daemon);
     });
 }

@@ -131,39 +131,37 @@ fn proc_text_parses_exactly() {
 
 #[test]
 fn a_stamped_helper_of_this_home_is_ours_and_another_homes_is_not() {
-    let live = |_: u16| true;
-    assert_eq!(owner_check(&helper(42, 8788, 41234, Some(HOME_ID)), &CURRENT, &home(41234), live), Ok(ExeState::Current));
+    assert_eq!(owner_check(&helper(42, 8788, 41234, Some(HOME_ID)), &CURRENT, &home(41234)), Ok(ExeState::Current));
     // Stamped by this home: ours whatever it forwards to (the verdict stops it).
-    assert!(owner_check(&helper(42, 8788, 50000, Some(HOME_ID)), &old_binary(), &home(41234), live).is_ok());
+    assert!(owner_check(&helper(42, 8788, 50000, Some(HOME_ID)), &old_binary(), &home(41234)).is_ok());
     // A copied or restored home: same service ids, another --home-id.
-    let other = owner_check(&helper(42, 8788, 41234, Some("ffeeddccbbaa9988")), &CURRENT, &home(41234), live);
+    let other = owner_check(&helper(42, 8788, 41234, Some("ffeeddccbbaa9988")), &CURRENT, &home(41234));
     assert!(other.as_ref().is_err_and(|e| e.contains("another home")), "{other:?}");
     // Its --app isn't a service here.
     let mut h = home(41234);
     h.ids.clear();
-    assert!(owner_check(&helper(42, 8788, 41234, Some(HOME_ID)), &CURRENT, &h, live).is_err());
+    assert!(owner_check(&helper(42, 8788, 41234, Some(HOME_ID)), &CURRENT, &h).is_err());
     // Not the daemon binary.
-    assert!(owner_check(&helper(42, 8788, 41234, Some(HOME_ID)), &Binary::NotDaemon("it runs /usr/bin/rg".into()), &home(41234), live).is_err());
+    assert!(owner_check(&helper(42, 8788, 41234, Some(HOME_ID)), &Binary::NotDaemon("it runs /usr/bin/rg".into()), &home(41234)).is_err());
 }
 
-/// A helper from before the stamp: ours only when it forwards to this
-/// daemon, or to a port nobody listens on any more.
+/// A helper from before the stamp is ours only when it forwards to this
+/// very daemon. Forwarding anywhere else (a live daemon, or a dead port:
+/// another home's daemon may only be restarting) proves nothing.
 #[test]
-fn an_unstamped_helper_needs_this_daemons_upstream_or_a_dead_one() {
+fn an_unstamped_helper_is_ours_only_when_it_forwards_to_this_daemon() {
     let g = |up| helper(42, 8788, up, None);
-    let nobody = |_: u16| false;
-    let someone = |_: u16| true;
-    assert!(owner_check(&g(41234), &old_binary(), &home(41234), someone).is_ok(), "forwards to this daemon");
-    assert!(owner_check(&g(41000), &old_binary(), &home(41234), nobody).is_ok(), "its daemon is gone");
-    let live = owner_check(&g(41000), &old_binary(), &home(41234), someone);
-    assert!(live.as_ref().is_err_and(|e| e.contains("another live daemon")), "{live:?}");
-    // Another daemon binary still on disk: another install's, unless it
-    // forwards to this daemon (an install the update moved aside: a bundle
-    // in the Trash or a backup).
-    let elsewhere = Binary::Daemon { state: ExeState::Other("it runs /srv/other/k2-daemon".into()), old: false };
-    assert!(owner_check(&g(41000), &elsewhere, &home(41234), nobody).is_err());
-    assert!(owner_check(&g(41234), &elsewhere, &home(41234), nobody).is_ok(), "moved aside, forwarding here");
-    assert!(owner_check(&g(41234), &CURRENT, &home(41234), nobody).is_ok());
+    assert!(owner_check(&g(41234), &old_binary(), &home(41234)).is_ok(), "forwards to this daemon");
+    assert!(owner_check(&g(41234), &CURRENT, &home(41234)).is_ok());
+    let elsewhere = owner_check(&g(41000), &old_binary(), &home(41234));
+    assert!(elsewhere.as_ref().is_err_and(|e| e.contains("not this daemon's")), "{elsewhere:?}");
+    // This daemon's port unknown: nothing unstamped is provably ours.
+    assert!(owner_check(&g(41234), &old_binary(), &home(0)).is_err());
+    // Another daemon binary still on disk: ours only when it forwards here
+    // (an install the update moved aside: a bundle in the Trash or a backup).
+    let moved = Binary::Daemon { state: ExeState::Other("it runs /srv/other/k2-daemon".into()), old: false };
+    assert!(owner_check(&g(41000), &moved, &home(41234)).is_err());
+    assert!(owner_check(&g(41234), &moved, &home(41234)).is_ok(), "moved aside, forwarding here");
 }
 
 #[test]

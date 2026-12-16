@@ -74,13 +74,14 @@ run 2 "usage: mac-tests.sh [core|daemon]" env K2_JOB_CPUS=7 bash "$M" all
 run 2 "usage: mac-tests.sh [core|daemon]" env K2_JOB_CPUS=7 bash "$M" core daemon
 [ "$(calls)" = 0 ] || no "cargo ran when the script refused"; ok
 
-# core, clean: counts printed, exit 0; cargo got --locked, the three
-# crates and a filter that leaves out exactly the listed k2-node files.
+# core, clean: counts printed, exit 0; cargo got --locked, the four
+# crates (kessel-pty, the PTY host k2-ptyd wraps, too) and a filter that
+# leaves out exactly the listed k2-node files.
 printf '        PASS [   0.010s] (1/5473) k2-core a::b\n------------\n     Summary [ 365.974s] 5473 tests run: 5473 passed (1 slow), 3 skipped\n' > "$FAKE_OUT"
 fresh
 run 0 "mac-tests: core: 5473 run, 5473 passed, 0 failed, 3 skipped" env K2_JOB_CPUS=7 bash "$M" core
 [ "$(calls)" = 1 ] || no "core made $(calls) cargo calls"; ok
-[ "$(sed -n 1,11p "$T/calls/1.args" | tr '\n' ' ')" = "nextest run --locked --no-fail-fast -p k2-core -p k2-ptyd -p k2-node -E " ] || no "cargo arguments: $(tr '\n' ' ' < "$T/calls/1.args")"; ok
+[ "$(sed -n 1,13p "$T/calls/1.args" | tr '\n' ' ')" = "nextest run --locked --no-fail-fast -p k2-core -p kessel-pty -p k2-ptyd -p k2-node -E " ] || no "cargo arguments: $(tr '\n' ' ' < "$T/calls/1.args")"; ok
 [ "$(tail -1 "$T/calls/1.args")" = "not (package(k2-node) & ($(bash "$HERE/scripts/ci/k2-node-mac-tests.sh" filter unwalled)))" ] || no "the filter is not built from the list: $(tail -1 "$T/calls/1.args")"; ok
 grep -qx 'CARGO_BUILD_JOBS=2' "$T/calls/1.env" && grep -qx 'CARGO_PROFILE_TEST_DEBUG=0' "$T/calls/1.env" && grep -qx 'CARGO_PROFILE_DEV_DEBUG=0' "$T/calls/1.env" || no "core's build settings: $(cat "$T/calls/1.env")"; ok
 

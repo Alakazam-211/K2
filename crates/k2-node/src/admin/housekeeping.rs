@@ -84,12 +84,12 @@ impl StuckTrack {
 /// cgroup's `cpu.stat`, or its process group), else from the ledger's pid
 /// (an adopted job before its loop said). `None`: unreadable (a job unit
 /// has pid 0 in the ledger, so the pid alone never reads it).
-pub fn job_cpu_ms(source: Option<&crate::jobstat::Source>, pid: Option<u32>) -> Option<u64> {
+pub fn job_cpu_ms(source: Option<&crate::jobstat::Source>, pid: Option<i64>) -> Option<u64> {
     use crate::jobstat::Source;
     match source {
         Some(Source::Cgroup(d)) => crate::jobstat::read_cgroup(d).cpu_usec.map(|u| u / 1000),
         Some(Source::Group(g)) if *g > 1 => group_cpu_ms(*g),
-        Some(Source::Group(_)) | Some(Source::None) | None => pid.filter(|p| *p > 1).and_then(|p| group_cpu_ms(p as i32)),
+        Some(Source::Group(_)) | Some(Source::None) | None => pid.filter(|p| *p > 1).and_then(|p| i32::try_from(p).ok()).and_then(group_cpu_ms),
     }
 }
 

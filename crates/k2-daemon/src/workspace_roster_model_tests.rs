@@ -139,3 +139,66 @@ fn guard_a_member_can_read_the_roster() {
     assert_eq!(v["workspace"]["id"], pid.as_str(), "{v}");
     assert!(v["sessions"].is_array(), "{v}");
 }
+
+/// A live session running a harness (a `codex` shim that just sleeps), with
+/// no conversation in its argv.
+fn live_harness(cwd: &std::path::Path, bin: &std::path::Path) -> Arc<DaemonPtySession> {
+    let codex = bin.join("codex");
+    k2_core::test_env::write_executable(&codex, "#!/bin/sh\nexec sleep 60\n");
+    DaemonPtySession::spawn(DaemonPtyConfig {
+        session_id: SessionId::new(),
+        cols: 80,
+        rows: 24,
+        cwd: Some(cwd.to_path_buf()),
+        program: Some(codex.to_string_lossy().into_owned()),
+        args: Vec::new(),
+        durable_args: None,
+        env: Default::default(),
+        drain_on_exit: true,
+        label: String::new(),
+        label_source: LabelSource::Pty,
+        sandbox: SandboxSpec::Passthrough,
+        cell_uid: None,
+        overlay: None,
+        survive: false,
+        ptyd_meta: None,
+        isolation: None,
+    })
+    .expect("spawn a live harness session")
+}
+
+/// A heartbeat's key is the same every run (`<workspace>:hb:<name>`), so
+/// its tab row may still hold an earlier run's conversation id. A fresh run
+/// with a bare argv is a new conversation: its roster row never takes that
+/// old id (only a tab reads its conversation from its tab row).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn guard_a_heartbeat_run_never_takes_an_earlier_runs_conversation() {
+    let _db = k2_core::db::scoped_for_test();
+    let scratch = crate::test_support::Scratch::new();
+    let pid = website(&scratch);
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin dir");
+    let key = format!("{pid}:hb:nightly");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO workspace_tab_sessions (project_id, pane_group_id, agent_name, session_id, command, last_seen_at) \
+             VALUES (?1, 'hb-nightly', ?2, 'an-earlier-run', 'codex', unixepoch())",
+            rusqlite::params![pid, key],
+        )
+        .expect("the heartbeat's row from an earlier run");
+    }
+    let run = live_harness(scratch.path(), &bin);
+    crate::v2_session_map::register(key.clone(), run.clone());
+    let roster = workspace_roster(&pid, &RosterOpts::default()).expect("roster");
+    crate::v2_session_map::unregister(&key);
+    run.kill();
+    let row = roster
+        .rows
+        .iter()
+        .find(|r| r.agent_name.as_deref() == Some(key.as_str()))
+        .unwrap_or_else(|| panic!("the heartbeat run is listed: {:?}", roster.rows));
+    assert_eq!(row.role, "heartbeat", "{row:?}");
+    assert_eq!(row.conversation_id, None, "a fresh run's conversation is not known yet: {row:?}");
+}

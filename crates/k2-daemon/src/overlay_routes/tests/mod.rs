@@ -4380,3 +4380,7 @@ mod chatter_sender;
 // thread-reasons-v1: a failed read or post says why, as a key the app words.
 #[path = "thread_reason_tests.rs"]
 mod thread_reason_tests;
+
+// A post made while its chat is paired lands where the Thread moved (0.47.6).
+#[path = "post_rekey_tests.rs"]
+mod post_rekey_tests;

@@ -48,6 +48,7 @@ mod secret_answer;
 use secret_answer::answer_secret_card;
 mod card_meta;
 mod attachment_door;
+mod post_rekey; // a post made while its chat is paired lands where the Thread moved
 pub(crate) mod link_preview_post; // link-preview-v1: `linkPreview` on a post; its picture door
 pub(crate) mod ticket_addr;
 // project-chat-thread-v1: `project:<id>` on the Thread routes, with the
@@ -2028,8 +2029,10 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
         && origin.is_none()
         && request_skin().is_none()
         && crate::admin_agent::provenance::is_agents_person(&resolved.project_id, author.as_ref());
+    post_rekey::before_write();
     let db = k2_core::db::shared();
     let conn = db.lock();
+    let resolved = post_rekey::current(&conn, resolved);
     match overlay::post_thread_keyed(
         &conn,
         &resolved.conversation_id,

@@ -85,8 +85,11 @@ In order, with nothing changed until every check passes:
    installed.
 2. **The server.** The unit is loaded, runs as a normal user (`User=`), from
    `<dir>/k2-daemon`, and is running; K2 at or above 0.46.18 answers its
-   `/boot-status`; no user unit for the daemon competes with the system unit
-   (a server run by a user unit is refused, with the next step);
+   `/boot-status`; no user unit for the daemon competes with the system unit:
+   one that is enabled (an entry in a `*.wants` folder of the user's units)
+   or running refuses the move, a stale file that is neither is left where
+   it is, said, and recorded in `move.json` (`ignoredUserUnits`) (a server
+   run by a user unit is refused, with the next step);
    `/usr/local/bin` and every folder above it are root's alone, and
    `/usr/local/bin/k5` is nothing, a copy of the CLI or a link to the `k5`
    program; `~/.k2` is a real folder and
@@ -128,9 +131,16 @@ In order, with nothing changed until every check passes:
      shell (which puts `~/.local/bin` first) runs K5's CLI too.
 
    The unit file itself is not edited, and no user unit is written.
-5. **Restart, never stop.** `systemctl restart k2-daemon.service`, then the
-   move waits (`--wait`, 300 s by default) for `/boot-status` to say ready,
-   K5, the release's version.
+5. **Restart, never stop.** First each skin gateway is stopped (`k2-daemon
+   --skin-gateway ... --app <id>`, a published `--skin` site's helper: it
+   runs detached and outlives restarts and updates, so without this K5 would
+   re-adopt K2's old one, a deleted binary): its process group, as the
+   daemon user; `move.json` (`skinGateways`) records each one's argv. Then
+   `systemctl restart k2-daemon.service`, and the move waits (`--wait`, 300 s
+   by default) for `/boot-status` to say ready, K5, the release's version,
+   and checks that each gateway runs again from the daemon now at ExecStart
+   (K5 starts it from its `published_services` row). The site's guests sign
+   in again. `--back-to-k2` does the same the other way.
 6. **The home was kept.** `keep-k2-home.json` is there, `~/.k2` is the same
    folder (device and inode) and no `~/.k5` exists.
 

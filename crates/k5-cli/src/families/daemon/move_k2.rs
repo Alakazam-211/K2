@@ -217,7 +217,8 @@ pub fn help() -> String {
        K2's daemon as a normal user (User=), from <dir>/k2-daemon (a daemon
        run by a systemd user unit, install-daemon.sh's, is refused with what
        to do); K2 {SERVER_FROM} or newer answers on its /boot-status; no user unit
-       competes; /usr/local/bin is root's alone; ~/.k2 is a real folder and
+       competes (enabled or running: a stale file is left, said and recorded);
+       /usr/local/bin is root's alone; ~/.k2 is a real folder and
        there is no ~/.k5; nothing of {PRODUCT} is there yet
        (a half-moved server is pointed at its backup); and this is a server by
        {PRODUCT}'s rule (no K2 or {PRODUCT} desktop app, no display, K2's server
@@ -239,8 +240,10 @@ pub fn help() -> String {
        /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI the daemon user owns
        at ~/.local/bin/k2 or ~/.local/bin/{CLI} a link to /usr/local/bin/{CLI}
        (as the daemon user). Each is saved in the backup first.
-    5. Restarts the unit (never stops it) and waits for /boot-status: ready,
-       {PRODUCT}, the release's version.
+    5. Stops each skin gateway (k2-daemon --skin-gateway, a --skin site's
+       helper that outlives restarts), restarts the unit (never stops it),
+       waits for /boot-status: ready, {PRODUCT}, the release's version, and
+       checks each gateway runs again from the new daemon.
     6. Confirms {PRODUCT} kept the home: keep-k2-home.json in
        ~/.local/state/dev.k5.app/, ~/.k2 the same folder (nothing moved or
        linked), no ~/.k5.

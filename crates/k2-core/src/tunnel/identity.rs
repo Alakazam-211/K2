@@ -279,7 +279,7 @@ fn reconcile_locked(
                     current.subdomain
                 );
                 if let Err(e) = connector::stop(&why) {
-                    steps.push(IdentityStep::failed("tunnel", format!("stop old tunnel: {e}")));
+                    steps.push(IdentityStep::failed("tunnel", format!("stop the old connection: {e}")));
                     error = Some(e);
                 }
             }
@@ -289,8 +289,8 @@ fn reconcile_locked(
                 Ok(st) => steps.push(IdentityStep::ok(
                     "tunnel",
                     match st.public_url.as_deref() {
-                        Some(url) => format!("tunnel connected as {url}"),
-                        None => "tunnel connected".to_string(),
+                        Some(url) => format!("connected as {url}"),
+                        None => "connected".to_string(),
                     },
                 )),
                 Err(e) => {
@@ -325,7 +325,7 @@ fn reconcile_locked(
             } else {
                 "this device's tunnel identity was released"
             };
-            steps.push(IdentityStep::ok("tunnel", format!("tunnel stays off: {why}")));
+            steps.push(IdentityStep::ok("tunnel", format!("the connection stays off: {why}")));
         } else {
             steps.push(IdentityStep::ok(
                 "tunnel",
@@ -551,8 +551,8 @@ pub fn switch_subdomain(
         }
         None => {
             return Err(format!(
-                "switching to {} needs its tunnel token (pick it from your subdomains under Address in \
-                 Settings → Network → Tunnel, or pass --token)",
+                "switching to {} needs its tunnel token (pick it from your subdomains under Handle in \
+                 Settings → Network → Server handle, or pass --token)",
                 host_of(&label)
             ))
         }
@@ -612,7 +612,7 @@ pub fn switch_subdomain(
             let back = reconcile_locked(&failed_identity, was_running, daemon_port, bin);
             let detail = if back.ok {
                 match non_empty(&previous.subdomain) {
-                    Some(old) if was_running => format!("restored {} and its tunnel", host_of(&old)),
+                    Some(old) if was_running => format!("restored {} and its connection", host_of(&old)),
                     Some(old) => format!("restored {}", host_of(&old)),
                     None => "restored the previous (empty) tunnel config".to_string(),
                 }

@@ -194,7 +194,7 @@ pub(crate) fn map_ptr_cp_response(resp: &DnsHttpResponse) -> CliResponse {
         401 => err_json(
             "401 Unauthorized",
             "unauthorized",
-            "tunnel token rejected by PTR API — sign in to your account in Settings → Network → Tunnel again".into(),
+            "tunnel token rejected by PTR API — sign in to your account in Settings → Network → Server handle again".into(),
         ),
         404 => {
             // k2.dev answers JSON 404 (`route_missing`, or a servers-row
@@ -686,7 +686,7 @@ pub(crate) fn handle_ptr_set_with(
                     "401 Unauthorized",
                     "unpaired",
                     format!(
-                        "no tunnel token in ~/.k2/tunnel.json — sign in to your account in Settings → Network → Tunnel \
+                        "no tunnel token in ~/.k2/tunnel.json — sign in to your account in Settings → Network → Server handle \
                          before ptr set ({e})"
                     ),
                 )

@@ -35,7 +35,7 @@ pub const STOP_REASON: &str = "no_names: the provider released this server's nam
 /// Why a start is refused while the names are released.
 pub const BLOCKED: &str = "this server's provider released its names, so its tunnel stays \
      stopped and serves nothing. Nothing was deleted: if the names come back, it starts \
-     again by itself. To leave for good, unpair this server in Settings → Network → Tunnel";
+     again by itself. To leave for good, unpair this server in Settings → Network → Server handle";
 
 /// Whether the box acts on released names now: the held state is
 /// `none` and the names switch is on for `cfg`. Loads the stored names

@@ -590,7 +590,7 @@ pub(crate) fn send_remote(
         return Err(VaultError::new(
             "federation_off",
             422,
-            concat!("\"Connect agents across servers\" is off on this server: turn it on in Settings → Network → Tunnel → Policies (or ", cli_name!(), " fed enable), then pair with that server (", cli_name!(), " fed pair)"),
+            concat!("\"Connect agents across servers\" is off on this server: turn it on in Settings → Network → Server handle → Policies (or ", cli_name!(), " fed enable), then pair with that server (", cli_name!(), " fed pair)"),
         )
         .into());
     }
@@ -795,7 +795,7 @@ pub(crate) fn send_remote(
 /// A pinned, Trusted peer by the host the caller typed.
 fn trusted_peer(host: &str) -> Result<FederationPeer, VaultError> {
     if !federation::enabled() {
-        return Err(VaultError::new("federation_off", 422, "\"Connect agents across servers\" is off on this server: turn it on in Settings → Network → Tunnel → Policies, then pair a server"));
+        return Err(VaultError::new("federation_off", 422, "\"Connect agents across servers\" is off on this server: turn it on in Settings → Network → Server handle → Policies, then pair a server"));
     }
     let store = PeerStore::load().map_err(|e| VaultError::internal(format!("peer store: {e}")))?;
     let peer = crate::federation_routes::find_peer_for_user_host(store.list(), host, |_| true)

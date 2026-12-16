@@ -24,7 +24,7 @@ function okReport(overrides: Partial<TunnelSwitchReport> = {}): TunnelSwitchRepo
       { step: 'config', ok: true, detail: 'bound rig1-mac.k2.dev (was afs.k2.dev)' },
       { step: 'listener', ok: true, detail: 'stopped the encrypted listener and certificate renewer for afs.k2.dev' },
       { step: 'certificate', ok: true, detail: 'certificate and encrypted listener ready for rig1-mac.k2.dev (port 50123)' },
-      { step: 'tunnel', ok: true, detail: 'tunnel connected as https://rig1-mac.k2.dev' },
+      { step: 'tunnel', ok: true, detail: 'connected as https://rig1-mac.k2.dev' },
     ],
     rolledBack: false,
     ...overrides,
@@ -124,7 +124,7 @@ describe('runTunnelSwitch', () => {
       steps: [
         { step: 'config', ok: true, detail: 'bound rig1-mac.k2.dev (was afs.k2.dev)' },
         { step: 'certificate', ok: false, detail: 'cert broker rejected the tunnel token (invalid_token): bad' },
-        { step: 'rollback', ok: true, detail: 'restored afs.k2.dev and its tunnel' },
+        { step: 'rollback', ok: true, detail: 'restored afs.k2.dev and its connection' },
       ],
     })
     const out = await runTunnelSwitch(

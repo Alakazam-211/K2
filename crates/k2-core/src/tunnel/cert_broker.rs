@@ -183,7 +183,7 @@ impl std::fmt::Display for BrokerError {
             BrokerError::InvalidToken(d) => write!(
                 f,
                 "cert broker rejected the tunnel token (invalid_token): {d} — \
-                 pick your subdomain again under Address in Settings → Network → Tunnel to refresh it"
+                 pick your subdomain again under Handle in Settings → Network → Server handle to refresh it"
             ),
             BrokerError::SubdomainNotOwned(d) => write!(
                 f,
@@ -439,8 +439,8 @@ pub fn provision_via_broker(subdomain: &str) -> Result<(String, String), BrokerE
     let token = cfg.token;
     if token.trim().is_empty() {
         return Err(BrokerError::InvalidToken(
-            "no tunnel bearer token in ~/.k2/tunnel.json (pick a subdomain under Address in \
-             Settings → Network → Tunnel first)"
+            "no tunnel bearer token in ~/.k2/tunnel.json (pick a subdomain under Handle in \
+             Settings → Network → Server handle first)"
                 .to_string(),
         ));
     }

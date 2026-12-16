@@ -200,7 +200,7 @@ fn empty_pair_err() -> String {
     } else {
         concat!("can't federate: peer has no ", login_name!(), " tunnel subdomain \
          (fail-closed — unroutable without <subdomain>.k2.dev). \
-         Each side needs an address under Settings → Network → Tunnel \
+         Each side needs a server handle under Settings → Network → Server handle \
          (or k2.dev/dashboard) before Pair — or pass --url / baseUrl for LAN")
             .to_string()
     }

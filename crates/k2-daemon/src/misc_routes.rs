@@ -2865,7 +2865,7 @@ pub fn handle_subdomain_refresh() -> CliResponse {
     let primary = cfg.subdomain.trim().to_string();
     let token = cfg.token.trim().to_string();
     if primary.is_empty() || token.is_empty() {
-        return CliResponse::bad_request("tunnel not configured");
+        return CliResponse::bad_request("this server has no handle yet: choose one in Settings → Network → Server handle");
     }
     match k2_core::tunnel::subdomains::refresh_once(&primary, &token) {
         Ok((_, changed)) => CliResponse::ok_json(
@@ -3624,7 +3624,7 @@ mod subdomain_attribution_route_tests {
             let resp = handle_subdomain_refresh();
             assert_eq!(resp.status, "400 Bad Request", "body={}", resp.body);
             let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
-            assert_eq!(v["error"], serde_json::json!("tunnel not configured"));
+            assert_eq!(v["error"], serde_json::json!("this server has no handle yet: choose one in Settings → Network → Server handle"));
 
             // A config with a subdomain but NO token is still unconfigured.
             let cfg = k2_core::tunnel::TunnelConfig {
@@ -3635,7 +3635,7 @@ mod subdomain_attribution_route_tests {
             let resp = handle_subdomain_refresh();
             assert_eq!(resp.status, "400 Bad Request", "body={}", resp.body);
             let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
-            assert_eq!(v["error"], serde_json::json!("tunnel not configured"));
+            assert_eq!(v["error"], serde_json::json!("this server has no handle yet: choose one in Settings → Network → Server handle"));
         });
     }
 

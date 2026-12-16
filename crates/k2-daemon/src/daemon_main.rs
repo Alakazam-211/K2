@@ -2910,7 +2910,7 @@ fn maybe_autostart_tunnel(daemon_port: u16) {
         if !cfg.enabled {
             log_debug!(
                 "[daemon/tunnel] auto-start skipped: tunnel is disabled (persisted) — \
-                 turn it on again with `{CLI_NAME} tunnel enable` or Settings → Network → Tunnel"
+                 turn it on again with `{CLI_NAME} tunnel enable` or Settings → Network → Server handle"
             );
             return;
         }

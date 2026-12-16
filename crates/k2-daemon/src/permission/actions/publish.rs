@@ -43,7 +43,7 @@ pub(crate) const CLAIM_ROUTE: &str = "/cli/publish/subdomain/claim";
 pub(crate) const PIN_FORM: CardForm = CardForm { id: "publish-pin", refusal: "pin_form_first" };
 pub(crate) const PIN_FORM_FIRST: &str = PIN_FORM.refusal;
 
-const SETTINGS: SettingsRef = SettingsRef { page: "k2-connect", path: "Settings → Network → Tunnel → Addresses" };
+const SETTINGS: SettingsRef = SettingsRef { page: "k2-connect", path: "Settings → Network → Server handle → Addresses" };
 
 const LABEL_ONLY: &[ParamSpec] = &[ParamSpec { key: "label", kind: ParamKind::Site, required: true, list: false, choices: &[] }];
 const LABEL_REASON: &[ParamSpec] = &[

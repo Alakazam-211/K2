@@ -22,9 +22,9 @@ pub const AGENT_RECORD_TYPES: &[&str] = &["A", "AAAA", "CNAME", "TXT", "MX", "SR
 /// Teaching text when the DNS-manage toggle is off for the caller's workspace.
 /// Canonical owner path (must match `cli/k2` `DNS_GATED_HINT` / `k2 dns --help`
 /// exit-3 prose — GH#32). Product UI: the server-wide switch under Settings →
-/// Network → Tunnel → Policies, per workspace on its Permissions tab (DNS).
+/// Network → Server handle → Policies, per workspace on its Permissions tab (DNS).
 pub const DNS_DENIED_HINT: &str = "this agent isn't allowed to manage DNS — \
-Settings → Network → Tunnel → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → \
+Settings → Network → Server handle → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → \
 <workspace> → Permissions → DNS → \"Let this agent manage DNS\".";
 
 /// Teaching text when a local envelope check rejects the request.

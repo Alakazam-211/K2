@@ -738,13 +738,13 @@ impl std::fmt::Display for SpawnBlock {
             SpawnBlock::Disabled => write!(
                 f,
                 "tunnel is disabled on this device (persisted in tunnel.json) — \
-                 turn it on again with `{CLI_NAME} tunnel enable` or Settings → Network → Tunnel → Status"
+                 turn it on again with `{CLI_NAME} tunnel enable` or Settings → Network → Server handle → Status"
             ),
             SpawnBlock::Released => write!(
                 f,
                 "this device's tunnel identity was released (unpaired) — it can no \
                  longer claim its old subdomain; sign in to your account again in \
-                 Settings → Network → Tunnel to mint a fresh identity"
+                 Settings → Network → Server handle to mint a fresh identity"
             ),
             SpawnBlock::Unreadable(e) => write!(f, "tunnel state unreadable: {e}"),
             SpawnBlock::Airgap => write!(f, "{}", crate::airgap::TEACHING),
@@ -1455,8 +1455,8 @@ pub fn start(
     }
     if !cfg.is_connectable() {
         return Err(
-            "tunnel not configured: pick one of your subdomains under Address in \
-             Settings → Network → Tunnel first (picking it binds its access token; \
+            "tunnel not configured: pick one of your subdomains under Handle in \
+             Settings → Network → Server handle first (picking it binds its access token; \
              no token in ~/.k2/tunnel.json)"
                 .to_string(),
         );

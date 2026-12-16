@@ -2024,7 +2024,7 @@ pub fn handle_send_user_tray(
 ) -> CliResponse {
     if !federation::enabled() {
         return CliResponse::bad_request(
-            concat!("\"Connect agents across servers\" is off on this server — turn it on (Settings → Network → Tunnel → Policies, or ", cli_name!(), " fed enable) and pair first (", cli_name!(), " fed pair-request)"),
+            concat!("\"Connect agents across servers\" is off on this server — turn it on (Settings → Network → Server handle → Policies, or ", cli_name!(), " fed enable) and pair first (", cli_name!(), " fed pair-request)"),
         );
     }
     if agent.trim().is_empty() || host.trim().is_empty() {

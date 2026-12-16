@@ -94,7 +94,7 @@ pub fn select_challenge(binding: &DomainBinding, hostname: &str) -> Result<Chall
         if crate::dns::proxy::tunnel_bearer_token().is_err() {
             return Err(
                 concat!("DNS-01 needs a Connect tunnel token to plant TXT via ", cli_name!(), " dns — \
-sign in to your account in Settings → Network → Tunnel, or point the name here and use HTTP-01/:80 or TLS-ALPN/:443")
+sign in to your account in Settings → Network → Server handle, or point the name here and use HTTP-01/:80 or TLS-ALPN/:443")
                     .into(),
             );
         }

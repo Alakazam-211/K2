@@ -410,8 +410,8 @@ pub fn handle(body: &[u8], principal: Option<&HookPrincipal>) -> CliResponse {
         Err(ProxyError::NoToken) => err(
             "400 Bad Request",
             "no_token",
-            concat!("no tunnel token on this device — pick your subdomain under Address in \
-             Settings → Network → Tunnel (or run '", cli_name!(), " tunnel start') first"),
+            concat!("no tunnel token on this device — pick your subdomain under Handle in \
+             Settings → Network → Server handle (or run '", cli_name!(), " tunnel start') first"),
         ),
         Err(ProxyError::Unreachable(m)) => err("502 Bad Gateway", "unreachable", m),
     }

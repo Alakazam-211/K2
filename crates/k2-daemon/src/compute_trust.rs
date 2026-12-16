@@ -1928,7 +1928,7 @@ pub(crate) fn trusted_peer(host: &str) -> R<FederationPeer> {
         return Ok(p);
     }
     if !federation::enabled() {
-        return Err(no("federation_off", 422, "\"Connect agents across servers\" is off on this server (Settings → Network → Tunnel → Policies); turn it on and pair with the machine's server first"));
+        return Err(no("federation_off", 422, "\"Connect agents across servers\" is off on this server (Settings → Network → Server handle → Policies); turn it on and pair with the machine's server first"));
     }
     let store = PeerStore::load().map_err(db_err)?;
     let by_host = || {

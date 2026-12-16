@@ -3,7 +3,7 @@
 //!
 //! The tunnel is already stopped and nothing was deleted. The card says so
 //! and offers one thing: unpair this server, the same release as Settings →
-//! Network → Tunnel (`POST /cli/tunnel/release`). It never unpairs by
+//! Network → Server handle (`POST /cli/tunnel/release`). It never unpairs by
 //! itself, and it offers no way to keep serving a released name. Posted
 //! like the other daemon cards ([`crate::overlay_routes::present_action_card`],
 //! one waiting at a time); with no Thread anywhere, an owner ticket instead.
@@ -35,7 +35,7 @@ pub(crate) const PROMPT: &str = "The provider withdrew this server's names, so i
 /// The owner ticket's body when no workspace has a Thread.
 pub(crate) fn ticket_body() -> String {
     format!(
-        "{PROMPT}\n\nTo unpair: Settings → Network → Tunnel → Unpair in {PRODUCT_NAME}, or {CLI_NAME} tunnel release --confirm."
+        "{PROMPT}\n\nTo unpair: Settings → Network → Server handle → Advanced → Release in {PRODUCT_NAME}, or {CLI_NAME} tunnel release --confirm."
     )
 }
 
@@ -176,17 +176,17 @@ pub(crate) fn run_card_with(
         return Err(format!("'{answer}' isn't an answer to this card"));
     }
     if !crate::session_author::is_owner_token(by) {
-        return Err("Only the owner can unpair this server (Settings → Network → Tunnel).".into());
+        return Err("Only the owner can unpair this server (Settings → Network → Server handle).".into());
     }
     let cfg = k2_core::tunnel::config::load()?;
     if !k2_core::tunnel::names_release::released(&cfg) {
         return Err(
-            "This server's names are back and it serves again, so nothing was unpaired. To unpair anyway: Settings → Network → Tunnel."
+            "This server's names are back and it serves again, so nothing was unpaired. To unpair anyway: Settings → Network → Server handle."
                 .into(),
         );
     }
     let report = release()?;
-    Ok(json!({ "message": "Unpaired. To use this server again, pair it in Settings → Network → Tunnel.", "release": report }))
+    Ok(json!({ "message": "Unpaired. To use this server again, pair it in Settings → Network → Server handle.", "release": report }))
 }
 
 /// The release itself, on its own thread: it may make a blocking HTTP call

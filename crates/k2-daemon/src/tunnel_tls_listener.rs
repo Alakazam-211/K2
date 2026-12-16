@@ -612,7 +612,7 @@ fn ensure_spawned_blocking(handle: tokio::runtime::Handle, http_port: u16) -> Re
     if subdomain.is_empty() {
         return Err(format!(
             "cannot stand up the E2E HTTPS listener: no subdomain configured in \
-             ~/.k2/tunnel.json — pick a subdomain under Address in Settings → Network → Tunnel \
+             ~/.k2/tunnel.json — pick a subdomain under Handle in Settings → Network → Server handle \
              first (the cert SANs need <sub>.{})",
             k2_core::hosts::ZONE
         ));

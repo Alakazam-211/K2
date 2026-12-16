@@ -830,7 +830,7 @@ pub fn connections(
 /// Teaching text when an agent is denied connection mutate (add/remove).
 /// Canonical owner path — must match CLI exit-3 prose / Settings labels.
 pub const CONNECTIONS_MUTATE_DENIED_HINT: &str = "this agent isn't allowed to create or remove \
-connections — Owner can turn on: Settings → Network → Tunnel → Policies → \"Agents can add connections\" \
+connections — Owner can turn on: Settings → Network → Server handle → Policies → \"Agents can add connections\" \
 (or Settings → Workspaces / Agents → <workspace> → Connections → \"Let this agent add connections\").";
 
 /// Same as [`connections`] but with an explicit actor-privilege bit.

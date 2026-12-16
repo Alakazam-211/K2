@@ -353,7 +353,7 @@ pub fn handle_refresh(params: &HashMap<String, String>) -> CliResponse {
     });
     if !checked {
         body["hint"] = serde_json::json!(
-            "no tunnel token on this server — sign in to your account in Settings → Network → Tunnel, then check again"
+            "no tunnel token on this server — sign in to your account in Settings → Network → Server handle, then check again"
         );
     }
     if single.is_some() {

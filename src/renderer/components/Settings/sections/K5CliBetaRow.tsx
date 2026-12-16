@@ -6,6 +6,7 @@ import { ActionNote, useActionNote, type ActionNoteState } from './ActionNote'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { BRAND_ID, CLI_NAME } from '@/lib/brand'
 import type { ServerScope } from '@/kessel/server-scope'
+import { activeHostKey, useConnectHostStore } from '@/stores/connect-host'
 
 // The owner's switch for the k5 program on the FOCUSED server (`GET`/`POST
 // /cli/k5-cli`, the `k5CliBeta` setting): on, the k2 and k5 commands there
@@ -14,17 +15,31 @@ import type { ServerScope } from '@/kessel/server-scope'
 // these rows only show and flip it. The route answers the owner only, so
 // anyone else (and a server from before the switch) sees nothing.
 //
-// Two faces, by brand:
+// Two faces, by brand ([`k5CliFaceFor`]):
 // - Brand k5 (0.47.6): the k5 program is how the commands work (the daemon
 //   turns it on by default there). Settings → General → Advanced has one
 //   plain row, "Use the old k2 shell script": the same switch the other way
 //   round (on = the script).
-// - Every other brand (brand k2): Advanced → its own "Early features" card,
-//   "New k5 command (Beta)", off by default, as before.
+// - Brand k2: Advanced → its own "Early features" card, "New k5 command
+//   (Beta)", off by default, as before.
+// Any other brand (a partner's, k5-preview) shows neither: its command is
+// its own, and its words are not ours. Either face also hides itself for a
+// server that says the switch is fixed (a build with no shell script).
+
+/** Which face of the k5 switch a brand shows: `beta` (brand k2), `script`
+ *  (brand k5), or none. */
+export function k5CliFaceFor(brandId: string): 'beta' | 'script' | null {
+  if (brandId === 'k2') return 'beta'
+  if (brandId === 'k5') return 'script'
+  return null
+}
+
+/** This build's face of the k5 switch. */
+export const K5_CLI_FACE: 'beta' | 'script' | null = k5CliFaceFor(BRAND_ID)
 
 /** Brand k5: the k5 program is the default, and the switch shows as the
- *  fallback to the shell script. Every other brand: the Beta switch. */
-export const K5_CLI_IS_DEFAULT: boolean = BRAND_ID === 'k5'
+ *  fallback to the shell script. */
+export const K5_CLI_IS_DEFAULT: boolean = K5_CLI_FACE === 'script'
 
 /** The Beta switch's words; it carries a Beta tag on screen. */
 export const K5_CLI_NAME = 'New k5 command'
@@ -78,9 +93,13 @@ function useK5CliSwitch(
   const [state, setState] = useState<K5CliState | null>(null)
   const [busy, setBusy] = useState(false)
   const { note, done, failed, clear } = useActionNote()
+  // The window's server: a switch in Settings keeps the page mounted, and
+  // `scope` (the primary scope) is the same object for every server.
+  const hostKey = useConnectHostStore((s) => activeHostKey(s.activeHost))
 
   useEffect(() => {
     let cancelled = false
+    setState(null)
     void (async () => {
       try {
         const s = readK5CliState(await daemonCliGet<unknown>(scope, 'k5-cli'))
@@ -93,7 +112,7 @@ function useK5CliSwitch(
     return () => {
       cancelled = true
     }
-  }, [scope])
+  }, [scope, hostKey])
 
   const flip = async (next: boolean): Promise<void> => {
     if (busy) return
@@ -118,7 +137,10 @@ const BETA_WORDS = {
 }
 
 const SCRIPT_WORDS = {
-  done: (s: K5CliState) => (s.on ? 'Off. The commands run the k5 program.' : 'On. The commands run the shell script.'),
+  // Back on the k5 program: say it runs only when the server says so (else
+  // the status line under the switch says why it still runs the script).
+  done: (s: K5CliState) =>
+    !s.on ? 'On. The commands run the shell script.' : s.runs === 'binary' ? 'Off. The commands run the k5 program.' : 'Off.',
   failed: (next: boolean) => (next ? 'Couldn’t switch back to the k5 program.' : 'Couldn’t switch to the shell script.'),
 }
 
@@ -143,7 +165,7 @@ function StatusAndNote({ status, note }: { status: string | null; note: ActionNo
  *  "Early features" card. Off by default. */
 export function K5CliBetaRow({ scope }: { scope: ServerScope }): React.JSX.Element | null {
   const { state, busy, flip, note } = useK5CliSwitch(scope, BETA_WORDS)
-  if (!state) return null
+  if (!state || state.fixed) return null
 
   const status = k5CliStatusLine(state, false)
   return (

@@ -5,6 +5,7 @@ import { Button, Callout } from '@/components/ui'
 import { SettingRow } from '../controls/SettingControls'
 import { useToastStore } from '@/stores/toast'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { isWebClient } from '@/lib/is-web'
 
 // Brand k5 (0.47.6): the command needs no install and no version to watch.
 // The app and the daemon put it on PATH at every start with no prompt
@@ -40,31 +41,50 @@ export function cliPathGap(status: CliPathStatus | null): { line: string; canAdd
   return { line: "New Terminal windows won't find it.", canAdd: true }
 }
 
+/** The hosted web client has no command to put on PATH (its tauri shim
+ *  answers every status as missing): no row there. */
 export function CliPathRow({ primary }: { primary: boolean }): React.JSX.Element | null {
+  return isWebClient() ? null : <CliPathRowDesktop primary={primary} />
+}
+
+function CliPathRowDesktop({ primary }: { primary: boolean }): React.JSX.Element | null {
   const [status, setStatus] = useState<CliPathStatus | null>(null)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const check = useCallback(async (): Promise<void> => {
+  const read = useCallback(async (): Promise<CliPathStatus | null> => {
     try {
-      setStatus(await invoke<CliPathStatus>('cli_install_status'))
+      return await invoke<CliPathStatus>('cli_install_status')
     } catch (e) {
-      // Can't tell (a web client, an app from before the command): no row.
+      // Can't tell (an app from before the command): no row.
       console.warn('[cli]', e)
-      setStatus(null)
+      return null
     }
   }, [])
 
   useEffect(() => {
-    void check()
-  }, [check])
+    let cancelled = false
+    void read().then((s) => {
+      if (!cancelled) setStatus(s)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [read])
 
   const add = useCallback(async () => {
     setAdding(true)
     setError(null)
     try {
       await invoke('cli_install')
-      await check()
+      const next = await read()
+      setStatus(next)
+      if (cliPathGap(next)) {
+        // The install ran but changed nothing a new window sees (a distro
+        // package's copy, say): say so, never a success.
+        setError("New Terminal windows still won't find it.")
+        return
+      }
       useToastStore
         .getState()
         .addToast(`Added the ${CLI_NAME} command to your PATH. Open a new Terminal window to use it.`, 'success', 5000)
@@ -73,7 +93,7 @@ export function CliPathRow({ primary }: { primary: boolean }): React.JSX.Element
     } finally {
       setAdding(false)
     }
-  }, [check])
+  }, [read])
 
   const gap = cliPathGap(status)
   if (!gap && !error) return null

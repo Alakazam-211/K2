@@ -5,7 +5,7 @@
 // so links and search results land on the same rows as before.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) => {
@@ -233,10 +233,47 @@ describe('Settings → General tabs', () => {
     }
   })
 
-  it('the switch shows unless the server says Windows (an older server that says nothing keeps it)', () => {
+  it('the switch shows once the server has said, unless it says Windows (an older server that cannot say keeps it)', () => {
     expect(agentsSurviveRestartsOffered('windows')).toBe(false)
     expect(agentsSurviveRestartsOffered('macos')).toBe(true)
     expect(agentsSurviveRestartsOffered('linux')).toBe(true)
     expect(agentsSurviveRestartsOffered(null)).toBe(true)
+    // Not yet answered: nothing, so a Windows server never flashes it.
+    expect(agentsSurviveRestartsOffered(undefined)).toBe(false)
+  })
+
+  // Switching servers in Settings keeps this page mounted: what Advanced
+  // shows (the server's OS, the k5 switch) must be read again from the new
+  // server, never kept from the old one.
+  it('a live server switch reads the new server: its OS and its k5 switch', async () => {
+    routes.answers['fs/info'] = { home: '/home/pat', separator: '/', os: 'linux' }
+    routes.answers['k5-cli'] = { on: true, runs: 'binary', note: null }
+    mount(as('owner'))
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+    await settle()
+    expect(has('general.agents-survive-restarts')).toBe(true)
+    const label = K5_CLI_IS_DEFAULT ? SHELL_SCRIPT_LABEL : K5_CLI_LABEL
+    const before = K5_CLI_IS_DEFAULT ? 'false' : 'true'
+    expect((await screen.findByRole('switch', { name: label })).getAttribute('aria-checked')).toBe(before)
+
+    const remote: ConnectHost = {
+      id: 'id-win',
+      label: 'Win box',
+      hostname: 'win.example.dev',
+      port: 443,
+      secure: true,
+      username: 'sam',
+      token: 'tok',
+      remember: true,
+      lastConnectedAt: null,
+    }
+    routes.answers['fs/info'] = { home: 'C:\\Users\\sam', separator: '\\', os: 'windows' }
+    routes.answers['k5-cli'] = { on: false, runs: 'script', note: null }
+    act(() => useConnectHostStore.setState({ activeHost: remote, hosts: [remote], serverVersion: '0.47.6', serverProtocol: 1 }))
+    await settle()
+    await settle()
+    expect(has('general.agents-survive-restarts')).toBe(false)
+    const after = K5_CLI_IS_DEFAULT ? 'true' : 'false'
+    await waitFor(() => expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe(after))
   })
 })

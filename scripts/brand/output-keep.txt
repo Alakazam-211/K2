@@ -50,3 +50,4 @@ keep	(?<=\()k2(?= = )	a suite App's variant k2 (k2 | standalone): the value its 
 keep	^\s*k2(?= for a drain\))	who closed a request early: the request log stores client, app or k2 (a drain), a value the same in every brand
 keep	(?<=const )k2(?= = fromEnv\(\))	the variable an App's server code names in the App SDK example (k2.asGuest(...) after it): code, the same in every brand
 keep	(?<![A-Za-z0-9_])k2-\$\$	a Wayland socket's name in a compute job's shell example (weston --socket, WAYLAND_DISPLAY): a file name the example's programs read
+keep	(?<=the old )k2(?= shell script)	the k5 program's fallback by its Settings label in brand k5 ("Use the old k2 shell script"): the shell script's own file name, cli/k2, in every brand (brand_text K5_CLI_DEFAULT_WORDS)

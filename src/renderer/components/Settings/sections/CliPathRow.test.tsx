@@ -13,7 +13,10 @@ const tauri = vi.hoisted(() => ({
   statusError: null as Error | null,
   after: null as unknown,
   installError: null as Error | null,
+  web: false,
 }))
+
+vi.mock('@/lib/is-web', () => ({ isWebClient: () => tauri.web }))
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) => {
@@ -58,6 +61,7 @@ beforeEach(() => {
   tauri.statusError = null
   tauri.after = found
   tauri.installError = null
+  tauri.web = false
   useToastStore.setState({ toasts: [] })
 })
 afterEach(cleanup)
@@ -121,6 +125,26 @@ describe('CliPathRow', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add to PATH' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('is a folder, so it was left alone'))
     expect(rowEl()).not.toBeNull()
+  })
+
+  // The hosted web client's tauri shim answers cli_install_status with
+  // {installed: false} and cli_install with null: no row there, nothing asked.
+  it('the web client draws nothing and asks nothing', async () => {
+    tauri.web = true
+    tauri.status = { installed: false }
+    const { container } = render(<CliPathRow primary />)
+    await settle()
+    expect(container.innerHTML).toBe('')
+    expect(tauri.calls).toEqual([])
+  })
+
+  it('an add that leaves new Terminal windows still without it says so, never a success toast', async () => {
+    tauri.status = unlinked
+    tauri.after = unlinked
+    render(<CliPathRow primary />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to PATH' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain("New Terminal windows still won't find it"))
+    expect(useToastStore.getState().toasts).toEqual([])
   })
 
   it('a shell the app cannot set PATH for: the line says what to do, with no button', async () => {

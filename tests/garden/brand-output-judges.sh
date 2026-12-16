@@ -99,7 +99,8 @@ done
 # ({clients}) is not one.
 for line in 'Run {cli} app list' 'from a terminal outside {product}' '"hint": "{cli} x"' 'a {cli}{product} b' \
     'Tell {company} about it.' 'a tunnel through {login}' '"description": "{login} Pro"' \
-    'email {contact_email} instead' '"description": "curl -fsSL {repo}/releases/x.sh"'; do
+    'email {contact_email} instead' '"description": "curl -fsSL {repo}/releases/x.sh"' \
+    '  cli status [--json]   The native `xy` program{k5_cli_help}' '"description": "Answered by the binary. {k5_cli_sentence}"'; do
     run d "$line"
     [ "$rc" = 1 ] && [ "$(hits d)" = 1 ] && [ "$(hits a)" = 0 ] && [ "$(hits b)" = 0 ] && [ "$(hits c)" = 0 ] || die "judge d on $line: $err"; ok
     case "$err" in *"FAILED (d)"*"the slot {"*) ;; *"the slot {"*"FAILED (d)"*) ;; *) die "judge d's line on $line: $err" ;; esac; ok

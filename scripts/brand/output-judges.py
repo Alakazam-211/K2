@@ -262,7 +262,7 @@ def corpus_files(corpus):
 
 # The slots a template carries (k2_core::brand::CLI_SLOT, PRODUCT_SLOT), and
 # the brand slots of the CLI's pages (crates/k2-brand/src/brand_text.rs).
-SLOTS = ("{cli}", "{product}", "{company}", "{login}", "{contact_email}", "{repo}", "{downloads}", "{k5_cli_beta}", "{k5_cli_switch}", "{k5_cli_sentence}")
+SLOTS = ("{cli}", "{product}", "{company}", "{login}", "{contact_email}", "{repo}", "{downloads}", "{k5_cli_help}", "{k5_cli_sentence}")
 COMMAND_LEAD = re.compile(r"(^\s*|(Usage:|usage:|\brun|\bRun|\btry|\bTry|\$)\s+)[`'\"]?$")
 FLAG_AFTER = re.compile(r" (--?[a-z]|<|\[|…|\.\.\.)")
 # A gap between a table's columns: two or more spaces inside a line.

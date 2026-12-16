@@ -47,6 +47,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import {
   K5_CLI_IS_DEFAULT,
   K5_CLI_LABEL,
+  k5CliFaceFor,
   K5CliBetaRow,
   k5CliStatusLine,
   readK5CliState,
@@ -128,6 +129,22 @@ describe('New k5 command (Beta)', () => {
     }
   })
 
+  // A server whose build has no shell script (a partner's, cli.no_bash)
+  // answers {on: true, fixed: true}: there is nothing to turn on or off.
+  it('no card for a server whose switch is fixed (no shell script)', async () => {
+    h.answer = { on: true, runs: 'binary', fixed: true }
+    const { container } = render(<K5CliBetaRow scope={primaryScope()} />)
+    await waitFor(() => expect(h.gets).toEqual(['k5-cli']))
+    await Promise.resolve()
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('which face each brand shows: the Beta switch in k2, the shell script in k5, none in any other', () => {
+    expect(k5CliFaceFor('k2')).toBe('beta')
+    expect(k5CliFaceFor('k5')).toBe('script')
+    for (const b of ['xy', 'k5-preview', 'acme']) expect(k5CliFaceFor(b), b).toBeNull()
+  })
+
   it('reads the answer strictly', () => {
     expect(readK5CliState({ on: true, runs: 'binary' })).toEqual({ on: true, runs: 'binary', note: null })
     expect(readK5CliState({ on: true, runs: 'binary', fixed: true }).fixed).toBe(true)
@@ -190,6 +207,18 @@ describe('Use the old k2 shell script (brand k5)', () => {
     expect(screen.getByTestId('k5-cli-status').textContent).toMatch(/command still runs the shell script: this release has no k5 program\.$/)
     expect(k5CliStatusLine({ on: true, runs: 'binary' }, true)).toBeNull()
     expect(k5CliStatusLine({ on: false, runs: 'script', note: null }, true)).toBeNull()
+  })
+
+  it('back on the k5 program where the server still runs the script: the note never says it runs the k5 program', async () => {
+    h.answer = { on: false, runs: 'script', note: null }
+    h.postAnswer = { on: true, runs: 'script', note: 'this release has no k5 program', links: [] }
+    render(<ShellScriptRow scope={primaryScope()} />)
+    await waitFor(() => expect(scriptSw().getAttribute('aria-checked')).toBe('true'))
+    fireEvent.click(scriptSw())
+    await waitFor(() => expect(scriptSw().getAttribute('aria-checked')).toBe('false'))
+    expect(screen.queryByText('Off. The commands run the k5 program.')).toBeNull()
+    expect(screen.getByText('Off.')).toBeTruthy()
+    expect(screen.getByTestId('k5-cli-status').textContent).toMatch(/still runs the shell script: this release has no k5 program\.$/)
   })
 
   it('a refused flip keeps the old value and says so', async () => {

@@ -2,7 +2,7 @@ import React from 'react'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
-import { useConnectHostStore } from '@/stores/connect-host'
+import { activeHostKey, useConnectHostStore } from '@/stores/connect-host'
 import { useServerSupports, featureMinVersion } from '@/lib/server-capabilities'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { useToastStore } from '@/stores/toast'
@@ -82,7 +82,7 @@ import { ClonePersonalComputersRow } from './ClonePersonalComputersRow'
 import { AgentsSudoNoPasswordRow } from './AgentsSudoNoPasswordRow'
 import { BetaChannelTag, BetaUpdatesRow } from './BetaUpdatesRow'
 import { PostalServerSwitch } from './PostalServerSwitch'
-import { K5_CLI_IS_DEFAULT, K5_CLI_LABEL, K5CliBetaRow, SHELL_SCRIPT_LABEL, SHELL_SCRIPT_LINE, ShellScriptRow } from './K5CliBetaRow'
+import { K5_CLI_FACE, K5_CLI_IS_DEFAULT, K5_CLI_LABEL, K5CliBetaRow, SHELL_SCRIPT_LABEL, SHELL_SCRIPT_LINE, ShellScriptRow } from './K5CliBetaRow'
 import { CliPathRow } from './CliPathRow'
 import { YourAccountRow } from './YourAccountRow'
 import { OwnerTimezoneRow } from './OwnerTimezoneRow'
@@ -110,11 +110,14 @@ import { useTip } from '@/lib/tip'
 // shows only when it's missing from PATH), so search has no entry for it.
 const CLI_VERSION_ENTRY: SettingEntry = { id: 'general.cli-version', section: 'general', group: 'Server', label: `${CLI_NAME} command`, description: `The ${CLI_NAME} command-line tool for terminals and agents: its version, and installing or updating it`, keywords: [CLI_NAME, 'cli', 'command', 'terminal', 'install', 'update', 'path', 'cli version'] }
 
-// Brand k5: the k5 program is the default; Advanced has the way back to the
-// shell script. Every other brand: the Beta switch.
-const K5_CLI_ENTRY: SettingEntry = K5_CLI_IS_DEFAULT
-  ? { id: 'general.shell-script', section: 'general', group: 'Advanced', label: SHELL_SCRIPT_LABEL, description: `${SHELL_SCRIPT_LINE} Owner only.`, keywords: [CLI_NAME, ...CLI_ALIASES, 'cli', 'command', 'terminal', 'shell', 'script', 'bash', 'old', 'program'] }
-  : { id: 'general.k5-cli-beta', section: 'general', group: 'Advanced', label: 'New k5 command', description: `The ${CLI_NAME} and k5 commands run the new k5 program instead of the shell script. Off by default. Owner only. Not on Windows yet.`, keywords: ['k5', CLI_NAME, 'cli', 'command', 'terminal', 'rust', 'binary', 'script', 'beta', 'new'], beta: true }
+// The k5 switch's search entry, by the brand's face (K5_CLI_FACE): brand k5,
+// the way back to the shell script; brand k2, the Beta switch; any other
+// brand, none.
+const K5_CLI_ENTRIES: SettingEntry[] = K5_CLI_FACE === 'script'
+  ? [{ id: 'general.shell-script', section: 'general', group: 'Advanced', label: SHELL_SCRIPT_LABEL, description: `${SHELL_SCRIPT_LINE} Owner only.`, keywords: [CLI_NAME, ...CLI_ALIASES, 'cli', 'command', 'terminal', 'shell', 'script', 'bash', 'old', 'program'] }]
+  : K5_CLI_FACE === 'beta'
+    ? [{ id: 'general.k5-cli-beta', section: 'general', group: 'Advanced', label: 'New k5 command', description: `The ${CLI_NAME} and k5 commands run the new k5 program instead of the shell script. Off by default. Owner only. Not on Windows yet.`, keywords: ['k5', CLI_NAME, 'cli', 'command', 'terminal', 'rust', 'binary', 'script', 'beta', 'new'], beta: true }]
+    : []
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'Server', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
@@ -138,7 +141,7 @@ export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.keep-daemon-on-quit', section: 'general', group: 'Advanced', label: 'Keep server running when the window is closed', description: 'On: the red close button hides the window and agents keep running. Off: it quits everything. Cmd+Q always quits.', keywords: ['daemon', 'server', 'agent', 'companion', 'close', 'red button', 'window', 'hide', 'background', 'persistent'] },
   { id: 'general.agents-survive-restarts', section: 'general', group: 'Advanced', label: 'Agents keep running through updates and restarts', description: `Agent sessions keep running when ${PRODUCT_NAME} updates, restarts or crashes. On by default. Works on macOS and Linux.`, keywords: ['agents', 'survive', 'restart', 'update', 'crash', 'keep', 'running', 'ptyd', 'session', 'terminal'] },
   { id: 'general.clone-personal-computers', section: 'general', group: 'Advanced', label: "Allow cloning agents to people's personal computers", description: "When off, Admins and Members can't clone agents from this server to their own computers. Owner only.", keywords: ['clone', 'copy', 'agent', 'workspace', 'personal', 'computer', 'pull', 'permission', 'migrate'] },
-  K5_CLI_ENTRY,
+  ...K5_CLI_ENTRIES,
   { id: 'general.restart-host', section: 'general', group: 'Server', label: 'Restart connected server', description: "Restart the server you're connected to, not this computer", keywords: ['restart', 'reboot', 'remote', 'host', 'connect', 'server', 'daemon', 'bounce'] },
   { id: 'general.update-host', section: 'general', group: 'Server', label: 'Update connected server', description: "Update the server you're connected to, not this computer", keywords: ['update', 'upgrade', 'remote', 'host', 'connect', 'server', 'daemon', 'version'] },
 ]
@@ -265,7 +268,9 @@ export function GeneralSection(): React.JSX.Element {
         <div className={`w-full ${width} flex flex-col gap-6 @4xl:flex-row @4xl:items-start`}>
           <div className={`min-w-0 w-full ${CONTENT_WIDTH} space-y-6 ${isRemote ? '@4xl:flex-[3]' : 'flex-1'}`}>
             {tab === 'general' && <GeneralTab isRemote={isRemote} />}
-            {tab === 'server' && <ServerTab />}
+            {/* Keyed by the server: a switch in Settings keeps this page
+                mounted, and Advanced's rows read their server once. */}
+            {tab === 'server' && <ServerTab key={activeHostKey(activeHost)} />}
           </div>
           {isRemote && (
             <div className={`min-w-0 w-full ${CONTENT_WIDTH} @4xl:flex-[2]`}>
@@ -381,7 +386,7 @@ function ServerTab(): React.JSX.Element {
       <PostalServerSwitch scope={primaryScope()} />
       {/* Brand k2: New k5 command (Beta), the owner's switch in an Early
           features card, shown to the owner only (nothing for anyone else). */}
-      {!K5_CLI_IS_DEFAULT && <K5CliBetaRow scope={primaryScope()} />}
+      {K5_CLI_FACE === 'beta' && <K5CliBetaRow scope={primaryScope()} />}
     </>
   )
 }
@@ -713,7 +718,10 @@ function tildePath(path: string, userBin: string | undefined): string {
  *  runs (a link to it is the program, never "stale"). */
 export function cliInstalledLine(status: Pick<CliStatus, 'installedVersion' | 'installedRuns'>): string {
   const v = status.installedVersion || 'unknown'
-  if (status.installedRuns === 'binary') return `Version ${v} installed: the k5 program (${K5_CLI_LABEL}).`
+  if (status.installedRuns === 'binary') {
+    // Our words for our k5 program in brand k2; another brand's is its own command.
+    return K5_CLI_FACE === 'beta' ? `Version ${v} installed: the k5 program (${K5_CLI_LABEL}).` : `Version ${v} installed: the ${CLI_NAME} program.`
+  }
   return `Version ${v} installed.`
 }
 
@@ -1373,28 +1381,34 @@ function SwitchError({ error }: { error: string | null }): React.JSX.Element | n
 const SURVIVE_LABEL = 'Agents keep running through updates and restarts'
 
 /** The focused server's OS as its daemon says (`GET /cli/fs/info` `os`,
- *  Rust's `std::env::consts::OS`: "macos", "linux", "windows"). Null until it
- *  answers, or when it can't (an older server): callers keep their row then. */
-export function useServerOs(): string | null {
-  const [os, setOs] = useState<string | null>(null)
+ *  Rust's `std::env::consts::OS`: "macos", "linux", "windows"). `undefined`
+ *  until it answers; null when it can't say (an older server, a failed
+ *  read). Read again when the window's server changes. */
+export function useServerOs(): string | null | undefined {
+  const hostKey = useConnectHostStore((s) => activeHostKey(s.activeHost))
+  const [os, setOs] = useState<{ host: string; os: string | null } | null>(null)
   useEffect(() => {
     let cancelled = false
     daemonCliGet<{ os?: unknown }>(primaryScope(), 'fs/info')
       .then((info) => {
-        if (!cancelled) setOs(typeof info?.os === 'string' ? info.os : null)
+        if (!cancelled) setOs({ host: hostKey, os: typeof info?.os === 'string' ? info.os : null })
       })
-      .catch((e: unknown) => console.warn('[fs/info]', e))
+      .catch((e: unknown) => {
+        console.warn('[fs/info]', e)
+        if (!cancelled) setOs({ host: hostKey, os: null })
+      })
     return () => {
       cancelled = true
     }
-  }, [])
-  return os
+  }, [hostKey])
+  return os && os.host === hostKey ? os.os : undefined
 }
 
 /** k2-ptyd runs on macOS and Linux only: a Windows server has no such
- *  switch to show. */
-export function agentsSurviveRestartsOffered(serverOs: string | null): boolean {
-  return serverOs !== 'windows'
+ *  switch to show. Nothing until the server has said (no flash of a switch
+ *  on Windows); a server that can't say keeps the switch, as before. */
+export function agentsSurviveRestartsOffered(serverOs: string | null | undefined): boolean {
+  return serverOs !== undefined && serverOs !== 'windows'
 }
 
 function AgentsSurviveRestartsRow(): React.JSX.Element | null {

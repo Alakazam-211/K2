@@ -386,6 +386,25 @@ fn kill_tree(entry: &LiveChild) {
     }
 }
 
+/// [`kill_tree_checked`] for an entry taken out of the live map, except a
+/// `--skin` helper re-adopted from an earlier daemon (no child handle): that
+/// one is signalled only once it verifies again as `row`'s helper, since its
+/// pid may have been reused since it was adopted (0.47.6).
+fn end_entry(entry: &LiveChild, row: Option<&ps::PublishedService>) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        let readopted = entry.child.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+        if let Some(row) = row.filter(|r| readopted && r.kind == KIND_SKIN) {
+            entry.stop_requested.store(true, Ordering::SeqCst);
+            gateways::stop_sites_helper(entry.pid, row);
+            return Ok(());
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = row;
+    kill_tree_checked(entry)
+}
+
 /// End the service and everything it started. `Err` (Windows only) when a
 /// process of its job is still running after [`STOP_WAIT_CAP`]: the caller
 /// must not report it stopped.
@@ -417,7 +436,9 @@ fn kill_tree_checked(entry: &LiveChild) -> Result<(), String> {
             } else {
                 let _ = libc::kill(pid, libc::SIGTERM);
                 thread::sleep(KILL_GRACE);
-                let _ = libc::kill(pid, libc::SIGKILL);
+                if libc::getpgid(pid) >= 0 {
+                    let _ = libc::kill(pid, libc::SIGKILL);
+                }
             }
         }
     }
@@ -1814,7 +1835,9 @@ fn grace_wait(entry: Arc<LiveChild>, want_tunnel: bool, transfer: bool) {
 }
 
 fn rollback_hostname_fail(project_id: &str, name: &str, entry: &LiveChild, error: &str) {
-    kill_tree(entry);
+    if let Err(e) = end_entry(entry, load_row(project_id, name).as_ref()) {
+        log_debug!("[publish] stop: {e}");
+    }
     live_remove(project_id, name);
     {
         let db = k2_core::db::shared();
@@ -1829,7 +1852,7 @@ pub fn stop(project_id: &str, name: &str) -> Result<ServiceJson, PublishError> {
     let row = load_row(project_id, &name).ok_or_else(|| PublishError::bad("no such published service"))?;
     refuse_app_row(&row)?;
     if let Some(entry) = live_remove(project_id, &name) {
-        if let Err(e) = kill_tree_checked(&entry) {
+        if let Err(e) = end_entry(&entry, Some(&row)) {
             // Windows: part of it outlived the cap. The owner asked for a
             // stop, so it isn't restarted; the pid stays on the row, so the
             // next stop ends that tree by pid. Never reported as stopped.
@@ -2260,7 +2283,9 @@ fn kill_pid_tree(pid: i32) {
         } else {
             let _ = libc::kill(pid, libc::SIGTERM);
             thread::sleep(KILL_GRACE);
-            let _ = libc::kill(pid, libc::SIGKILL);
+            if libc::getpgid(pid) >= 0 {
+                let _ = libc::kill(pid, libc::SIGKILL);
+            }
         }
     }
     // Windows: the process and its descendants (cmd.exe and the service it
@@ -2478,7 +2503,9 @@ pub fn restart_skin_helper(project_id: &str, name: &str) -> Result<ServiceJson, 
     let entry = live_remove(project_id, name);
     let had_live = entry.is_some();
     if let Some(entry) = entry {
-        kill_tree(&entry);
+        if let Err(e) = end_entry(&entry, Some(&row)) {
+            log_debug!("[publish] stop: {e}");
+        }
     } else if let Some(pid) = row.pid.and_then(|p| i32::try_from(p).ok()) {
         if pid_alive(pid) {
             gateways::stop_sites_helper(pid, &row);

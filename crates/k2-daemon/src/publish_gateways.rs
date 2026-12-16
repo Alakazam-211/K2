@@ -66,6 +66,7 @@ pub struct GatewayProc {
     pub start: u64,
     /// Linux: its cgroup (logged).
     pub cgroup: Option<String>,
+    #[cfg_attr(not(unix), allow(dead_code))]
     argv: Vec<String>,
 }
 
@@ -129,7 +130,8 @@ fn proc_facts(pid: i32) -> Option<ProcFacts> {
             return None;
         }
         let argv = k2_core::mac_proc::argv(pid).ok()?;
-        Some(ProcFacts { argv, start: info.start_sec * 1_000_000 + info.start_usec, cgroup: None })
+        let start = info.start_sec.saturating_mul(1_000_000).saturating_add(info.start_usec);
+        Some(ProcFacts { argv, start, cgroup: None })
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -174,6 +176,7 @@ pub fn gateway_processes() -> Vec<GatewayProc> {
 }
 
 /// Is `pid` still exactly the process `g` was (not gone, not recycled)?
+#[cfg(unix)]
 fn still(g: &GatewayProc) -> bool {
     proc_facts(g.pid).is_some_and(|f| f.start == g.start && f.argv == g.argv)
 }
@@ -285,15 +288,18 @@ pub fn binary_of(g: &GatewayProc, current: &Path) -> Binary {
                     return Binary::NotDaemon(format!("it runs {shown}"));
                 }
                 if canon(&path) != canon(current) {
-                    return Binary::Daemon { state: ExeState::Other(format!("it runs {shown}, not {}", current.display())), old: false };
+                    // A bundle the update moved away (Trash, a backup) or
+                    // deleted: `old` only when its file is gone.
+                    return Binary::Daemon { state: ExeState::Other(format!("it runs {shown}, not {}", current.display())), old: !path.exists() };
                 }
                 let state = stamp(exe_id_of(current));
                 let old = matches!(state, ExeState::Other(_));
                 Binary::Daemon { state, old }
             }
-            // The kernel no longer names it (deleted). Only a helper stamped
-            // with this home and started as the daemon binary counts.
-            None if g.ident.home_id.is_some() && is_daemon_name(file_name(&g.argv0), current) => {
+            // The kernel no longer names it (deleted): one started as the
+            // daemon binary counts as an old one; `owner_check` still asks
+            // for this home's stamp or this daemon's upstream.
+            None if is_daemon_name(file_name(&g.argv0), current) => {
                 let state = match stamp(exe_id_of(current)) {
                     ExeState::Current => ExeState::Unknown("its binary can't be named".into()),
                     s => s,
@@ -344,9 +350,11 @@ pub fn owner_check(g: &GatewayProc, bin: &Binary, home: &Home, upstream_live: im
     let state = match bin {
         Binary::NotDaemon(why) => return Err(format!("not the daemon binary: {why}")),
         Binary::Daemon { state, old } => {
-            if g.ident.home_id.is_none() && !old && *state != ExeState::Current {
+            if g.ident.home_id.is_none() && !old && *state != ExeState::Current && g.ident.upstream_port != home.daemon_port {
                 // An unstamped helper of a daemon binary still on disk
-                // elsewhere: another install's, as far as anyone can tell.
+                // elsewhere that doesn't forward to this daemon: another
+                // install's, as far as anyone can tell. (One forwarding here
+                // is this home's, from an install the update moved aside.)
                 return Err("an unstamped helper of another daemon binary".into());
             }
             state.clone()
@@ -444,6 +452,7 @@ pub fn verdict(g: &GatewayProc, row: Option<&ps::PublishedService>, exe: &ExeSta
 }
 
 /// How long a helper gets to end on TERM, and its port to close after.
+#[cfg(unix)]
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const PORT_FREE_WAIT: Duration = Duration::from_secs(5);
 
@@ -606,17 +615,16 @@ pub fn stop_skin_helpers_on_quit() -> usize {
     if !rows.is_empty() {
         let home = Home::now(&rows);
         for g in gateway_processes().into_iter().filter(|g| !held.contains(&g.pid)) {
-            let skin = rows.iter().any(|r| r.id == g.app() && r.kind == KIND_SKIN);
-            if let (true, Ok(v)) = (skin, verify(g, &home)) {
+            if !rows.iter().any(|r| r.id == g.app() && r.kind == KIND_SKIN) {
+                continue;
+            }
+            if let Ok(v) = verify(g, &home) {
                 work.push(thread::spawn(move || stop_verified(&v)));
             }
         }
     }
-    let n = work.len();
-    for t in work {
-        let _ = t.join();
-    }
-    n
+    // How many it stopped (a helper that didn't verify again isn't counted).
+    work.into_iter().map(|t| t.join().unwrap_or(false)).filter(|stopped| *stopped).count()
 }
 
 #[cfg(test)]

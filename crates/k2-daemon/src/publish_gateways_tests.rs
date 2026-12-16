@@ -157,9 +157,12 @@ fn an_unstamped_helper_needs_this_daemons_upstream_or_a_dead_one() {
     assert!(owner_check(&g(41000), &old_binary(), &home(41234), nobody).is_ok(), "its daemon is gone");
     let live = owner_check(&g(41000), &old_binary(), &home(41234), someone);
     assert!(live.as_ref().is_err_and(|e| e.contains("another live daemon")), "{live:?}");
-    // Another daemon binary still on disk: another install's.
+    // Another daemon binary still on disk: another install's, unless it
+    // forwards to this daemon (an install the update moved aside: a bundle
+    // in the Trash or a backup).
     let elsewhere = Binary::Daemon { state: ExeState::Other("it runs /srv/other/k2-daemon".into()), old: false };
-    assert!(owner_check(&g(41234), &elsewhere, &home(41234), nobody).is_err());
+    assert!(owner_check(&g(41000), &elsewhere, &home(41234), nobody).is_err());
+    assert!(owner_check(&g(41234), &elsewhere, &home(41234), nobody).is_ok(), "moved aside, forwarding here");
     assert!(owner_check(&g(41234), &CURRENT, &home(41234), nobody).is_ok());
 }
 
@@ -196,8 +199,10 @@ fn orphans_stopped_sites_and_wrong_upstreams_are_stopped() {
 }
 
 /// Ends the child and removes the folder however the test ends.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct Cleanup(Option<std::process::Child>, PathBuf);
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for Cleanup {
     fn drop(&mut self) {
         if let Some(c) = self.0.as_mut() {

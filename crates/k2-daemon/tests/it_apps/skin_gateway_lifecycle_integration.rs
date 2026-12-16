@@ -319,6 +319,67 @@ async fn a_helper_on_a_replaced_binary_is_replaced_at_the_start() {
     });
 }
 
+/// The Mac upgrade from a build before the stamp: the update replaces the
+/// app bundle, so the old helpers run a binary moved aside (the old bundle
+/// in the Trash or a backup, or renamed) or deleted, and the new binary is
+/// at another path. Each old helper is stopped and its site runs once,
+/// stamped, from the new bundle. The same on Linux (an install moved aside).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn helpers_of_a_moved_or_deleted_app_bundle_are_replaced() {
+    let _g = lock();
+    with_temp_home(|home| {
+        let daemon = futures_block(test_harness::start(OWNER_TOKEN));
+        let dport = daemon.port;
+        let apps = home.join("Applications");
+        let moved_bundle = apps.join("K2.app");
+        let deleted_bundle = apps.join("K5-old.app");
+        let bin_in = |bundle: &Path| bundle.join("Contents").join("MacOS").join("k2-daemon");
+        copy_exe(&bin_in(&moved_bundle));
+        copy_exe(&bin_in(&deleted_bundle));
+
+        let aport = k2_core::test_env::loopback_test_port();
+        let (aws, aid) = publish_site(dport, home, aport);
+        drop_daemons_helper(aport);
+        let bport = k2_core::test_env::loopback_test_port();
+        let (bws, bid) = publish_site(dport, home, bport);
+        drop_daemons_helper(bport);
+        let mut old_a = spawn_helper(&bin_in(&moved_bundle), aport, dport, Some(&aws), &aid, None);
+        let mut old_b = spawn_helper(&bin_in(&deleted_bundle), bport, dport, Some(&bws), &bid, None);
+        set_row_pid(&aws, Some(i64::from(old_a.id())));
+        set_row_pid(&bws, Some(i64::from(old_b.id())));
+
+        // The update: the new bundle in place, the old one moved to the
+        // Trash, the other one gone.
+        let new_bundle = apps.join("K5.app");
+        copy_exe(&bin_in(&new_bundle));
+        let trash = home.join(".Trash");
+        std::fs::create_dir_all(&trash).expect("trash");
+        std::fs::rename(&moved_bundle, trash.join("K2.app")).expect("move the old bundle");
+        std::fs::remove_dir_all(&deleted_bundle).expect("delete the other bundle");
+        std::env::set_var("K2_SKIN_GATEWAY_EXE", bin_in(&new_bundle));
+
+        pr::boot_desired_running();
+
+        assert!(ended(&mut old_a), "the moved bundle's helper was stopped");
+        assert!(ended(&mut old_b), "the deleted bundle's helper was stopped");
+        for (ws, id, port) in [(&aws, &aid, aport), (&bws, &bid, bport)] {
+            let r = row(ws);
+            assert_eq!(r.error, None, "no bind clash: {:?}", r.error);
+            assert!(wait_until(30000, || port_up(port)), "the site answers on {port}");
+            assert_eq!(http(port, "GET", "/login", None).0, 200);
+            let now = helpers_on(id, port);
+            assert_eq!(now.len(), 1, "{now:?}");
+            assert_eq!(Some(i64::from(now[0].pid)), r.pid);
+            assert_eq!(now[0].ident.home_id.as_deref(), Some(gateways::home_id().as_str()));
+            assert_eq!(
+                gateways::binary_of(&now[0], &bin_in(&new_bundle)),
+                gateways::Binary::Daemon { state: gateways::ExeState::Current, old: false }
+            );
+        }
+        drop(daemon);
+    });
+}
+
 /// An orphan of this home on the site's port (the row's pid is gone) was a
 /// "bind clash" that left it serving: now it is replaced. A stopped site's
 /// helper is stopped. Left alone: another home's helper with the same

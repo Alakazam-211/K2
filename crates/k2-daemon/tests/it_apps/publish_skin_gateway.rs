@@ -4725,7 +4725,10 @@ async fn publish_cmd_app_without_frame_header_is_warned() {
 /// default) sits on the App's port with the row pointing at its pid; boot
 /// replaces it with a helper sending the policy. Since 0.47.6 only a
 /// process verified as the site's helper is stopped or adopted
-/// (`publish_runtime::gateways`), so the stand-in is a real helper.
+/// (`publish_runtime::gateways`), so the stand-in is a real helper. Unix
+/// only: a Windows helper ends with the daemon's job object, so no daemon
+/// ever finds one left over.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn boot_reattach_restarts_a_helper_without_frame_headers() {
     let _g = lock();

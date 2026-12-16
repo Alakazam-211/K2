@@ -487,7 +487,7 @@ where
         }
     }
 
-    let epoch = tenant.hub.attach(tx.clone());
+    let epoch = tenant.hub.attach_with(tx.clone(), crate::node::stall_alert::welcome_takes_stall_alert(&start.welcome.features));
     // The node queue (S2): queued rows this server still lists may start in
     // this session; the rest end `superseded` (V47).
     node.queue_attach(&tenant, &start.welcome.resume);

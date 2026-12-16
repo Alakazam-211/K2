@@ -1600,6 +1600,7 @@ impl Node {
         // or half the window when that's shorter), again only after it
         // printed or worked in between.
         let mut stall_warned = false;
+        let mut stall_alert = super::stall_alert::PendingStallAlert::default();
         // Which stall rule ended it (the job's detail names it) and the
         // job's CPU then.
         let mut stall_end: Option<(k2_node_proto::stall::StallRule, u64)> = None;
@@ -1655,16 +1656,17 @@ impl Node {
                     let idle = if usage.cpu_known { now_ms.saturating_sub(usage.last_busy_ms) } else { quiet };
                     if !easy || quiet < warn_at || idle < warn_at {
                         stall_warned = false;
-                    } else if !stall_warned {
-                        stall_warned = true;
-                        let line = format!(
-                            "[k2-node] stall warning: no output and no CPU for {}; this job ends at {} of both (its --stall-timeout; --stall-timeout off for a quiet job)\n",
-                            human_secs(quiet.min(idle) / 1000),
-                            human_secs(m / 1000)
-                        );
-                        let _ = journal.lock().unwrap().append(k2_node_proto::frames::LogStream::Sys, line.as_bytes());
-                        t.ship.notify_one();
-                        t.send_stall_warning(&job, gen, quiet, idle, m, usage.cpu_known);
+                        stall_alert.reset();
+                    } else {
+                        if !stall_warned {
+                            stall_warned = true;
+                            let line = super::stall_alert::log_line(&human_secs(quiet.min(idle) / 1000), &human_secs(m / 1000), usage.cpu_known);
+                            let _ = journal.lock().unwrap().append(k2_node_proto::frames::LogStream::Sys, line.as_bytes());
+                            t.ship.notify_one();
+                            stall_alert.arm();
+                        }
+                        // To the server while it is owed (0.47.6, `stall-alert`).
+                        stall_alert.flush(&t.hub, || super::stall_alert::warning(&job, gen, quiet, idle, m, usage.cpu_known));
                     }
                     if !easy || quiet < m {
                         next_busy_note_ms = 0;

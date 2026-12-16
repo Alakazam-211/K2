@@ -48,7 +48,10 @@ pub fn kind_name(k: TransferKind) -> &'static str {
 
 /// One tenant's live session outbound queue, if any.
 pub struct Hub {
-    conn: Mutex<Option<(u64, mpsc::Sender<Frame>)>>,
+    /// The live session: its epoch, its sender, and whether its server
+    /// takes `stall_warning` frames (its `Welcome` said `stall-alert`;
+    /// bound to this session, 0.47.6).
+    conn: Mutex<Option<(u64, mpsc::Sender<Frame>, bool)>>,
     next_epoch: AtomicU64,
     /// Current epoch (0 = no session).
     pub connected: watch::Sender<u64>,
@@ -67,7 +70,7 @@ pub enum SecretAnswer {
 }
 
 impl Hub {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             conn: Mutex::new(None),
             next_epoch: AtomicU64::new(1),
@@ -96,15 +99,33 @@ impl Hub {
 
     /// Register a session's sender. Returns its epoch.
     pub fn attach(&self, tx: mpsc::Sender<Frame>) -> u64 {
+        self.attach_with(tx, false)
+    }
+
+    /// [`Self::attach`] for a session whose server takes `stall_warning`
+    /// frames (`stall_alert`) or not.
+    pub fn attach_with(&self, tx: mpsc::Sender<Frame>, stall_alert: bool) -> u64 {
         let e = self.next_epoch.fetch_add(1, Ordering::SeqCst);
-        *self.conn.lock().unwrap() = Some((e, tx));
+        *self.conn.lock().unwrap() = Some((e, tx, stall_alert));
         self.connected.send_replace(e);
         e
     }
 
+    /// Queue a `stall_warning` on the live session only if that session's
+    /// server takes it, decided under the same lock as the send: a frame
+    /// meant for one session never reaches the next (an older server's
+    /// parser would end it on the unknown frame). False when not queued.
+    pub fn send_stall_warning(&self, w: k2_node_proto::stall::StallWarning) -> bool {
+        let g = self.conn.lock().unwrap();
+        match g.as_ref() {
+            Some((_, tx, true)) => tx.try_send(Frame::StallWarning(w)).is_ok(),
+            _ => false,
+        }
+    }
+
     pub fn detach(&self, epoch: u64) {
         let mut g = self.conn.lock().unwrap();
-        if g.as_ref().is_some_and(|(e, _)| *e == epoch) {
+        if g.as_ref().is_some_and(|(e, _, _)| *e == epoch) {
             *g = None;
             self.connected.send_replace(0);
         }
@@ -115,7 +136,7 @@ impl Hub {
     pub fn send(&self, f: Frame) -> bool {
         let g = self.conn.lock().unwrap();
         match g.as_ref() {
-            Some((_, tx)) => tx.try_send(f).is_ok(),
+            Some((_, tx, _)) => tx.try_send(f).is_ok(),
             None => false,
         }
     }

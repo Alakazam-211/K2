@@ -341,11 +341,11 @@ print("%s %d" % (v.get("cursor", 0), len(v.get("chunks", []))))')"
     # is and how to read the others (stdout stays the log alone).
     # 0.47.6: a cancelled job says who cancelled it and why (stderr; not
     # with --raw, whose output scripts read).
-    [ "$as_json" = "1" ] || python3 -c '
-import json, sys
+    [ "$as_json" = "1" ] || K2_CP_RAW="$raw" python3 -c '
+import json, os, sys
 m = json.load(open(sys.argv[1]))
 cb = m.get("cancelledBy")
-if isinstance(cb, dict) and sys.argv[2] != "1":
+if isinstance(cb, dict) and os.environ.get("K2_CP_RAW") != "1":
     sys.stderr.write("[k2 compute] job %s cancelled by %s%s%s\n" % (m.get("job"), cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
 rows = m.get("attempts") or []
 nums = sorted({a["attempt"] for a in rows})
@@ -367,7 +367,7 @@ for n in nums:
 head = "attempt %s of %d (generation %s) on %s" % (shown, nums[-1], m.get("generation"), cur.get("node") or "?")
 if cur and not cur.get("current"):
     head += ", ended " + ended(cur)
-sys.stderr.write("── %s · other attempts: %s ──\n" % (head, "; ".join(others)))' "$tmp.meta" "$raw"
+sys.stderr.write("── %s · other attempts: %s ──\n" % (head, "; ".join(others)))' "$tmp.meta"
     K2_CP_RAW="$raw" K2_CP_TAIL="$tail" K2_CP_FAIL="$failures" K2_CP_JSON="$as_json" python3 -c '
 import json, os, re, sys
 data = open(sys.argv[1], "rb").read()

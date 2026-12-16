@@ -2394,7 +2394,7 @@ mod tests {
                 EffectiveRelays { relays: name_list(), replaced: Some(vec![ep(OLD, 7000)]) }
             );
             let st = status_for(&cfg);
-            assert_eq!(st.relays, vec!["relay.k2.dev:7000"]);
+            assert_eq!(st.relays, vec![format!("{}:7000", config::DEFAULT_SERVER_HOST)]);
             assert_eq!(st.replaced, Some(vec!["178.156.232.105:7000".to_string()]));
             assert_eq!(st.source, SOURCE_DEFAULT, "the source stays what it was");
             assert_eq!(st.relay_default, None);
@@ -2599,7 +2599,7 @@ mod tests {
             assert_eq!(refresh_once(), RefreshOutcome::Failed(FetchError::Unauthorized));
             srv.next_request();
             let st = status_for(&config::load().expect("load"));
-            assert_eq!(st.relays, vec!["relay.k2.dev:7000"]);
+            assert_eq!(st.relays, vec![format!("{}:7000", config::DEFAULT_SERVER_HOST)]);
             let _ = super::super::connector::status();
             assert_eq!(std::fs::read(config::config_path()).expect("read"), before);
             assert_eq!(mtime(), m0);
@@ -2864,7 +2864,7 @@ mod tests {
             let _u = crate::test_env::EnvVar::set(RELAY_LIST_URL_ENV, &srv.url);
             assert_eq!(refresh_once(), RefreshOutcome::Failed(FetchError::Unauthorized));
             let req = srv.next_request().to_ascii_lowercase();
-            assert!(req.contains("\r\nx-k2-relays: relay.k2.dev:7000\r\n"), "{req}");
+            assert!(req.contains(&format!("\r\nx-k2-relays: {}:7000\r\n", config::DEFAULT_SERVER_HOST)), "{req}");
             assert!(req.contains("\r\nx-k2-relay-source: default\r\n"), "{req}");
             assert!(req.contains("\r\nuser-agent: k2-daemon/"), "{req}");
             assert!(req.contains("authorization: bearer k2c_good"), "{req}");

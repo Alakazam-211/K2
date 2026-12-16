@@ -1119,7 +1119,7 @@ mod tests {
         assert_eq!(sel.current(), &ep("primary"));
         let st = sel.failover_status().expect("two relays report failover");
         assert_eq!(st.state, "waiting_for_dns");
-        assert!(st.detail.contains("standby inactive per k2.dev"), "{}", st.detail);
+        assert!(st.detail.contains(&format!("standby inactive per {}", list_source())), "{}", st.detail);
         // Way past 150 s too: k2.dev vouches the name is on the primary.
         let got = fail_for(
             &mut sel,
@@ -1168,7 +1168,7 @@ mod tests {
                     sw,
                     RelaySwitch { from: ep("primary"), to: ep("secondary"), after_failures: 3 }
                 );
-                assert!(why.contains("active relay per k2.dev"), "{why}");
+                assert!(why.contains(&format!("active relay per {}", list_source())), "{why}");
             }
             other => panic!("3rd failure with the standby active must switch, got {other:?}"),
         }

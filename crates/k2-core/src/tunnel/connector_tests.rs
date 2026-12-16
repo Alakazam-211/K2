@@ -602,7 +602,7 @@ fn dns_supervisor_stays_on_the_primary_while_k2dev_says_the_standby_is_inactive(
             failover_state().is_some_and(|(_, s, _)| s == "waiting_for_dns")
         });
         let (_, _, detail) = failover_state().expect("status");
-        assert!(detail.contains("standby inactive per k2.dev"), "{detail}");
+        assert!(detail.contains(&format!("standby inactive per {}", super::super::relay_list::list_source())), "{detail}");
         std::thread::sleep(Duration::from_secs(5));
         assert!(dialing("10.0.0.1"), "must keep dialing the primary");
         assert_eq!(status().server_addr.as_deref(), Some("10.0.0.1"));

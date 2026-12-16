@@ -192,10 +192,11 @@ mod tests {
     fn saved_connections_follow_a_peer_s_move() {
         let c = crate::db::isolated_test_connection();
         c.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        // One agent per row: (source, remote_addr) is unique.
         let ins = |id: &str, host: &str, fp: Option<&str>| {
             c.execute(
-                "INSERT INTO workspace_remote_connections (id, source_project_id, remote_addr, host, agent, peer_fingerprint) VALUES (?1, 'p1', ?2, ?3, 'ai', ?4)",
-                rusqlite::params![id, format!("ai::{host}"), host, fp],
+                "INSERT INTO workspace_remote_connections (id, source_project_id, remote_addr, host, agent, peer_fingerprint) VALUES (?1, 'p1', ?2, ?3, ?1, ?4)",
+                rusqlite::params![id, format!("{id}::{host}"), host, fp],
             )
             .unwrap();
         };
@@ -209,7 +210,7 @@ mod tests {
         };
         if crate::brand::IS_OURS {
             assert_eq!(n, 2);
-            assert_eq!(host("r1"), ("rosita.k5.dev".into(), "ai::rosita.k5.dev".into()));
+            assert_eq!(host("r1"), ("rosita.k5.dev".into(), "r1::rosita.k5.dev".into()));
             assert_eq!(host("r2").0, "rosita.k5.dev", "an unbound row to the same server");
         }
         assert_eq!(host("r3").0, "other.k2.dev");

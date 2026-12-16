@@ -389,7 +389,7 @@ mod tests {
             assert!(toml.contains("serverAddr = \"178.156.232.105\""), "name not resolved yet\n{toml}");
             relay_list::set_name_ok_for_test(Some(vec!["147.135.65.8".parse().expect("ip")]));
             let toml = render_config(4242).expect("render");
-            assert!(toml.contains("serverAddr = \"relay.k2.dev\""), "{toml}");
+            assert!(toml.contains(&format!("serverAddr = \"{}\"", config::DEFAULT_SERVER_HOST)), "{toml}");
             assert!(toml.contains("serverPort = 7000"), "{toml}");
             assert_eq!(std::fs::read(config::config_path()).expect("read"), before);
         });

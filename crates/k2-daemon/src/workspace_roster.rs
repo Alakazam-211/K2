@@ -430,12 +430,15 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
         if is_api && !opts.include_api {
             continue;
         }
-        // Its argv, else its tab row: a chat whose AI tool mints its own id
-        // (agy, Codex, Hermes) starts bare and is paired later, and its
-        // handle and name move to that id. Reading the argv alone gave such
-        // a chat no conversation and no address ("-") in `k2 sessions`.
+        // A tab: its argv, else its tab row. A chat whose AI tool mints its
+        // own id (agy, Codex, Hermes) starts bare and is paired later, and
+        // its handle and name move to that id; the argv alone gave such a
+        // chat no conversation and no address ("-") in `k2 sessions`. Only
+        // tabs: a heartbeat's key is the same every run, so its row may hold
+        // an earlier run's id; an api session is no tab.
+        let tab = k2_core::workspace_session_handles::is_tab_agent_name(key);
         let conversation_id = match s.cwd.as_ref().map(|c| c.to_string_lossy().into_owned()) {
-            Some(cwd) if !is_api => crate::v2_spawn::conversation_id_for_agent(key, &cwd, s.program.as_deref(), &s.args),
+            Some(cwd) if tab && !is_api => crate::v2_spawn::conversation_id_for_agent(key, &cwd, s.program.as_deref(), &s.args),
             _ => crate::v2_spawn::conversation_id_from_args(s.program.as_deref(), &s.args),
         };
         if conversation_id.is_some() && conversation_id == main_conversation && !is_api {

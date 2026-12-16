@@ -14,6 +14,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 
 const daemonCliGet = vi.hoisted(() => vi.fn())
 const daemonCliPost = vi.hoisted(() => vi.fn())
+/** When set, a socket dial waits for it in the per-server dial queue. */
+const wsGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
 
 vi.mock('@/lib/daemon-cli', async () => {
   const { primaryOnly } = await import('@/test-utils/scope')
@@ -31,6 +33,19 @@ vi.mock('@/kessel/daemon-ws', () => ({
   },
   daemonWsBase: () => 'ws://test',
 }))
+
+// A dial waits its turn in the per-server queue (MS70) while `wsGate` is set.
+vi.mock('@/lib/grid-dial-queue', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/grid-dial-queue')>()
+  return {
+    ...real,
+    openQueuedWebSocket: async (...args: Parameters<typeof real.openQueuedWebSocket>) => {
+      const wait = wsGate.wait
+      if (wait) await wait
+      return real.openQueuedWebSocket(...args)
+    },
+  }
+})
 
 import { ingestOverlayThreadItem, postThreadCompose, type OverlayThreadItem } from './overlayThread'
 import { setOverlayReconnectBaseForTests, useOverlayThread } from './useOverlayThread'
@@ -162,6 +177,7 @@ beforeEach(async () => {
   server.turn = null
   server.turnAsks = []
   server.turnGate = null
+  wsGate.wait = null
   FakeSocket.all = []
   resetGridDialQueueForTests()
   vi.stubGlobal('WebSocket', FakeSocket)
@@ -221,8 +237,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mountView(conversationId: string | null = null) {
-  return renderHook(() => useOverlayThread({ scope: primaryScope(), addr: 'sales', conversationId, enabled: true }))
+function mountView(conversationId: string | null = null, addr = 'sales') {
+  return renderHook(() => useOverlayThread({ scope: primaryScope(), addr, conversationId, enabled: true }))
 }
 
 /** Mount, let the socket open, and wait for its gap catch-up. */
@@ -231,9 +247,9 @@ async function nextFrame(): Promise<void> {
   await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())))
 }
 
-async function mountLive(conversationId: string | null = null) {
+async function mountLive(conversationId: string | null = null, addr = 'sales') {
   const made = FakeSocket.all.length
-  const view = mountView(conversationId)
+  const view = mountView(conversationId, addr)
   await waitFor(() => expect(FakeSocket.all.length).toBe(made + 1))
   const sock = FakeSocket.all[made]
   const before = syncs()
@@ -488,21 +504,35 @@ describe('Thread sync: a Thread that moves on adoption (Codex/Hermes)', () => {
 // to move, so no `moved` frame. Their first message and the agent's reply
 // were filed under the conversation's id, and the open view showed neither
 // until it was reopened.
-describe('Thread sync: an empty Thread whose chat found its conversation after the view opened', () => {
-  // Views from earlier tests in this file are still mounted, some on the
-  // same address: they would follow this send too and open sockets of
-  // their own. Only this test's view counts.
-  beforeEach(() => cleanup())
+//
+// Each test's view has an address of its own: views from earlier tests in
+// this file stay mounted (none unmounts), and a send to their address is
+// rightly theirs too.
+let chats = 0
+function chatAddr(): string {
+  chats += 1
+  return `sales/chat-${chats}`
+}
 
+function ownSend(id: string, conversation: string, body = 'hello agy'): OverlayThreadItem {
+  return { collection: 'thread', seq: 1, id, conversation_id: conversation, doc: { id, kind: 'text', from: 'rosita', body, via: 'compose' } }
+}
+
+function socketsOn(conv: string): FakeSocket[] {
+  return FakeSocket.all.filter((s) => s.url.includes(`conversation=${conv}&`))
+}
+
+describe('Thread sync: an empty Thread whose chat found its conversation after the view opened', () => {
   it('this window’s first send shows at once, and the view follows to the new key for the reply', async () => {
+    const CHAT = chatAddr()
     server.conv = 'pane-1'
-    const { view, sock } = await mountLive(null)
+    const { view, sock } = await mountLive(null, CHAT)
     expect(view.result.current.conversationId).toBe('pane-1')
     expect(view.result.current.items).toEqual([])
 
     // The chat's conversation is found: the address resolves there now.
     server.conv = 'agy-1'
-    const sent = await postThreadCompose(primaryScope(), 'sales', 'hello agy')
+    const sent = await postThreadCompose(primaryScope(), CHAT, 'hello agy')
     expect(sent.ok).toBe(true)
 
     // The person's own message is on screen without a reopen.
@@ -510,10 +540,9 @@ describe('Thread sync: an empty Thread whose chat found its conversation after t
     expect(view.result.current.conversationId).toBe('agy-1')
 
     // The view moved its socket to the conversation's key.
-    await waitFor(() => expect(live().some((s) => s.url.includes('conversation=agy-1'))).toBe(true))
+    await waitFor(() => expect(socketsOn('agy-1')).toHaveLength(1))
     expect(sock.readyState).toBe(3)
-    const next = live().find((s) => s.url.includes('conversation=agy-1'))
-    if (!next) throw new Error('no socket on the conversation key')
+    const next = socketsOn('agy-1')[0]
     const catchUpsBefore = server.catchUps.length
     act(() => next.open())
     // The whole Thread is read again on the new key.
@@ -526,23 +555,131 @@ describe('Thread sync: an empty Thread whose chat found its conversation after t
   })
 
   it('a send to another address under another conversation is not this view’s', async () => {
+    const CHAT = chatAddr()
     server.conv = 'pane-1'
-    const { view } = await mountLive(null)
-    act(() => {
-      ingestOverlayThreadItem(
-        {
-          collection: 'thread',
-          seq: 1,
-          id: 'other-1',
-          conversation_id: 'conv-other',
-          doc: { id: 'other-1', kind: 'text', from: 'rosita', body: 'to someone else', via: 'compose' },
-        },
-        'support',
-      )
-    })
+    const { view } = await mountLive(null, CHAT)
+    act(() => ingestOverlayThreadItem(ownSend('other-1', 'conv-other', 'to someone else'), { hostKey: primaryScope().hostKey, addr: 'support' }))
     expect(view.result.current.items).toEqual([])
     expect(view.result.current.conversationId).toBe('pane-1')
-    expect(live().some((s) => s.url.includes('conversation=conv-other'))).toBe(false)
+    expect(socketsOn('conv-other')).toEqual([])
+  })
+
+  it('a send to the same address on another server is never this view’s (every server has a `kessel`)', async () => {
+    const CHAT = chatAddr()
+    server.conv = 'pane-1'
+    const { view, sock } = await mountLive(null, CHAT)
+    const elsewhere = { hostKey: 'other-server', addr: CHAT }
+    act(() => ingestOverlayThreadItem(ownSend('b-1', 'b-conv', 'on server B'), elsewhere))
+    // Not even with this view's own conversation id.
+    act(() => ingestOverlayThreadItem(ownSend('b-2', 'pane-1', 'also on server B'), elsewhere))
+    expect(view.result.current.items).toEqual([])
+    expect(view.result.current.conversationId).toBe('pane-1')
+    expect(socketsOn('b-conv')).toEqual([])
+    expect(sock.readyState).toBe(1)
+  })
+
+  it('a view held on one conversation (an imported Thread, a pinned id) never follows', async () => {
+    const CHAT = chatAddr()
+    server.conv = 'conv-held'
+    write('h1', 'sales', 'held history')
+    const { view, sock } = await mountLive('conv-held', CHAT)
+    expect(ids(view.result.current.items)).toEqual(['h1'])
+    act(() => ingestOverlayThreadItem(ownSend('live-1', 'conv-live'), { hostKey: primaryScope().hostKey, addr: CHAT }))
+    expect(ids(view.result.current.items)).toEqual(['h1'])
+    expect(view.result.current.conversationId).toBe('conv-held')
+    expect(socketsOn('conv-live')).toEqual([])
+    expect(sock.readyState).toBe(1)
+  })
+
+  it('a Thread with rows whose address now reads another conversation starts over there, never mixing the two', async () => {
+    const CHAT = chatAddr()
+    server.conv = 'conv-a'
+    write('a1', 'sales', 'old chat one')
+    write('a2', 'sales', 'old chat two')
+    const { view } = await mountLive(null, CHAT)
+    expect(ids(view.result.current.items)).toEqual(['a1', 'a2'])
+
+    // The address now reads another conversation, with its own rows.
+    server.conv = 'conv-b'
+    server.rows = []
+    server.seq = 0
+    write('b1', 'sales', 'new chat')
+    const sockets = FakeSocket.all.length
+    act(() => ingestOverlayThreadItem(ownSend('own-2', 'conv-b'), { hostKey: primaryScope().hostKey, addr: CHAT }))
+    // Started over: the old rows go, the new conversation's come.
+    await waitFor(() => expect(view.result.current.conversationId).toBe('conv-b'))
+    await waitFor(() => expect(ids(view.result.current.items)).toEqual(['b1']))
+    await waitFor(() => expect(FakeSocket.all.length).toBe(sockets + 1))
+    expect(socketsOn('conv-b')).toHaveLength(1)
+  })
+
+  it('a follow while the socket is still being dialled dials the new key, and the reply arrives', async () => {
+    const CHAT = chatAddr()
+    server.conv = 'pane-1'
+    let release!: () => void
+    wsGate.wait = new Promise<void>((r) => { release = r })
+    const view = mountView(null, CHAT)
+    await waitFor(() => expect(view.result.current.loaded).toBe(true))
+    expect(view.result.current.conversationId).toBe('pane-1')
+
+    // The first send comes back under the conversation while the dial for
+    // the pane key still waits in the queue (its address already built).
+    server.conv = 'agy-1'
+    await postThreadCompose(primaryScope(), CHAT, 'hello agy')
+    await waitFor(() => expect(ids(view.result.current.items)).toEqual(['own-1']))
+    wsGate.wait = null
+    await act(async () => {
+      release()
+      await Promise.resolve()
+    })
+
+    // The socket for the old key is dropped; the new key is dialled.
+    await waitFor(() => expect(socketsOn('agy-1')).toHaveLength(1))
+    expect(socketsOn('pane-1')).toHaveLength(1)
+    const old = socketsOn('pane-1')[0]
+    expect(old.onmessage).toBeNull()
+    // Released while still connecting: it closes as soon as it opens.
+    act(() => old.open())
+    expect(old.closed).toBe(true)
+    const next = socketsOn('agy-1')[0]
+    act(() => next.open())
+    await waitFor(() => expect(server.catchUps).toContain(0))
+    act(() => next.frame(write('a2', 'sales', 'hi from agy')))
+    expect(ids(view.result.current.items)).toEqual(['own-1', 'a2'])
+    expect(view.result.current.conversationId).toBe('agy-1')
+  })
+
+  it('a follow while the first read is still out keeps the send and the new key', async () => {
+    const CHAT = chatAddr()
+    let answer!: (v: unknown) => void
+    const base = daemonCliGet.getMockImplementation()
+    if (!base) throw new Error('no daemon GET mock')
+    daemonCliGet.mockImplementationOnce((route: string) => {
+      if (route !== 'thread') throw new Error(`expected the first read, got ${route}`)
+      return new Promise((r) => { answer = r })
+    })
+    const view = mountView(null, CHAT)
+    await waitFor(() => expect(daemonCliGet).toHaveBeenCalled())
+
+    server.conv = 'agy-1'
+    await postThreadCompose(primaryScope(), CHAT, 'hello agy')
+    await waitFor(() => expect(ids(view.result.current.items)).toEqual(['own-1']))
+    await waitFor(() => expect(socketsOn('agy-1')).toHaveLength(1))
+
+    // The first read answers late, for the pane key: it is the old key's.
+    await act(async () => {
+      answer({ conversation_id: 'pane-1', has_more: false, items: [] })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(view.result.current.loaded).toBe(true))
+    expect(view.result.current.conversationId).toBe('agy-1')
+    expect(ids(view.result.current.items)).toEqual(['own-1'])
+    expect(socketsOn('pane-1')).toEqual([])
+    const next = socketsOn('agy-1')[0]
+    act(() => next.open())
+    await waitFor(() => expect(server.catchUps).toContain(0))
+    act(() => next.frame(write('a2', 'sales', 'hi from agy')))
+    expect(ids(view.result.current.items)).toEqual(['own-1', 'a2'])
   })
 })
 

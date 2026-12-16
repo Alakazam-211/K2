@@ -37,10 +37,12 @@
 //      the address the HTTP calls send swaps (it lives in a ref). The
 //      overlay `address` frame, a `movedFrom` answer and a Thread 404 go to
 //      the Thread address bus so the views holding the old one follow.
-//   5c. This window's own send to this view's address that comes back
-//      under another conversation (the chat's id was found while its Thread
-//      was still empty, so nothing moved and no `moved` frame came) shows at
-//      once, and the view follows that conversation like a move.
+//   5c. This window's own send (same server) to this view's address that
+//      comes back under another conversation: in an empty Thread (the chat's
+//      id was found while its Thread was still empty, so nothing moved and
+//      no `moved` frame came) it shows at once and the view follows that
+//      conversation like a move; in a Thread with rows the view starts over
+//      on the address. A view given a `conversationId` never follows.
 //   6. The working strip (prd-daemon-activity-and-thread-working-v1 S7,
 //      TW11): `activity` frames on the same socket feed `turn`, never
 //      `items`. They are ephemeral (`since_seq` never replays them), so
@@ -532,15 +534,30 @@ export function useOverlayThread(opts: {
     async function connect(sinceOnOpen: () => number, full = false): Promise<void> {
       if (cancelled || !conv || connecting || (ws && ws.readyState <= 1)) return
       connecting = true
+      // The conversation this dial is for. A follow (5a/5c) while the dial
+      // waits (the creds, the per-server dial queue) moves `conv`: then this
+      // socket is the old key's, so it is dropped and the new key dialed,
+      // with the whole Thread read again.
+      const dialed = conv
+      let redial = false
       try {
         const creds = await getDaemonWs(scope)
         if (cancelled) return
+        if (conv !== dialed) {
+          redial = true
+          return
+        }
         // Permission cards: `cards=2` only to a server with the feature on.
-        const url = `${daemonWsBase(creds)}/cli/overlay/events?conversation=${encodeURIComponent(conv)}&token=${encodeURIComponent(creds.token)}${threadCardsQuery(scope)}`
+        const url = `${daemonWsBase(creds)}/cli/overlay/events?conversation=${encodeURIComponent(dialed)}&token=${encodeURIComponent(creds.token)}${threadCardsQuery(scope)}`
         // MS70: through the per-server dial queue.
         const sock = await openQueuedWebSocket(scope, url)
         if (cancelled) {
           releaseOverlayWebSocket(sock)
+          return
+        }
+        if (conv !== dialed) {
+          releaseOverlayWebSocket(sock)
+          redial = true
           return
         }
         ws = sock
@@ -629,6 +646,7 @@ export function useOverlayThread(opts: {
         }
       } finally {
         connecting = false
+        if (redial && !cancelled && conv) void connect(() => 0, true)
       }
     }
 
@@ -712,6 +730,10 @@ export function useOverlayThread(opts: {
         return false
       }
       if (cancelled) return true
+      if (conv) {
+        settleFollowedBoot()
+        return true
+      }
       const delta = parseThreadDelta(raw)
       if (!delta || delta.hasMore || delta.conversation_id !== cached.conversationId) return false
       snapshotIn = true
@@ -732,6 +754,22 @@ export function useOverlayThread(opts: {
       return true
     }
 
+    /** 5c: a follow landed while the first read was out (`conv` is set only
+     *  by a follow until the read lands). That read answered for the old
+     *  key, so it is dropped: the follow's socket reads the whole Thread on
+     *  the new key. */
+    function settleFollowedBoot(): void {
+      snapshotIn = true
+      serverReadRef.current = true
+      setFromCache(false)
+      bootedConvRef.current = conv
+      setError(null)
+      setReadFailed(null)
+      setStarting(false)
+      startingSinceRef.current = null
+      setLoaded(true)
+    }
+
     async function boot(): Promise<void> {
       const sent = addrRef.current
       try {
@@ -739,6 +777,10 @@ export function useOverlayThread(opts: {
         if (cancelled) return
         const raw = await readThreadFirstPage(scope, sent)
         if (cancelled) return
+        if (conv) {
+          settleFollowedBoot()
+          return
+        }
         snapshotIn = true
         serverReadRef.current = true
         setFromCache(false)
@@ -763,6 +805,10 @@ export function useOverlayThread(opts: {
         // subscribe.
         await connect(() => snapNewest)
       } catch (e) {
+        if (!cancelled && conv) {
+          settleFollowedBoot()
+          return
+        }
         if (!cancelled) {
           // A cached view stays up under the error (it is still marked as
           // the cache's: nothing is marked read from it).
@@ -878,19 +924,31 @@ export function useOverlayThread(opts: {
   // Home) land at once, merged by id with the socket's echo.
   useEffect(() => {
     if (!enabled) return
-    return subscribeOverlayThreadLive((item, sentAddr) => {
+    return subscribeOverlayThreadLive((item, sent) => {
+      // Another server's send is never this view's, whatever its address
+      // or id: every server has a `kessel`.
+      if (sent && sent.hostKey !== scope.hostKey) return
       const conv = resolvedConv || conversationId || ''
       if (item.conversation_id && item.conversation_id !== conv) {
-        // 5c: sent to this very address, so this view is on a stale key.
-        // Show the row now and follow its conversation.
-        if (!sentAddr || sentAddr !== addrRef.current.trim()) return
+        // 5c: this window's send to this view's own address came back under
+        // another conversation: the view is on a stale key. Never for a view
+        // held on one conversation (an imported Thread, a pinned id).
+        if (!sent || conversationId || sent.addr !== addrRef.current.trim()) return
+        if (itemsRef.current.length > 0) {
+          // A Thread with rows is another conversation's: start over on the
+          // address (as `convMoved` does), never mix the two.
+          setEpoch((e) => e + 1)
+          return
+        }
+        // An empty Thread (a fresh chat whose id was found after the view
+        // opened): show the row now and follow its conversation.
         setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))
         followRef.current?.(item.conversation_id)
         return
       }
       setItems((prev) => mergeThreadItems(prev, [{ ...item, provisional: true }]))
     })
-  }, [conversationId, resolvedConv, enabled])
+  }, [scope, conversationId, resolvedConv, enabled])
 
   const loadOlder = useCallback(async () => {
     if (!addr.trim() || !hasMoreRef.current || loadingOlderRef.current) return

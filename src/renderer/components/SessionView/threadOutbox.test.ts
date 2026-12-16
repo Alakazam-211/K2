@@ -585,3 +585,42 @@ describe('reconcileOutbox', () => {
     for (const id of ids) expect(id).toMatch(HEX32)
   })
 })
+
+// A fresh chat's Thread was opened on its pane key; K2 found the chat's
+// conversation while the Thread was still empty (no `moved` frame). The
+// first send goes through the outbox (the Agents page message box): it
+// shows at once, and the view follows the conversation for the reply.
+describe('the first send of a fresh chat whose conversation was found after its Thread opened', () => {
+  it('goes through the outbox, shows at once, and the view follows the new key', async () => {
+    server.conv = 'pane-1'
+    const view = renderHook(() =>
+      useOverlayThread({ scope: primaryScope(), addr: 'sales/fresh-chat', conversationId: null, enabled: true }),
+    )
+    await waitFor(() => expect(FakeSocket.all.length).toBe(1))
+    const sock = FakeSocket.all[0]
+    act(() => sock.open())
+    await waitFor(() => expect(view.result.current.loaded).toBe(true))
+    expect(view.result.current.items).toEqual([])
+
+    server.conv = 'agy-1'
+    daemonCliPost.mockImplementation(async (route: string, body: Record<string, unknown>) => {
+      if (route !== 'thread/post') throw new Error(`unexpected POST ${route}`)
+      return serverPost(body)
+    })
+    let sent: unknown
+    await act(async () => {
+      sent = await postThreadCompose(primaryScope(), 'sales/fresh-chat', 'hello agy', null, { pending: true })
+    })
+    expect(sent).toMatchObject({ ok: true })
+    expect(view.result.current.outbox).toEqual([])
+    await waitFor(() => expect(view.result.current.items.map((it) => it.id)).toEqual(['own-1']))
+    expect(view.result.current.conversationId).toBe('agy-1')
+
+    await waitFor(() => expect(FakeSocket.all.filter((s) => s.url.includes('conversation=agy-1&'))).toHaveLength(1))
+    expect(sock.readyState).toBe(3)
+    const next = FakeSocket.all.filter((s) => s.url.includes('conversation=agy-1&'))[0]
+    act(() => next.open())
+    act(() => next.frame(write('a2', 'hi from agy', { from: 'sales/fresh-chat', via: 'thread' })))
+    await waitFor(() => expect(view.result.current.items.map((it) => it.id)).toEqual(['own-1', 'a2']))
+  })
+})

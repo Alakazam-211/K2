@@ -710,19 +710,25 @@ export function overlaySeq(raw: unknown): number {
   return Number.NaN
 }
 
-/** `sentAddr`: the address this window's post was sent to, when the row is
- *  its own send. A view on that address whose conversation differs is on a
- *  stale key (the chat's conversation was found after the view opened, with
- *  nothing to move yet): it shows the row and follows the new key. */
-type OverlayLiveListener = (item: OverlayThreadItem, sentAddr?: string) => void
+/** Where this window's own post went: the server (`hostKey`) and the
+ *  address it was sent to. A view on another server never takes the row. A
+ *  view on that server and address whose conversation differs is on a stale
+ *  key (the chat's conversation was found after the view opened, with
+ *  nothing to move yet) and follows the new key (`useOverlayThread` 5c). */
+export interface OverlaySentTo {
+  hostKey: string
+  addr: string
+}
+
+type OverlayLiveListener = (item: OverlayThreadItem, sent?: OverlaySentTo) => void
 const threadLiveListeners = new Set<OverlayLiveListener>()
 
 /** Compose `thread/post` is a sibling of the overlay hook — push the
  *  returned row in so the Thread list does not wait on overlay WS. */
-export function ingestOverlayThreadItem(item: OverlayThreadItem, sentAddr?: string): void {
+export function ingestOverlayThreadItem(item: OverlayThreadItem, sent?: OverlaySentTo): void {
   if (item.collection !== 'thread' || !item.id) return
-  const addr = sentAddr?.trim() || undefined
-  for (const listener of threadLiveListeners) listener(item, addr)
+  const to = sent ? { hostKey: sent.hostKey, addr: sent.addr.trim() } : undefined
+  for (const listener of threadLiveListeners) listener(item, to)
 }
 
 export function subscribeOverlayThreadLive(listener: OverlayLiveListener): () => void {
@@ -1017,7 +1023,7 @@ export async function sendOutboxEntry(e: OutboxEntry): Promise<OutboxSendOutcome
   }
   // `duplicate: true` (a retry of a post the server already has) is sent.
   const item = overlayItemFromThreadPost(resp, e.text)
-  if (item) ingestOverlayThreadItem(item, e.addr)
+  if (item) ingestOverlayThreadItem(item, { hostKey: e.hostKey, addr: e.addr })
   return { kind: 'sent', item, resp }
 }
 
@@ -1053,7 +1059,7 @@ async function sendThreadPost(
     requestThreadAddressRelookup(addr, resp.addr)
   }
   const item = overlayItemFromThreadPost(resp, text)
-  if (item) ingestOverlayThreadItem(item, addr)
+  if (item) ingestOverlayThreadItem(item, { hostKey: scope.hostKey, addr })
   const refused = contextRefusedOf(resp)
   return refused ? { ok: true, item, contextRefused: refused, resp } : { ok: true, item, resp }
 }

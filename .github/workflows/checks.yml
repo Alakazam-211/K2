@@ -341,6 +341,15 @@ jobs:
       - name: The web build carries the third-party notices
         run: bash scripts/check-third-party-notices.sh --web-out "out/web/app/$(node -p 'require("./package.json").version')"
 
+  help-native:
+    name: CLI native help proof (help_native.sh)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: The help k5 answers itself is a plain print in bash
+        run: bash tests/cli/help_native.sh
+
   rust:
     name: cargo check -D warnings (k2-core, k2-daemon)
     runs-on: ubuntu-latest

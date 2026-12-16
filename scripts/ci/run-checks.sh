@@ -3,7 +3,7 @@
 # nodes and post GitHub commit statuses (plan-ci-release-on-k2-compute-v1
 # §3; prd-ci-release-on-compute-stage1-v1 §4).
 #
-#   scripts/ci/run-checks.sh <sha> [--parts web,rust-check,rust-test,audit] [--ref REF] [--wait-min N] [--rust-test-shards N]
+#   scripts/ci/run-checks.sh <sha> [--parts web,help-native,rust-check,rust-test,audit] [--ref REF] [--wait-min N] [--rust-test-shards N]
 #       Submit every part, then wait and collect until each job ended (or
 #       N minutes, default 150). By hand, or release.sh.
 #   scripts/ci/run-checks.sh <sha> --submit-only [--parts …] [--ref REF] [--wait-min N] [--rust-test-shards N]
@@ -21,6 +21,7 @@
 # One job per part, each `--tier ci` (CI goes first in every node's queue;
 # the workspace's grants need --ci):
 #   k2-compute/web         scripts/ci/checks.sh web
+#   k2-compute/help-native scripts/ci/checks.sh help-native
 #   k2-compute/rust-check  scripts/ci/checks.sh rust-check
 #   k2-compute/rust-test   scripts/ci/checks.sh rust-test
 #   k2-compute/audit       scripts/ci/checks.sh audit
@@ -29,8 +30,8 @@
 # granted: an Arch node has no Debian sys: packages; K2_COMPUTE_AVOID).
 # The grants are the fence: k2-ci is granted the Debian Ryzens rig7, rig8,
 # rig9 and rig10 only, never rig12 (the fuzz node) or arch-box. K2_CI_NODE_WEB,
-# K2_CI_NODE_RUST_CHECK, K2_CI_NODE_RUST_TEST, K2_CI_NODE_AUDIT pin a part
-# to a node instead ("any" = the default).
+# K2_CI_NODE_HELP_NATIVE, K2_CI_NODE_RUST_CHECK, K2_CI_NODE_RUST_TEST,
+# K2_CI_NODE_AUDIT pin a part to a node instead ("any" = the default).
 #
 # Rust: rust@<rust-toolchain.toml's channel AT <sha>> (scripts/lib/
 # rust-pin.sh). An explicit rust@ need overrides the job checkout's file,
@@ -57,7 +58,8 @@
 #
 # Env: K2_CI_TIER (default ci; standard for a by-hand run from a workspace
 # whose grants lack --ci), K2_CI_WORKSPACE (--workspace), K2_CI_MEM
-# (default 24G), K2_CI_RUST_NEEDS / K2_CI_WEB_NEEDS / K2_CI_AUDIT_NEEDS,
+# (default 24G; K2_CI_HELP_NATIVE_MEM default 4G), K2_CI_RUST_NEEDS /
+# K2_CI_WEB_NEEDS / K2_CI_HELP_NATIVE_NEEDS / K2_CI_AUDIT_NEEDS,
 # K2_CI_RUST_TEST_SHARDS (default 1; 2..16 splits rust-test across N
 # parallel compute jobs via `checks.sh rust-test --shard I/N` and combines
 # their verdict into one k2-compute/rust-test status).
@@ -87,7 +89,7 @@ else
     [ $# -ge 1 ] && shift
 fi
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || usage
-PARTS="web,rust-check,rust-test,audit"
+PARTS="web,help-native,rust-check,rust-test,audit"
 WAIT_MIN="${K2_CI_WAIT_MIN:-150}"
 RUST_TEST_SHARDS="${K2_CI_RUST_TEST_SHARDS:-1}"
 REF=""
@@ -119,6 +121,7 @@ status() { bash "$CI/post-status.sh" "$SHA" "$1" "k2-compute/$2" "$3" || echo " 
 node_for() {
     case "$1" in
         web) echo "${K2_CI_NODE_WEB:-any}" ;;
+        help-native) echo "${K2_CI_NODE_HELP_NATIVE:-any}" ;;
         rust-check) echo "${K2_CI_NODE_RUST_CHECK:-any}" ;;
         rust-test) echo "${K2_CI_NODE_RUST_TEST:-any}" ;;
         audit) echo "${K2_CI_NODE_AUDIT:-any}" ;;
@@ -148,19 +151,21 @@ submit() {
     # crates (kessel-audio, cpal/ALSA) a workspace build reaches.
     local rust_needs="${K2_CI_RUST_NEEDS:-$rust,cargo-nextest,cmake@3,node@22,sys:pkg-config,sys:zlib1g-dev,sys:libssl-dev,sys:libasound2-dev}"
     local web_needs="${K2_CI_WEB_NEEDS:-bun@1.2,node@22,python@3.12}"
+    local help_native_needs="${K2_CI_HELP_NATIVE_NEEDS:-python@3.12}"
     local audit_needs="${K2_CI_AUDIT_NEEDS:-$rust,python@3.12,sys:pkg-config}"
     local -a parts
     IFS=',' read -r -a parts <<< "$PARTS"
     local p
     for p in "${parts[@]}"; do
-        case "$p" in web|rust-check|rust-test|audit) ;; *) echo "unknown part $p" >&2; exit 2 ;; esac
+        case "$p" in web|help-native|rust-check|rust-test|audit) ;; *) echo "unknown part $p" >&2; exit 2 ;; esac
     done
     printf '#deadline\t%s\n' "$(( $(date +%s) + WAIT_MIN * 60 ))" > "$INFLIGHT.new"
-    local node needs out job code
+    local node needs part_mem out job code
     local -a args
     for p in "${parts[@]}"; do
         node="$(node_for "$p")"
-        needs="$rust_needs"; [ "$p" = web ] && needs="$web_needs"; [ "$p" = audit ] && needs="$audit_needs"
+        needs="$rust_needs"; [ "$p" = web ] && needs="$web_needs"; [ "$p" = help-native ] && needs="$help_native_needs"; [ "$p" = audit ] && needs="$audit_needs"
+        part_mem="${K2_CI_MEM:-24G}"; [ "$p" = help-native ] && part_mem="${K2_CI_HELP_NATIVE_MEM:-4G}"
         if [ "$p" = "rust-test" ] && [ "$RUST_TEST_SHARDS" -gt 1 ]; then
             status pending "$p" "submitting ($RUST_TEST_SHARDS shards)"
             local i submitted=0 err_code=""
@@ -203,7 +208,7 @@ except Exception: print("submit_failed")' "$WORK/$p-s$i.err")"
         else
             args+=("$node")
         fi
-        args+=(--sha "$SHA" ${tier_args[@]+"${tier_args[@]}"} --detach --json --needs "$needs" --mem "${K2_CI_MEM:-24G}"
+        args+=(--sha "$SHA" ${tier_args[@]+"${tier_args[@]}"} --detach --json --needs "$needs" --mem "$part_mem"
             --timeout 2h --queue-timeout 2h --retries 1)
         [ -n "$REF" ] && args+=(--supersede "k2-ci/${REF#refs/heads/}/$p")
         [ -n "${K2_CI_WORKSPACE:-}" ] && args+=(--workspace "$K2_CI_WORKSPACE")

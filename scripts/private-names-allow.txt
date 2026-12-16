@@ -359,7 +359,7 @@ tests/packaging/ci-gate.sh	96590d841c770e45e03c868eb8d772144d0409ce5d4b1b9d4ff2d
 tests/packaging/ci-gate.sh	c5d7f5af976882d6a7de4b920a2cd254576c01cb6048be0129a30aaa4cb275fc	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/ci-gate.sh	c81a612c3faa15f62b64a000a6139c7cbbdf641c06a9c7e1d83fbcbb805ff6ff	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/ci-gate.sh	e4bca990305e6179733e2b4bf121f429438f6278d27cd942b3c5b9f96112f575	release path: config or text the release reads; changing it needs K2's OK
-tests/packaging/ci-gate.sh	f376fccc9b74404a9d6d8c383d5459139075bbde88212f70457e3e86dae2b740	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/ci-gate.sh	646bc0ced2c0c2ce0766ac3a4cd0c8bc59e22fc3058987143bfb35939fa215b3	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/ci-gate.sh	fa5bf1fd16bb215ec3f7591b7f050c6b27d0a7f18073c695dbeb232f122684ec	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/compute-release.sh	0025ef01beac56d3dae0319ff0fd1a2800e6981afb9c0ff352afa843aaabb41e	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/compute-release.sh	0560306d52f10c0a5d994513a7804d9eb15fe2eca6c21e103e9fe0fcb94cabb2	release path: config or text the release reads; changing it needs K2's OK

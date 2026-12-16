@@ -95,6 +95,15 @@ for bad_shard in "0/4" "5/4" "01/4" "abc" "1/0"; do
 done
 rc=0; out="$(bash "$ROOT/scripts/ci/checks.sh" web --shard 1/2 2>&1)" || rc=$?
 [ "$rc" = 2 ] && [[ "$out" == *"only supported for rust-test"* ]] && pass "checks.sh refuses --shard on non-rust-test part" || fail "shard on web" "rc=$rc $out"
+python3 - "$ROOT/scripts/ci/checks.sh" > "$tmp/hn-split" <<'PY' && pass "help_native.sh runs in its own help-native part, not in part_web" || fail "help-native split" "$(cat "$tmp/hn-split")"
+import re, sys
+src = open(sys.argv[1]).read()
+m_web = re.search(r"part_web\(\) \{\n(.*?)\n\}", src, re.S)
+m_hn = re.search(r"part_help_native\(\) \{\n(.*?)\n\}", src, re.S)
+assert m_web and m_hn, "missing part_web or part_help_native"
+assert "help_native.sh" not in m_web.group(1), "help_native.sh is still inside part_web"
+assert "bash tests/cli/help_native.sh" in m_hn.group(1), "part_help_native does not run help_native.sh"
+PY
 
 echo "checks.sh rust-test sharding and parallel fail-loud (stubbed cargo + shell tests):"
 mkdir -p "$tmp/shco/scripts/ci" "$tmp/shco/tests/cli" "$tmp/shco/tests/packaging" "$tmp/shbin"
@@ -309,11 +318,13 @@ final() { grep "context\": \"k2-compute/$2\"" "$tmp/o-$1" | tail -1; }
 
 rc="$(run_checks ok)"
 [ "$rc" = 0 ] && pass "all parts pass → exit 0" || fail "ok rc=$rc" "$(cat "$tmp/o-ok")"
-for p in web rust-check rust-test audit; do
+for p in web help-native rust-check rust-test audit; do
     [[ "$(final ok "$p")" == *'"state": "success"'* ]] && pass "$p: success status" || fail "$p success" "$(final ok "$p")"
 done
-[ "$(grep -c "k2 compute run --any --os linux --arch x86_64 --sha $SHA --tier ci .*-- bash scripts/ci/checks.sh " "$tmp/c-ok")" = 4 ] \
+[ "$(grep -c "k2 compute run --any --os linux --arch x86_64 --sha $SHA --tier ci .*-- bash scripts/ci/checks.sh " "$tmp/c-ok")" = 5 ] \
     && pass "every part: K2 picks a granted Linux x86 node, at the exact sha, --tier ci" || fail "submit lines" "$(cat "$tmp/c-ok")"
+grep -q -- "--needs python@3.12 --mem 4G .*checks.sh help-native" "$tmp/c-ok" \
+    && pass "help-native runs as its own job with python@3.12 and 4G" || fail "help-native submit" "$(grep help-native "$tmp/c-ok")"
 grep -q -- "--needs rust@1.98.7,cargo-nextest,.*checks.sh rust-test" "$tmp/c-ok" \
     && grep -q -- "--needs rust@1.98.7,python@3.12,sys:pkg-config .*checks.sh audit" "$tmp/c-ok" \
     && ! grep -q "rust@stable\|rust@9.9.9" "$tmp/c-ok" \
@@ -325,15 +336,15 @@ grep -q -- "--mem 24G" "$tmp/c-ok" && ! grep -q -- "--supersede" "$tmp/c-ok" \
     && pass "rust parts ask the node for cargo-nextest" || fail "nextest need" "$(cat "$tmp/c-ok")"
 grep -q -- "--needs [^ ]*,node@22,[^ ]* .*checks.sh rust-test" "$tmp/c-ok" \
     && pass "rust-test asks the node for node 22 (some Rust tests run it)" || fail "node need" "$(grep rust-test "$tmp/c-ok")"
-[ "$(grep -c '"state": "pending"' "$tmp/o-ok")" -ge 4 ] && pass "pending posted before the results" || fail "pending" "$(cat "$tmp/o-ok")"
-python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and len(v["parts"])==4, v' "$tmp/state-ok/runs/$SHA.json" \
+[ "$(grep -c '"state": "pending"' "$tmp/o-ok")" -ge 5 ] && pass "pending posted before the results" || fail "pending" "$(cat "$tmp/o-ok")"
+python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["ok"] and len(v["parts"])==5, v' "$tmp/state-ok/runs/$SHA.json" \
     && pass "run record written" || fail "record" "$(cat "$tmp/state-ok/runs/$SHA.json")"
 ! grep -q 'target_url' "$tmp/o-ok" && pass "no target_url (logs stay in K2)" || fail "target_url" "$(cat "$tmp/o-ok")"
 grep -q -- "--needs rust@1.98.7,cargo-nextest,[^ ]*sys:libssl-dev,sys:libasound2-dev .*checks.sh rust-check" "$tmp/c-ok" \
     && pass "rust parts ask for libssl-dev and ALSA (native-voice crates)" || fail "rust sys needs" "$(grep rust-check "$tmp/c-ok")"
 ! grep -q -- "--avoid" "$tmp/c-ok" && pass "no --avoid when the CLI has none (before 0.46.8)" || fail "avoid on old cli" "$(cat "$tmp/c-ok")"
 rc="$(STUB_AVOID=1 STUB_NODES=k2n7-vin,k2-arch,k2n8-vin run_checks avoid)"
-[ "$rc" = 0 ] && [ "$(grep -c -- "k2 compute run --any --os linux --arch x86_64 --avoid k2-arch --sha $SHA " "$tmp/c-avoid")" = 4 ] \
+[ "$rc" = 0 ] && [ "$(grep -c -- "k2 compute run --any --os linux --arch x86_64 --avoid k2-arch --sha $SHA " "$tmp/c-avoid")" = 5 ] \
     && pass "k2-arch granted: every part K2 places avoids it (an Arch node has no Debian sys: packages)" || fail "avoid k2-arch" "rc=$rc $(cat "$tmp/c-avoid")"
 rc="$(STUB_AVOID=1 STUB_NODES=k2n7-vin,k2n8-vin run_checks avoid-none)"
 [ "$rc" = 0 ] && ! grep -q -- "--avoid" "$tmp/c-avoid-none" \

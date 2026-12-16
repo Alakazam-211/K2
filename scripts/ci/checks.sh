@@ -3,7 +3,7 @@
 # the K2 Compute CI gate (scripts/ci/run-checks.sh) runs exactly what
 # GitHub runs (plan-ci-release-on-k2-compute-v1 §3).
 #
-#   scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]
+#   scripts/ci/checks.sh [--fail-fast] web|help-native|rust-check|rust-test|audit|all|brand-xy [--shard I/N]
 #
 #   --shard I/N  (rust-test / all only; or K2_CI_SHARD=I/N) split every
 #                cargo-nextest run with --partition count:I/N --no-tests=pass
@@ -13,6 +13,8 @@
 #
 #   web         packaging tests, bun install, gates, typecheck, vitest,
 #               SDK typecheck, zen widget CLI, vite build   (checks.yml web)
+#   help-native CLI native help proof (tests/cli/help_native.sh; checks.yml
+#               help-native)
 #   rust-check  cargo check -D warnings, all targets + the airgap feature,
 #               and clippy's deny-level lints on k2-core and k2-daemon
 #   rust-test   the test subsets of checks.yml's rust job, run with
@@ -35,7 +37,7 @@
 #               (tests/garden/renderer-partner-leaks.sh) (scripts/brand/xy-build.sh: in a folder of its
 #               own under $TMPDIR, after a free-disk check, removed on
 #               every way out)
-#   all         the five, in that order
+#   all         the six, in that order
 #
 # Network: web (bun install) and audit (crates.io for cargo-audit, the
 # osv-scanner release download, the RustSec database and osv.dev) need
@@ -255,7 +257,6 @@ part_web() {
     step "k2 study k5-move: the bridge's page, on, in every list"; bash tests/cli/k5_bridge_study.sh
     step "the bridge's WHATS_NEW and study texts are the ruled ones"; bash tests/garden/bridge-texts.sh
     step "k2 help prints cli/text/help byte for byte"; bash tests/cli/help_text.sh
-    step "the help k5 answers itself is a plain print in bash"; bash tests/cli/help_native.sh
     step "the CLI test helper picks the program";  bash tests/cli/cli_under_test_helper.sh
     step "CLI help names no machine of ours";      bash tests/cli/help_node_names.sh
     step "k2 answers the same under every name";   bash tests/cli/called_as.sh
@@ -299,6 +300,10 @@ part_web() {
     step "vite build hosted web";                  bun run vite:build:web
     step "the web build carries the third-party notices"
     bash scripts/check-third-party-notices.sh --web-out "out/web/app/$(node -p 'require("./package.json").version')"
+}
+
+part_help_native() {
+    step "the help k5 answers itself is a plain print in bash"; bash tests/cli/help_native.sh
 }
 
 part_rust_check() {
@@ -467,10 +472,10 @@ while [ $# -gt 0 ]; do
             SHARD_SPEC="$2"; shift 2
             ;;
         --shard=*) SHARD_SPEC="${1#--shard=}"; shift ;;
-        -*) echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2; exit 2 ;;
+        -*) echo "usage: scripts/ci/checks.sh [--fail-fast] web|help-native|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2; exit 2 ;;
         *)
             if [ -n "$PART" ]; then
-                echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2
+                echo "usage: scripts/ci/checks.sh [--fail-fast] web|help-native|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2
                 exit 2
             fi
             PART="$1"; shift
@@ -503,15 +508,16 @@ else
 fi
 case "$PART" in
     web) part_web ;;
+    help-native) part_help_native ;;
     rust-check) part_rust_check ;;
     rust-test) part_rust_test ;;
     audit) part_audit ;;
-    all) part_web; part_rust_check; part_rust_test; part_audit; part_brand_xy ;;
+    all) part_web; part_help_native; part_rust_check; part_rust_test; part_audit; part_brand_xy ;;
     brand-xy) part_brand_xy ;;
     # tests/packaging/checks-collect.sh: a part it exports (export -f), to
     # check the runner itself. Absent, it is a usage error.
     selftest) declare -F part_selftest >/dev/null || { echo "checks: no part_selftest" >&2; exit 2; }; part_selftest ;;
-    *) echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2; exit 2 ;;
+    *) echo "usage: scripts/ci/checks.sh [--fail-fast] web|help-native|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2; exit 2 ;;
 esac
 trap - ERR
 PART_LABEL="$PART"

@@ -15,7 +15,11 @@
 # HELP_NATIVE_DUMP=<file> writes the captured forms and the kept ones'
 # reasons there as JSON. HELP_NATIVE_CAPTURED=<file> reads (or writes) the
 # captured list there instead (the bite: a list with one page changed must
-# fail). HELP_NATIVE_JOBS sets how many forms run at once (4).
+# fail). HELP_NATIVE_JOBS sets how many forms run at once (default:
+# K2_JOB_CPUS or CPU count, capped at 16). When HELP_NATIVE_BASE_SHA is set
+# (and --write is not passed), the script skips with exit 0 if no watched CLI
+# help file changed since that commit and the working tree is clean on them;
+# an invalid SHA fails loudly with exit 2.
 #
 # The forms tried:
 #   <words> --help and <words> -h   for each help/<words>.txt that is not in
@@ -147,6 +151,56 @@ case "${1:-}" in
     *) echo "help_native: unknown argument: $1" >&2; exit 2 ;;
 esac
 
+if [ "$WRITE" = 0 ] && [ -n "${HELP_NATIVE_BASE_SHA:-}" ]; then
+    if ! git -C "$ROOT" rev-parse --verify --quiet "${HELP_NATIVE_BASE_SHA}^{commit}" >/dev/null 2>&1; then
+        echo "FAIL: HELP_NATIVE_BASE_SHA=$HELP_NATIVE_BASE_SHA does not resolve to a commit" >&2
+        exit 2
+    fi
+    HELP_NATIVE_WATCHED=(
+        cli/src
+        cli/text/help
+        cli/text/study
+        cli/k2
+        tests/cli/help_native.sh
+        tests/cli/help_text.sh
+        tests/cli/_cli_under_test.sh
+        scripts/build-cli.sh
+        scripts/brand/page_slots.py
+        scripts/garden/cli-name-flip.py
+        crates/k5-cli/src/help_native.txt
+        crates/k5-cli/src/help_captured.txt
+        crates/k5-cli/src/text.rs
+        crates/k5-cli/tests/data/router_forms.tsv
+    )
+    _hn_diff_rc=0
+    git -C "$ROOT" diff --quiet "${HELP_NATIVE_BASE_SHA}...HEAD" -- "${HELP_NATIVE_WATCHED[@]}" || _hn_diff_rc=$?
+    if [ "$_hn_diff_rc" -gt 1 ]; then
+        echo "FAIL: git diff against HELP_NATIVE_BASE_SHA=$HELP_NATIVE_BASE_SHA failed (exit $_hn_diff_rc)" >&2
+        exit 2
+    fi
+    if [ "$_hn_diff_rc" -eq 0 ]; then
+        _hn_dirty="$(git -C "$ROOT" status --porcelain -- "${HELP_NATIVE_WATCHED[@]}")"
+        if [ -z "$_hn_dirty" ]; then
+            echo "help_native: SKIP: no watched CLI help files changed since ${HELP_NATIVE_BASE_SHA:0:12} (unset HELP_NATIVE_BASE_SHA to run in full)"
+            exit 0
+        fi
+    fi
+fi
+
+if [ -z "${HELP_NATIVE_JOBS:-}" ]; then
+    _hn_cpus="${K2_JOB_CPUS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+    _hn_cpus="${_hn_cpus%%+*}"
+    case "$_hn_cpus" in ''|*[!0-9]*|0) _hn_cpus=4 ;; esac
+    if [ "$_hn_cpus" -gt 16 ]; then
+        _hn_cpus=16
+    fi
+    HELP_NATIVE_JOBS="$_hn_cpus"
+fi
+case "$HELP_NATIVE_JOBS" in
+    ''|*[!0-9]*|0) echo "help_native: HELP_NATIVE_JOBS must be a positive integer (got $HELP_NATIVE_JOBS)" >&2; exit 2 ;;
+esac
+export HELP_NATIVE_JOBS
+
 BASH_BIN=/bin/bash
 [ -x "$BASH_BIN" ] || BASH_BIN=/usr/bin/bash
 [ -x "$BASH_BIN" ] || { echo "FAIL: no /bin/bash or /usr/bin/bash" >&2; exit 1; }
@@ -159,6 +213,7 @@ python3 -I - "$ROOT" "$CLI_BASH_SOURCE" "$BASH_BIN" "$SANDBOX" "$LIST" "$WRITE" 
 import concurrent.futures, http.server, json, os, re, shlex, shutil, socketserver, subprocess, sys, threading
 
 root, script, bash_bin, sandbox, list_path, write = sys.argv[1:7]
+JOBS = int(os.environ.get("HELP_NATIVE_JOBS", "4"))
 text_dir = os.path.join(root, "cli/text/help")
 
 # A page's bytes as bash prints them: the file's, with its brand slots
@@ -887,7 +942,7 @@ for k, v in retired:
     for argv in (words, words + ["x"]):
         QUIET.append((argv, 1, b"", retired_line(k, v), DAILY_ENVS, judge_retired))
 before = dict(hits)
-with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
     fails = [f for f in pool.map(lambda q: quiet_check(*q), QUIET) if f]
 if fails:
     sys.exit("FAIL: " + "\nFAIL: ".join(fails))
@@ -912,7 +967,7 @@ print("help_native: the deprecated tier (%d forms: _deprecated, the %d rows' pri
       % (7, len(retired), 7, n_retired))
 
 rows, kept, file_forms = [], {}, set()
-with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
     for argv, row, why in pool.map(classify, cands):
         if row:
             rows.append("%s|%s|%s|%d" % (" ".join(argv), row[0], row[1], row[2]))
@@ -1533,7 +1588,7 @@ def escaped(s):
 
 seen_before = len(requests_seen)
 captured, ckept = {}, {}
-with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.environ.get("HELP_NATIVE_JOBS", "4"))) as pool:
+with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
     for argv, got, why in pool.map(capture, ccands):
         if got:
             captured[tuple(argv)] = got

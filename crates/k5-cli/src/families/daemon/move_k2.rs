@@ -146,6 +146,8 @@ mod commands;
 mod user_units;
 /// `--back-to-k2`: the kernel checks unloaded before an older root helper.
 mod kernel_checks;
+/// The backup keeps the tunnel certificate and key from before the move.
+mod tunnel_files;
 
 /// The refusal while `--from-k2` is held ([`FROM_K2_OPEN`]).
 pub fn held_lines() -> Vec<String> {
@@ -1751,6 +1753,10 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         let my_gid = unsafe { libc::getegid() };
         std::os::unix::fs::chown(&dbdir, Some(ctx.me), Some(my_gid)).map_err(|e| vec![format!("chown {} back to root: {e}. Nothing on the server was changed.", dbdir.display())])?;
     }
+    let tunnel = tunnel_files::save(&ctx, &user, &k2_home, &backup)?;
+    if !tunnel.is_empty() {
+        say(&format!("  {}: copied to {}/{} (as {})", tunnel.join(", "), backup_s, tunnel_files::DIR, user.name));
+    }
     let added = add_dropin.then(|| dropin_dir.join(EXIT77_DROPIN).to_string_lossy().into_owned());
     let record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
     write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}. Nothing on the server was changed.")])?;
@@ -2113,6 +2119,9 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     say("  ~/.k2 was never moved; keep-k2-home.json stays (K2 ignores it; a later move finds the decision made).");
     if backup.join("db").is_dir() {
         say(&format!("  The database copies from before the move are in {}/db (root's).", backup.display()));
+    }
+    if backup.join(tunnel_files::DIR).is_dir() {
+        say(&format!("  The tunnel certificate and key from before the move are in {}/{} (root's).", backup.display(), tunnel_files::DIR));
     }
     Ok(())
 }

@@ -245,6 +245,12 @@ chmod 0755 "$ROOT/usr/local/libexec/k2-root-helper"
 printf 'user = "k2"\nunit = "k2-daemon.service"\nscope = "system"\n' >"$ROOT/etc/k2-root-helper/daemon.toml"
 printf "K2 $K2V's file\n" >"$H/.k2/k2-was-here.txt"
 printf 'not a database\n' >"$H/.k2/fake.db"
+# A tunnel certificate and key, as a K2 server with a name has them: the
+# move's backup keeps both (tunnel/), as they were.
+printf -- '-----BEGIN CERTIFICATE-----\nk2 stand-in\n-----END CERTIFICATE-----\n' >"$H/.k2/tunnel-cert.pem"
+printf -- '-----BEGIN PRIVATE KEY-----\nk2 stand-in\n-----END PRIVATE KEY-----\n' >"$H/.k2/tunnel-key.pem"
+chmod 0600 "$H/.k2/tunnel-key.pem"
+cp "$H/.k2/tunnel-cert.pem" "$WORK/tunnel-cert.pem.orig"; cp "$H/.k2/tunnel-key.pem" "$WORK/tunnel-key.pem.orig"
 python3 - "$H/.k2/notes.db" "$H/.k2/apps/a1/app.sqlite" <<'PY'
 import sqlite3, sys
 for p in sys.argv[1:]:
@@ -659,6 +665,10 @@ assert all(g==('$H/.local/bin/k5','user','file') for g in got[3:]) and len(got)<
 for f in "$B/system/cmd-1" "$B/system/cmd-2"; do grep -q '^K2_CLI_VERSION=' "$f" || fail "saved command $f"; done
 cmp -s "$B/system/unit" "$WORK/unit.orig" || fail "the saved unit"
 [ -f "$B/system/daemon.toml" ] && [ -f "$B/system/k5-cli" ] || fail "saved daemon.toml / k5-cli"
+for f in tunnel-cert.pem tunnel-key.pem; do
+    cmp -s "$B/tunnel/$f" "$WORK/$f.orig" || fail "the backup's tunnel/$f isn't the one from before the move"
+done
+[ "$(stat -c '%a %u' "$B/tunnel")" = "700 $(id -u)" ] || fail "tunnel/ isn't handed back to root (here: the test's uid)"
 for db in notes.db apps%a1%app.sqlite; do
     [ "$(python3 -c "import sqlite3; c=sqlite3.connect('$B/db/$db'); print(c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from t').fetchone()[0])")" = "ok 500" ] \
         || fail "backup of $db"

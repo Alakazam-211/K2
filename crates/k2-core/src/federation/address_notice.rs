@@ -1230,6 +1230,11 @@ mod tests {
     /// today's clock (a k2.dev name is a live address then), unless the
     /// test set the clock itself (the dated tests).
     fn apply(store: &mut PeerStore, body: &[u8], local: &LocalIdentity, now: DateTime<Utc>) -> Result<Applied, NoticeError> {
+        // Under the env lock (reentrant on this thread): a dated test on
+        // another thread holds it while its clock is set, so the clock is
+        // read here only once no other test's is in force; this thread's own
+        // dated setting is kept.
+        let _env = crate::test_env::lock();
         let _clock = std::env::var_os(crate::hosts::NOW_ENV).is_none().then(|| {
             crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string())
         });

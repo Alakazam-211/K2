@@ -871,7 +871,9 @@ fn a_node_one_release_behind_still_serves_a_fetch() {
 /// rings it, and a catch-all rings both. Both counts are read under
 /// `JOB_WAITERS` (a ring rings every picked waiter under that lock), so
 /// over any stretch `w` rang exactly as often as the control unless
-/// something rang `w` alone.
+/// something rang `w` alone; each notice is also rung alone in a step no
+/// catch-all crossed, where neither watch may ring (one that rang every
+/// waiter would pass the comparison).
 #[test]
 fn a_job_watch_rings_for_its_own_job_and_node_only() {
     let w = JobWatch::new();
@@ -898,6 +900,31 @@ fn a_job_watch_rings_for_its_own_job_and_node_only() {
     assert_eq!(w2 - w1, c2 - c1, "nothing but a catch-all rang it during the wait");
     if c2 == c1 {
         assert!(waited >= Duration::from_millis(50), "nothing rang: the wait runs out ({waited:?})");
+    }
+    // Targeted, not "to everyone": the comparison above can't tell a notice
+    // that rings only the waiters it names from one that rings every waiter
+    // (both watches would ring). So each notice is also rung alone in a step
+    // the control shows no catch-all crossed, and there neither watch may
+    // ring. A step takes microseconds, so a quiet one comes within a few
+    // tries; a notice that rang every waiter rings the control in every
+    // step, and no step is ever quiet.
+    let others: [(&str, &dyn Fn()); 3] = [
+        ("another job's change", &|| notify_job("watch-job-y")),
+        ("another node's queue", &|| notify_node("watch-node-y")),
+        ("a transfer", &notify_transfer),
+    ];
+    for (what, ring) in others {
+        let quiet = (0..1000).any(|_| {
+            let (a0, k0) = both();
+            ring();
+            let (a1, k1) = both();
+            if k1 != k0 {
+                return false; // a catch-all crossed the step (or this notice rang everyone)
+            }
+            assert_eq!(a1, a0, "{what} never rings it");
+            true
+        });
+        assert!(quiet, "{what}: the control watch rang in every one of 1000 steps, so it rings every waiter");
     }
     let seen = w.seen();
     notify_job("watch-job-x");

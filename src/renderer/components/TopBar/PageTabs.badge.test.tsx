@@ -78,3 +78,34 @@ describe('Tickets badge', () => {
     expect(badgeText('?')).toBe('?')
   })
 })
+
+describe('where the badge sits', () => {
+  it('guard: the badge is pinned by its start edge, so longer counts grow outwards, never back over the icon', () => {
+    for (const badge of [1, 12, 120, '?'] as const) {
+      cleanup()
+      render(
+        <PageTab selected={false} onSelect={vi.fn()} badge={badge} title="Tickets">
+          Tickets
+        </PageTab>,
+      )
+      const classes = screen.getByTestId('page-tab-badge').className.split(/\s+/)
+      // A one-digit badge's start edge: 2px past the tab's end, less its 14px.
+      expect(classes).toContain('start-[calc(100%_+_2px_-_14px)]')
+      expect(classes).toContain('min-w-[14px]')
+      expect(classes).toContain('-top-0.5')
+      // Never pinned by its end edge, physical or logical.
+      expect(classes.filter((c) => /^-?(right|end|left)-/.test(c))).toEqual([])
+    }
+  })
+
+  it('guard: what the badge says is unchanged', () => {
+    expect(badgeText(undefined)).toBeNull()
+    expect(badgeText(0)).toBeNull()
+    expect(badgeText(-3)).toBeNull()
+    expect(badgeText(1)).toBe('1')
+    expect(badgeText(12)).toBe('12')
+    expect(badgeText(99)).toBe('99')
+    expect(badgeText(100)).toBe('99+')
+    expect(badgeText('?')).toBe('?')
+  })
+})

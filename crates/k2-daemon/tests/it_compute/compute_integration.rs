@@ -1283,6 +1283,18 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     assert_eq!(r.status, 200, "{}", r.body);
     let row = j(&r)["nodes"].as_array().expect("nodes").iter().find(|n| n["name"] == "dxa-cancel").cloned().expect("the node");
     assert!(row["grant"].is_object(), "{row}");
+    // Astra: a node this server labels `release` says so (the release's
+    // vitest shards avoid it, whatever the launcher lists).
+    assert!(row.get("releaseNode").is_none(), "{row}");
+    {
+        let id = row["id"].as_str().expect("id").to_string();
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::compute::server_labels::change(&conn, &id, &["release".to_string()], &[], "owner", 1).expect("label");
+    }
+    let r = get(port, "/cli/compute/nodes", OWNER, "workspace=dxa-cancel&strict=1").await;
+    let row = j(&r)["nodes"].as_array().expect("nodes").iter().find(|n| n["name"] == "dxa-cancel").cloned().expect("the node");
+    assert_eq!(row["releaseNode"], true, "{row}");
     assert_eq!(get(port, "/cli/compute/nodes", OWNER, "workspace=&strict=1").await.status, 400);
     let r = get(port, "/cli/compute/nodes", OWNER, "workspace=no-such-ws&strict=1").await;
     assert_eq!((r.status, code(&r).as_str()), (404, "workspace_not_found"), "{}", r.body);

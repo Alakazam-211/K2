@@ -115,9 +115,12 @@ id_of() { printf '%s%0*d' "$1" $((32 - ${#1})) 0; }
 gate_of_id() { echo "${1%%0000*}"; }
 has() { case ",${2:-}," in *",$1,"*) return 0 ;; esac; return 1; }
 case "$1 $2" in
-    "compute --help") echo "k2 compute — help"; echo "  [--tier standard|priority|batch|ci]"; echo "  [--avoid <node>]..."; exit 0 ;;
+    "compute --help") echo "k2 compute — help"; echo "  [--tier standard|priority|batch|ci]"; [ "${STUB_HELP_NOAVOID:-0}" = 1 ] || echo "  [--avoid <node>]..."; exit 0 ;;
     "compute nodes")
         [ "${STUB_DOWN:-0}" = 1 ] && { echo '{"error":"unreachable"}' >&2; exit 3; }
+        # The workspace's own list fails (STUB_WS_NODES_FAIL=1: a typo in
+        # K2_RELEASE_GATES_WORKSPACE, 404) while the plain list reads.
+        case " $* " in *" --workspace "*) [ "${STUB_WS_NODES_FAIL:-0}" = 1 ] && { echo '{"error":{"code":"workspace_not_found"}}' >&2; exit 3; } ;; esac
         # The CLI's own line on an unread bulletin goes to stderr (0.47.0:
         # the gates read it mixed into the JSON and fell back to local).
         [ "${STUB_BULLETIN:-0}" = 1 ] && echo "K2 bulletin for 2026-12-07 is unread: k2 organization bulletin" >&2
@@ -135,7 +138,11 @@ case "$1 $2" in
         offer=',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}'
         granted=',"grant":{"allowCi":true,"maxJobSecs":7200}'
         node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"%s%s}' "$1" "$2" "$3" "$4" "${6-$offer}" "${5-$granted}"; }
-        list="$(node build-node-1 linux x86_64 true),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
+        # build-node-1 and release-node-2 carry this server's release label
+        # (releaseNode); the launcher's K2_RELEASE_VITEST_AVOID names only
+        # build-node-1.
+        list="$(node build-node-1 linux x86_64 true "$granted,\"releaseNode\":true"),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
+        list="$list,$(node release-node-2 linux x86_64 true "$granted,\"releaseNode\":true")"
         list="$list,$(node "$STUB_MAC_NODE" macos arm64 "${STUB_M4_ONLINE:-true}")"
         case "${STUB_SPARE_SHAPE:-}" in
             ungranted) list="$list,$(node spare-x86 linux x86_64 true ',"grant":null')" ;;
@@ -154,6 +161,9 @@ case "$1 $2" in
             shortgrant) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true,"maxJobSecs":1800}')" ;;
             sharepaused) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"paused\"}")" ;;
             shareok) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\"}")" ;;
+            # Astra: busy (every slot taken) or refusing jobs: not free now.
+            full) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"room\":{\"full\":true}")" ;;
+            refusing) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"refusal":{"code":"foreign_lock"},"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}')" ;;
             "") [ "${STUB_NO_SPARE:-0}" = 1 ] || list="$list,$(node spare-x86 linux x86_64 true)" ;;
         esac
         [ -z "${K2_RELEASE_VITEST_NODE:-}" ] || list="$list,$(node "$K2_RELEASE_VITEST_NODE" linux x86_64 true)"
@@ -267,7 +277,7 @@ line="$(runs nospareok vitest-1of4)"
     && pass "K2_RELEASE_VITEST_ALLOW_FALLBACK=1: the shards keep K2_COMPUTE_AVOID's (never dropped), with a warning" \
     || fail "nospareok rc=$rc" "$line $(cat "$tmp/out-nospareok")"
 # The owner's node list has every enrolled node: a spare it can't use is not free.
-for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused; do
+for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused full refusing; do
     rc="$(gates_only "spare-$shape" STUB_SPARE_SHAPE="$shape")"
     [[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-spare-$shape" || true)" ]] \
         && grep -q "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-spare-$shape" \
@@ -282,6 +292,23 @@ rc="$(gates_only sparestd STUB_SPARE_SHAPE=noci K2_RELEASE_GATES_TIER=standard)"
 rc="$(gates_only vws K2_RELEASE_GATES_WORKSPACE=release-ws)"
 [[ "$rc" = 0 ]] && grep -q "^k2 compute nodes --json --workspace release-ws" "$tmp/calls-vws" \
     && pass "K2_RELEASE_GATES_WORKSPACE: the vitest placement reads that workspace's grants" || fail "vws rc=$rc" "$(cat "$tmp/calls-vws")"
+# Astra (0.47.6): every node labelled release is avoided, listed or not,
+# even with no K2_RELEASE_VITEST_AVOID at all.
+line="$(runs ok vitest-1of4)"
+[[ "$line" == *"--avoid release-node-2 "* ]] && pass "a release-labelled node the launcher didn't list is avoided" || fail "release label" "$line"
+rc="$(gates_only nolist K2_RELEASE_VITEST_AVOID=)"
+line="$(runs nolist vitest-1of4)"
+[[ "$rc" = 0 && "$line" == *"--avoid build-node-1 "* && "$line" == *"--avoid release-node-2 "* && "$line" == *"--avoid $STUB_ARCH_NODE "* ]] \
+    && pass "no K2_RELEASE_VITEST_AVOID: the release-labelled nodes are still avoided, and K2_COMPUTE_AVOID's" || fail "nolist rc=$rc" "$line $(cat "$tmp/out-nolist")"
+# Astra: what can't be enforced is refused, never sent without the avoids
+# (fallback or not): a CLI with no --avoid, a workspace list that fails.
+for cfg in "noavoid STUB_HELP_NOAVOID=1" "noavoidok STUB_HELP_NOAVOID=1 K2_RELEASE_VITEST_ALLOW_FALLBACK=1" \
+           "wsfail STUB_WS_NODES_FAIL=1 K2_RELEASE_GATES_WORKSPACE=typo-ws" "wsfailok STUB_WS_NODES_FAIL=1 K2_RELEASE_GATES_WORKSPACE=typo-ws K2_RELEASE_VITEST_ALLOW_FALLBACK=1"; do
+    # shellcheck disable=SC2086
+    rc="$(gates_only $cfg)"; n="${cfg%% *}"
+    [[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-$n" || true)" ]] && grep -q "can't keep the vitest shards off" "$tmp/out-$n" \
+        && pass "$n: refused before a shard is sent" || fail "$n rc=$rc" "$(cat "$tmp/out-$n")"
+done
 rc="$(gates_only vpin K2_RELEASE_VITEST_NODE=k2n7-vin)"
 [[ "$rc" = 0 && "$(runs vpin vitest)" != *"--any"* && "$(runs vpin vitest)" == *"--cpus 7"* && "$(runs vpin vitest)" == *"--maxWorkers=6"* \
     && "$(runs vpin vitest)" != *"--shard"* && -z "$(runs vpin vitest-1of4)" ]] \

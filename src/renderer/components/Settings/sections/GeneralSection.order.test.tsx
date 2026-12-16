@@ -15,12 +15,14 @@ const env = vi.hoisted(() => ({
   git: null as Record<string, unknown> | null,
   devTools: true,
   zen: true,
+  web: false,
+  cli: { installed: true, installedVersion: '0.47.6', bundledVersion: '0.47.6', updateAvailable: false } as Record<string, unknown>,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) => {
     if (cmd === 'get_current_version') return '0.47.6'
-    if (cmd === 'cli_install_status') return { installed: true, installedVersion: '0.47.6', bundledVersion: '0.47.6', updateAvailable: false }
+    if (cmd === 'cli_install_status') return env.cli
     if (cmd === 'daemon_status') return { state: 'running', version: '0.47.6', uptime_secs: 3600, pid: 42, port: 7777 }
     return null
   }),
@@ -52,6 +54,10 @@ vi.mock('@/web/features', async (importOriginal) => {
 vi.mock('@/lib/zen/zen-platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/zen/zen-platform')>()
   return { ...actual, zenAvailable: () => env.zen }
+})
+vi.mock('@/lib/is-web', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/is-web')>()
+  return { ...actual, isWebClient: () => env.web }
 })
 vi.mock('./useNotifyPrefs', () => ({ threadPushAvailable: () => false }))
 
@@ -111,6 +117,8 @@ beforeEach(() => {
   env.git = GIT_READY
   env.devTools = true
   env.zen = true
+  env.web = false
+  env.cli = { installed: true, installedVersion: '0.47.6', bundledVersion: '0.47.6', updateAvailable: false }
   useSettingsStore.setState({ generalSubTab: null })
   useConnectHostStore.setState({ activeHost: 'local' })
 })
@@ -228,5 +236,39 @@ describe('Settings → General order (0.47.6)', () => {
     await settle()
     await openAdvanced()
     await waitFor(() => expect(shown('general-versions')).toBe(true))
+  })
+
+  it.runIf(K5_CLI_IS_DEFAULT)('brand k5: Versions hides when the shell-script switch is fixed and there is no beta channel', async () => {
+    env.answers['k5-cli'] = { on: true, runs: 'binary', note: null, fixed: true }
+    env.answers['daemon/update/channel'] = { ...CHANNEL, available: false }
+    mount('owner')
+    await settle()
+    await openAdvanced()
+    await waitFor(() => expect(shown('general-versions')).toBe(false))
+    expect(has('general.shell-script')).toBe(false)
+    cleanup()
+    env.answers['daemon/update/channel'] = CHANNEL
+    mount('owner')
+    await settle()
+    await openAdvanced()
+    await waitFor(() => expect(shown('general-versions')).toBe(true))
+    expect(has('general.shell-script')).toBe(false)
+  })
+
+  it.runIf(K5_CLI_IS_DEFAULT)('brand k5, web client: no "Add to PATH" row, and Troubleshooting hides', async () => {
+    const missing = { installed: true, path: { userBin: '/home/pat/.local/bin', shell: 'zsh', startupFile: '/home/pat/.zshrc', newTerminalsFindIt: false } }
+    env.cli = missing
+    mount()
+    await waitFor(() => expect(has('general.cli-path')).toBe(true))
+    inOrder(['general.auto-update-checks', 'general.cli-path'])
+    cleanup()
+    env.web = true
+    env.devTools = false
+    env.zen = false
+    mount()
+    await settle()
+    expect(has('general.cli-path')).toBe(false)
+    await waitFor(() => expect(shown('general-troubleshooting')).toBe(false))
+    expect(headings()[0]).toBe(PRODUCT_NAME)
   })
 })

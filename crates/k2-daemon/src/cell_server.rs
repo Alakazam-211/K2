@@ -2365,8 +2365,11 @@ mod unix_impl {
             assert!(out.contains("not_your_agent"), "{out}");
             assert_eq!(color(&other), before, "nothing written to another workspace");
             // Its own display name is its own (2026-12-04, audit 3.3); its
-            // handle is a person's.
-            let (status, _, out) = call("POST", r#"{"displayName":"Renamed"}"#);
+            // handle is a person's. A name no other test's workspace in the
+            // shared test DB goes by (another test's "Renamed" made this a
+            // 409 name_taken: nightly soak, shuffled k2-daemon seeds 1, 2, 8–10).
+            let renamed = format!("Renamed {}", &own[..8]);
+            let (status, _, out) = call("POST", &serde_json::json!({ "displayName": renamed }).to_string());
             assert_eq!(status, "200 OK", "{out}");
             let (status, _, out) = call("POST", r#"{"handle":"renamed"}"#);
             assert_eq!(status, "403 Forbidden", "{out}");

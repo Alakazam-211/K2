@@ -168,11 +168,15 @@ struct Item {
     /// The text went in before the prompt opened; its Enter didn't.
     #[serde(default)]
     typed: bool,
-    /// The text was accepted and only its Return is owed (the Return was
-    /// refused: the program wasn't reading). Retried with the Return only,
+    /// The text was accepted and only the steps after it are owed (one was
+    /// refused: the program wasn't reading). Retried with those steps only,
     /// never decided from the screen.
     #[serde(default)]
     submit_only: bool,
+    /// How many steps after the text went in already (a custom flow's
+    /// Space or Esc is never sent twice).
+    #[serde(default)]
+    submit_from: u32,
     /// The address it was sent to, for a session that has ended since.
     #[serde(default)]
     address: Option<String>,
@@ -294,8 +298,10 @@ pub(crate) struct Hold<'a> {
     pub untrusted: bool,
     /// Its text is in the input box already.
     pub typed: bool,
-    /// Its text was accepted; only its Return is owed.
+    /// Its text was accepted; only the steps after it are owed, from
+    /// `submit_from` on.
     pub submit_only: bool,
+    pub submit_from: u32,
     /// The address it was sent to, when it has one besides the session.
     pub address: Option<&'a str>,
     pub wake: bool,
@@ -329,6 +335,7 @@ pub(crate) fn hold(h: Hold<'_>) -> bool {
             untrusted: h.untrusted,
             typed: h.typed,
             submit_only: h.submit_only,
+            submit_from: h.submit_from,
             address: h.address.map(str::to_string),
             wake: h.wake,
             workspace: workspace_of(h.session, h.address),
@@ -503,16 +510,51 @@ fn may_go(e: &Entry) -> bool {
 // ── Typing it in ──────────────────────────────────────────────────────
 
 /// How one try ended.
+/// How far a message got in one session: its text in (`typed`), and when
+/// it was accepted with steps owed, how many of those went in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Progress {
+    pub typed: bool,
+    pub submit_only: bool,
+    pub submit_from: u32,
+}
+
+impl Item {
+    fn progress(&self) -> Progress {
+        Progress { typed: self.typed, submit_only: self.submit_only, submit_from: self.submit_from }
+    }
+
+    fn set_progress(&mut self, p: Progress) {
+        self.typed = p.typed;
+        self.submit_only = p.submit_only;
+        self.submit_from = p.submit_from;
+    }
+}
+
+/// The progress after a try in the same session (`moved` false): what went
+/// in there before stays, with what this try added. In another session
+/// (`moved`): that session's own progress only, nothing of the old one's.
+pub(crate) fn next_progress(before: Progress, now: Progress, moved: bool) -> Progress {
+    if moved {
+        return now;
+    }
+    if now.submit_only {
+        return now;
+    }
+    Progress { typed: before.typed || now.typed, ..before }
+}
+
 pub(crate) enum Tried {
     /// In the terminal, with its Enter. `busy`: the agent was mid-turn.
     Typed { session: String, busy: Option<bool>, woke: bool, wake_ms: Option<u64> },
-    /// A prompt is open (again). `typed`: the text went in, its Enter not.
-    Open { session: Option<String>, typed: bool },
+    /// A prompt is open (again) in `session`. `progress`: how far the
+    /// message got there.
+    Open { session: Option<String>, progress: Progress },
     /// Not now (the terminal is busy, the agent isn't running).
     Later(&'static str),
-    /// Not now, but its text went in (its Return was refused): the next
-    /// try types the Return only.
-    LaterSubmitOnly(&'static str),
+    /// Not now, but its text went in (a step after it was refused): the
+    /// next try sends the owed steps only.
+    LaterSubmitOnly(&'static str, Progress),
     /// Never: the agent isn't there any more. Why, and the same as a
     /// sentence for the person who sent it.
     Never(String, &'static str),
@@ -569,14 +611,18 @@ fn release(session: &str) {
                     e.on_its_db(|| show_on_thread(t, None, None));
                 }
             }
-            Tried::Open { session: at, typed } => {
+            Tried::Open { session: at, progress } => {
                 let moved = at.filter(|s| s != session);
                 let mut w = waiting();
                 w.clear_since.remove(session);
                 for x in w.entries.iter_mut().filter(|x| x.item.session == session) {
                     if x.id == e.id {
-                        x.item.typed |= typed;
-                        e.item.typed = x.item.typed;
+                        let p = next_progress(x.item.progress(), progress, moved.is_some());
+                        x.item.set_progress(p);
+                        e.item.set_progress(p);
+                    } else if moved.is_some() {
+                        // Nothing of the others went into the new session.
+                        x.item.set_progress(Progress::default());
                     }
                 }
                 if let Some(to) = moved.as_deref() {
@@ -597,14 +643,12 @@ fn release(session: &str) {
                 put_off(&e.id, GONE_RETRY);
                 return;
             }
-            Tried::LaterSubmitOnly(why) => {
+            Tried::LaterSubmitOnly(why, progress) => {
                 log_debug!("[held] {} is typed, its Return waits on: {why}", e.id);
                 if let Some(x) = waiting().entries.iter_mut().find(|x| x.id == e.id) {
-                    x.item.typed = true;
-                    x.item.submit_only = true;
+                    x.item.set_progress(progress);
                 }
-                e.item.typed = true;
-                e.item.submit_only = true;
+                e.item.set_progress(progress);
                 e.save(None);
                 put_off(&e.id, GONE_RETRY);
                 return;
@@ -621,7 +665,7 @@ fn release(session: &str) {
 fn type_in(item: &Item) -> Tried {
     let live = SessionId::parse(&item.session).and_then(|s| crate::session_lookup::lookup_by_session_id(&s)).filter(|l| l.is_child_alive());
     match (live, item.address.as_deref()) {
-        (Some(live), _) => workspace_msg::type_held(&live, &item.payload, item.untrusted, item.typed, item.submit_only),
+        (Some(live), _) => workspace_msg::type_held(&live, &item.payload, item.untrusted, item.progress()),
         (None, Some(to)) => workspace_msg::send_held(to, &item.payload, item.untrusted, item.wake),
         (None, None) => Tried::Never(SESSION_ENDED.to_string(), SAY_SESSION_ENDED),
     }
@@ -886,8 +930,36 @@ mod submit_only_tests {
     fn submit_only_is_kept_with_the_message_and_off_for_older_rows() {
         let old: Item = serde_json::from_value(serde_json::json!({"session": "s", "payload": "p", "typed": true, "from": "f", "via": "v"})).unwrap();
         assert!(old.typed && !old.submit_only);
-        let owed = Item { submit_only: true, ..old.clone() };
+        let owed = Item { submit_only: true, submit_from: 2, ..old.clone() };
         let back: Item = serde_json::from_str(&serde_json::to_string(&owed).unwrap()).unwrap();
-        assert!(back.submit_only && back.typed);
+        assert!(back.submit_only && back.typed && back.submit_from == 2);
+        assert_eq!(old.submit_from, 0);
+    }
+
+    fn p(typed: bool, submit_only: bool, submit_from: u32) -> Progress {
+        Progress { typed, submit_only, submit_from }
+    }
+
+    /// A message moved to another session (its first one ended) carries
+    /// only that session's progress, never the first one's: so B never gets
+    /// the text twice, nor a bare Return for a text it never took.
+    #[test]
+    fn a_moved_message_keeps_only_the_new_sessions_progress() {
+        // A: nothing typed; B took the text, refused its Return.
+        assert_eq!(next_progress(p(false, false, 0), p(true, true, 0), true), p(true, true, 0));
+        // A: only the Return owed; B had a prompt open and took nothing.
+        assert_eq!(next_progress(p(true, true, 1), p(false, false, 0), true), p(false, false, 0));
+        // B refused the text itself: nothing typed there either.
+        assert_eq!(next_progress(p(true, true, 0), Progress::default(), true), Progress::default());
+    }
+
+    /// In the same session what went in stays: a prompt that opens later
+    /// doesn't make a typed text untyped, and owed steps keep their place.
+    #[test]
+    fn the_same_session_keeps_its_progress() {
+        assert_eq!(next_progress(p(true, false, 0), p(false, false, 0), false), p(true, false, 0));
+        assert_eq!(next_progress(p(true, true, 1), p(false, false, 0), false), p(true, true, 1));
+        assert_eq!(next_progress(p(true, true, 1), p(true, true, 2), false), p(true, true, 2));
+        assert_eq!(next_progress(p(false, false, 0), p(true, false, 0), false), p(true, false, 0));
     }
 }

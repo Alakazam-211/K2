@@ -116,7 +116,7 @@ status() {
 echo "== no tunnel subdomain on this computer =="
 # native: publish status
 status "publish status, not connected" "Not connected to a K2 Connect subdomain.
-  Choose an address in Settings → Network → Tunnel (or run k2 tunnel start)."
+  Choose a handle in Settings → Network → Server handle (or run k2 tunnel start)."
 
 echo "== a tunnel subdomain the account's list doesn't have =="
 printf '{"subdomain": "acme"}\n' >"$HOME/.k2/tunnel.json"

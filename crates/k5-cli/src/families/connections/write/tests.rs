@@ -78,7 +78,7 @@ fn the_python() {
         ),
         (
             26,
-            r"'Owner can turn on: Settings \u2192 Network \u2192 Tunnel '",
+            r"'Owner can turn on: Settings \u2192 Network \u2192 Server handle '",
         ),
         (
             27,

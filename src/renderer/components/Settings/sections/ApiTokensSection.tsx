@@ -72,7 +72,7 @@ export const API_TOKENS_MANIFEST: SettingEntry[] = [
   },
 ]
 
-/** Where the Public API switch lives: Network → Tunnel's policies, or
+/** Where the Public API switch lives: Network → Server handle's policies, or
  *  Connected Servers' under air-gap (Tunnel is hidden then;
  *  `K2ConnectSettingsShell`). */
 export function publicApiSection(airgap: boolean = isAirgap()): 'k2-connect' | 'connections' {

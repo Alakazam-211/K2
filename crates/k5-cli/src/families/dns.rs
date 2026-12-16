@@ -222,7 +222,7 @@ pub mod line {
 }
 
 /// The teaching text when the switch is off (`DNS_GATED_HINT`).
-pub const GATED_HINT: &str = "this agent isn't allowed to manage DNS \u{2014} Settings \u{2192} Network \u{2192} Tunnel \u{2192} Policies \u{2192} \"Agents can change DNS records\", or Settings \u{2192} Workspaces / Agents \u{2192} <workspace> \u{2192} Permissions \u{2192} DNS \u{2192} \"Let this agent manage DNS\".";
+pub const GATED_HINT: &str = "this agent isn't allowed to manage DNS \u{2014} Settings \u{2192} Network \u{2192} Server handle \u{2192} Policies \u{2192} \"Agents can change DNS records\", or Settings \u{2192} Workspaces / Agents \u{2192} <workspace> \u{2192} Permissions \u{2192} DNS \u{2192} \"Let this agent manage DNS\".";
 
 /// `PENDING_NS_HINT`.
 fn pending_ns_hint() -> String {

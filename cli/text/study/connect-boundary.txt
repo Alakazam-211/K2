@@ -82,7 +82,7 @@ PASSWORD SIGN-IN OVER THE TUNNEL
   signed by a K2 edge (`<sub>.app.k2.dev` or the k2.dev dashboard).
   Scanners get 404. Tokens, sessions and local/LAN login are unchanged.
   Setting `connectLoginIngress` ("Password sign-in from the internet" in
-  Settings → Network → Tunnel → Policies; `k2 tunnel status` shows it):
+  Settings → Network → Server handle → Policies; `k2 tunnel status` shows it):
     edge   default ("Only at its k2.dev address"): only via the K2 edge
     any    self-hosters NOT behind the K2 edge (your own relay/proxy):
            restores plain password login over the tunnel; the daemon

@@ -157,7 +157,7 @@ pub const UNKNOWN: [&str; 5] = [
         " connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]"
     ),
     "  list [--json] [--users]  List connections for this workspace (exit 0)",
-    "  add <name>        Connect (agents need \"Agents can add connections\" in Settings \u{2192} Network \u{2192} Tunnel \u{2192} Policies; exit 3 when gated)",
+    "  add <name>        Connect (agents need \"Agents can add connections\" in Settings \u{2192} Network \u{2192} Server handle \u{2192} Policies; exit 3 when gated)",
     "  remove <name>     Disconnect (same agent create/remove gate as add; exit 3 when gated)",
     "  unpair|block|unblock <server>  A server paired with this one: the owner or an admin (exit 3 for an agent)",
 ];

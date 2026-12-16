@@ -508,7 +508,7 @@ impl Run<'_> {
         let token = wp::tunnel_token(&home.join("tunnel.json"));
         let (Some(token), Some(base)) = (token, self.prep.control.as_ref()) else {
             let hint = format!(
-                "could not reach the {PRODUCT} daemon, which holds the {PRODUCT} Connect tunnel token ({}/tunnel.json has none). Start {PRODUCT} and try again \u{2014} or, if this device is not paired, choose an address in Settings \u{2192} Network \u{2192} Tunnel (or run '{CLI} tunnel start') first.",
+                "could not reach the {PRODUCT} daemon, which holds the {PRODUCT} Connect tunnel token ({}/tunnel.json has none). Start {PRODUCT} and try again \u{2014} or, if this device is not paired, choose an address in Settings \u{2192} Network \u{2192} Server handle (or run '{CLI} tunnel start') first.",
                 home.display()
             );
             out::stderr_line(&err_line("no_token", &hint, json));
@@ -735,7 +735,7 @@ fn render(raw: &str, pretty: impl Fn(&Value) -> Pretty) -> Shown {
         "label_is_primary" => Some("That label is your primary subdomain \u{2014} it cannot be reassigned here.".to_string()),
         "primary_undeletable" => Some("Your primary subdomain cannot be removed.".to_string()),
         "not_found" => Some("No such subdomain.".to_string()),
-        "invalid_token" => Some(format!("Tunnel token rejected \u{2014} choose your address again in Settings \u{2192} Network \u{2192} Tunnel ({} account \u{2192} Address) to refresh it.", k2_client::hosts::ZONE)),
+        "invalid_token" => Some(format!("Tunnel token rejected \u{2014} choose your handle again in Settings \u{2192} Network \u{2192} Server handle ({} account \u{2192} Handle) to refresh it.", k2_client::hosts::ZONE)),
         _ => None,
     };
     let m = match known {
@@ -964,7 +964,7 @@ fn status_text(d: &Value, me: &str) -> Pretty {
     let Some(row) = row else {
         let printed = if me.is_empty() {
             format!(
-                "Not connected to a {PRODUCT} Connect subdomain.\n  Choose an address in Settings \u{2192} Network \u{2192} Tunnel (or run {CLI} tunnel start).\n"
+                "Not connected to a {PRODUCT} Connect subdomain.\n  Choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run {CLI} tunnel start).\n"
             )
         } else {
             format!("Connected: {me}{ZONE_SUFFIX}\n  Plan: unknown (subdomain not found in your account list)\n")
@@ -1283,7 +1283,7 @@ mod tests {
         assert_eq!(
             off,
             Shown::out(format!(
-                "Not connected to a {PRODUCT} Connect subdomain.\n  Choose an address in Settings \u{2192} Network \u{2192} Tunnel (or run {CLI} tunnel start).\n"
+                "Not connected to a {PRODUCT} Connect subdomain.\n  Choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run {CLI} tunnel start).\n"
             ))
         );
     }

@@ -354,7 +354,7 @@ out="$(run_cli dns --help 2>/dev/null)"
 rc=$?
 set -e
 assert_eq "dns --help exit 0" "$rc" "0"
-assert_contains "help mentions Settings → Network → Tunnel" "$out" 'Settings → Network → Tunnel → Policies'
+assert_contains "help mentions Settings → Network → Server handle" "$out" 'Settings → Network → Server handle → Policies'
 
 echo
 echo "Results: $pass passed, $fail failed"

@@ -90,7 +90,7 @@ pub const GATED_HINTS: [&str; 2] = [
 /// What a gated hint without `Settings` in it gets after it.
 pub const TEACHING: &str = concat!(
     "this agent isn't allowed to create or remove connections \u{2014} ",
-    "Owner can turn on: Settings \u{2192} Network \u{2192} Tunnel \u{2192} Policies \u{2192} ",
+    "Owner can turn on: Settings \u{2192} Network \u{2192} Server handle \u{2192} Policies \u{2192} ",
     "\"Agents can add connections\" (or Settings \u{2192} Workspaces / Agents \u{2192} ",
     "<workspace> \u{2192} Connections \u{2192} \"Let this agent add connections\")."
 );

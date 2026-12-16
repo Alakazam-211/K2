@@ -826,7 +826,7 @@ pub fn no_fed(host: &str) -> String {
         concat!(
             "\"Connect agents across servers\" is off or {} can't be reached: turn it on (",
             cli_name!(),
-            " fed enable, or Settings → Network → Tunnel → Policies) and pair first (",
+            " fed enable, or Settings → Network → Server handle → Policies) and pair first (",
             cli_name!(),
             " fed pair-start)."
         ),

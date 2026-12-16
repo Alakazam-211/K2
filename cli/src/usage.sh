@@ -668,7 +668,7 @@ if err is not None:
         if 'Settings' not in hint:
             hint = (hint + ' — ' if hint else '') + (
                 \"this agent isn't allowed to create or remove connections — \"
-                'Owner can turn on: Settings \u2192 Network \u2192 Tunnel '
+                'Owner can turn on: Settings \u2192 Network \u2192 Server handle '
                 '\u2192 Policies \u2192 \"Agents can add connections\" (or Settings '
                 '\u2192 Workspaces / Agents \u2192 <workspace> \u2192 Connections '
                 '\u2192 \"Let this agent add connections\").'
@@ -725,7 +725,7 @@ if err is not None:
         if 'Settings' not in hint:
             hint = (hint + ' — ' if hint else '') + (
                 \"this agent isn't allowed to create or remove connections — \"
-                'Owner can turn on: Settings \u2192 Network \u2192 Tunnel '
+                'Owner can turn on: Settings \u2192 Network \u2192 Server handle '
                 '\u2192 Policies \u2192 \"Agents can add connections\" (or Settings '
                 '\u2192 Workspaces / Agents \u2192 <workspace> \u2192 Connections '
                 '\u2192 \"Let this agent add connections\").'
@@ -744,7 +744,7 @@ print('Disconnected.')
         *)
             echo "Usage: k2 connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]" >&2
             echo "  list [--json] [--users]  List connections for this workspace (exit 0)" >&2
-            echo "  add <name>        Connect (agents need \"Agents can add connections\" in Settings → Network → Tunnel → Policies; exit 3 when gated)" >&2
+            echo "  add <name>        Connect (agents need \"Agents can add connections\" in Settings → Network → Server handle → Policies; exit 3 when gated)" >&2
             echo "  remove <name>     Disconnect (same agent create/remove gate as add; exit 3 when gated)" >&2
             echo "  unpair|block|unblock <server>  A server paired with this one: the owner or an admin (exit 3 for an agent)" >&2
             exit 1
@@ -936,7 +936,7 @@ if d.get("running"):
     print(f"Tunnel enabled and running. Public URL: {url}")
 else:
     print("Tunnel enabled (persisted). Not running yet — choose an address in")
-    print("Settings → Network → Tunnel (or run: k2 tunnel start).")
+    print("Settings → Network → Server handle (or run: k2 tunnel start).")
 if d.get("autoStart") is True:
     print("Auto-start: on (comes back by itself after a daemon restart or reboot).")
 elif d.get("autoStart") is False:

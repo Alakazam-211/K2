@@ -1,4 +1,4 @@
-// Settings → Network → Tunnel / Connected Servers and Settings → Access →
+// Settings → Network → Server handle / Connected Servers and Settings → Access →
 // Admin Access (sidebar; one K2 Server group before 0.45.7). Tunnel has two
 // sides under a fixed header, like Settings → Projects and Providers /
 // Models: status, the account and addresses on the left, Policies and

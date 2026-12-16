@@ -4515,7 +4515,7 @@ print("NONE\t%s" % (", ".join(known) if known else ""))
             printf '%s\n' "${fp:-forbidden}" >&2
             return 3 ;;
         NOFED|ERR)
-            echo "\"Connect agents across servers\" is off or $host can't be reached: turn it on (k2 fed enable, or Settings → Network → Tunnel → Policies) and pair first (k2 fed pair-start)." >&2
+            echo "\"Connect agents across servers\" is off or $host can't be reached: turn it on (k2 fed enable, or Settings → Network → Server handle → Policies) and pair first (k2 fed pair-start)." >&2
             [ -n "$fp" ] && [ "$pkind" = "NOFED" ] && echo "detail: $fp" >&2
             return 2 ;;
         NONE)
@@ -51292,7 +51292,7 @@ if err is not None:
         if 'Settings' not in hint:
             hint = (hint + ' — ' if hint else '') + (
                 \"this agent isn't allowed to create or remove connections — \"
-                'Owner can turn on: Settings \u2192 Network \u2192 Tunnel '
+                'Owner can turn on: Settings \u2192 Network \u2192 Server handle '
                 '\u2192 Policies \u2192 \"Agents can add connections\" (or Settings '
                 '\u2192 Workspaces / Agents \u2192 <workspace> \u2192 Connections '
                 '\u2192 \"Let this agent add connections\").'
@@ -51349,7 +51349,7 @@ if err is not None:
         if 'Settings' not in hint:
             hint = (hint + ' — ' if hint else '') + (
                 \"this agent isn't allowed to create or remove connections — \"
-                'Owner can turn on: Settings \u2192 Network \u2192 Tunnel '
+                'Owner can turn on: Settings \u2192 Network \u2192 Server handle '
                 '\u2192 Policies \u2192 \"Agents can add connections\" (or Settings '
                 '\u2192 Workspaces / Agents \u2192 <workspace> \u2192 Connections '
                 '\u2192 \"Let this agent add connections\").'
@@ -51368,7 +51368,7 @@ print('Disconnected.')
         *)
             echo "Usage: k2 connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]" >&2
             echo "  list [--json] [--users]  List connections for this workspace (exit 0)" >&2
-            echo "  add <name>        Connect (agents need \"Agents can add connections\" in Settings → Network → Tunnel → Policies; exit 3 when gated)" >&2
+            echo "  add <name>        Connect (agents need \"Agents can add connections\" in Settings → Network → Server handle → Policies; exit 3 when gated)" >&2
             echo "  remove <name>     Disconnect (same agent create/remove gate as add; exit 3 when gated)" >&2
             echo "  unpair|block|unblock <server>  A server paired with this one: the owner or an admin (exit 3 for an agent)" >&2
             exit 1
@@ -51560,7 +51560,7 @@ if d.get("running"):
     print(f"Tunnel enabled and running. Public URL: {url}")
 else:
     print("Tunnel enabled (persisted). Not running yet — choose an address in")
-    print("Settings → Network → Tunnel (or run: k2 tunnel start).")
+    print("Settings → Network → Server handle (or run: k2 tunnel start).")
 if d.get("autoStart") is True:
     print("Auto-start: on (comes back by itself after a daemon restart or reboot).")
 elif d.get("autoStart") is False:
@@ -52300,7 +52300,7 @@ msgs = {
     "label_is_primary": "That label is your primary subdomain — it cannot be reassigned here.",
     "primary_undeletable": "Your primary subdomain cannot be removed.",
     "not_found": "No such subdomain.",
-    "invalid_token": "Tunnel token rejected — choose your address again in Settings → Network → Tunnel (k2.dev account → Address) to refresh it.",
+    "invalid_token": "Tunnel token rejected — choose your handle again in Settings → Network → Server handle (k2.dev account → Handle) to refresh it.",
 }
 m = msgs.get(err)
 if m is None:
@@ -52457,7 +52457,7 @@ _connect_curl() {
     local token
     token="$(_connect_bearer_token)"
     if [ -z "$token" ]; then
-        _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose an address in Settings → Network → Tunnel (or run 'k2 tunnel start') first."
+        _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose an address in Settings → Network → Server handle (or run 'k2 tunnel start') first."
         exit 1
     fi
     local _K2_CFG=""
@@ -54292,7 +54292,7 @@ if row is None:
         print("  Plan: unknown (subdomain not found in your account list)")
     else:
         print("Not connected to a K2 Connect subdomain.")
-        print("  Choose an address in Settings → Network → Tunnel (or run k2 tunnel start).")
+        print("  Choose a handle in Settings → Network → Server handle (or run k2 tunnel start).")
     sys.exit(0)
 
 host = host_of(row)
@@ -63572,7 +63572,7 @@ cmd_schema() {
     {
       "name": "dns access",
       "usage": "k2 dns access [--json]",
-      "description": "DNS manage capability probe for this workspace (allowed?, record types, zones summary). Toggle-off returns allowed:false without dialing the control plane. Exit 3 when gated: Settings → Network → Tunnel → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\".",
+      "description": "DNS manage capability probe for this workspace (allowed?, record types, zones summary). Toggle-off returns allowed:false without dialing the control plane. Exit 3 when gated: Settings → Network → Server handle → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\".",
       "args": [],
       "flags": [{"name": "--json", "arg": null, "description": "JSON capability envelope."}]
     },
@@ -63623,7 +63623,7 @@ cmd_schema() {
     {
       "name": "dns",
       "usage": "k2 dns <access|list|records|record|verify> ...",
-      "description": "Manage DNS records for K2 Connect zones (toggle-gated). access/list/records/record add|remove/verify. Exit 3 when off — Settings → Network → Tunnel → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\". Not for nested *.k2.dev (publish) or tunnel. ID/locked tool.",
+      "description": "Manage DNS records for K2 Connect zones (toggle-gated). access/list/records/record add|remove/verify. Exit 3 when off — Settings → Network → Server handle → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\". Not for nested *.k2.dev (publish) or tunnel. ID/locked tool.",
       "args": [],
       "flags": [{"name": "--json", "arg": null, "description": "JSON output (any subcommand)."}]
     },
@@ -68059,7 +68059,7 @@ cmd_schema() {
     {
       "name": "fed enable",
       "usage": "k2 fed enable",
-      "description": "Turn on \"Connect agents across servers\" for this server (the same switch as Settings → Network → Tunnel → Policies; live at once with no restart). Owner-gated by the settings route.",
+      "description": "Turn on \"Connect agents across servers\" for this server (the same switch as Settings → Network → Server handle → Policies; live at once with no restart). Owner-gated by the settings route.",
       "args": [],
       "flags": []
     },
@@ -78045,7 +78045,7 @@ PASSWORD SIGN-IN OVER THE TUNNEL
   signed by a K2 edge (`<sub>.app.k2.dev` or the k2.dev dashboard).
   Scanners get 404. Tokens, sessions and local/LAN login are unchanged.
   Setting `connectLoginIngress` ("Password sign-in from the internet" in
-  Settings → Network → Tunnel → Policies; `k2 tunnel status` shows it):
+  Settings → Network → Server handle → Policies; `k2 tunnel status` shows it):
     edge   default ("Only at its k2.dev address"): only via the K2 edge
     any    self-hosters NOT behind the K2 edge (your own relay/proxy):
            restores plain password login over the tunnel; the daemon
@@ -84582,7 +84582,7 @@ AGENT GATE (create / remove)
   Adding and removing connections is OFF by default for agents.
   When gated, both `add` and `remove` exit 3 with:
     {"error":{"code":"agents_create_connections_disabled","hint":"…"}}
-  Owner can turn on: Settings → Network → Tunnel → Policies → "Agents can add connections"
+  Owner can turn on: Settings → Network → Server handle → Policies → "Agents can add connections"
   (or Settings → Workspaces / Agents → <workspace> → Connections → "Let this agent add
   connections"). `list` is always allowed.
   With the agent's permission cards on, the refusal ends with the line to ask
@@ -90591,7 +90591,7 @@ DNS (K2 Connect zones — toggle-gated)
   dns record add <domain> <type> <name> <value> [--ttl N] [--priority N]
   dns record remove <record-id>         Delete a user-managed record
   dns verify <domain>                   Delegation check
-    enable: Settings → Network → Tunnel → Policies → "Agents can change DNS records",
+    enable: Settings → Network → Server handle → Policies → "Agents can change DNS records",
             or Settings → Workspaces / Agents → <workspace> → Permissions → DNS
             → "Let this agent manage DNS"  (exit 3 if off)
     not for: nested *.k2.dev labels (use publish) · tunnel (use tunnel) · mail MX (hostmail)
@@ -92305,7 +92305,7 @@ print(json.dumps({"label":sys.argv[1],"subdomain":sys.argv[2],"baseUrl":sys.argv
             ;;
         enable|disable)
             # Flip the persisted federation master switch on THIS daemon — the
-            # headless equivalent of Settings → Network → Tunnel → Policies → "Connect agents across servers".
+            # headless equivalent of Settings → Network → Server handle → Policies → "Connect agents across servers".
             # Owner-gated via /cli/settings/update; federation::set_enabled() is
             # synced so the /cli/federation/* gate goes live/dark immediately
             # (no restart). Built for Linux headless setup.
@@ -111265,7 +111265,7 @@ EOF
 #
 # Thin client over daemon `/cli/dns/*` (control-plane proxy). Agents never
 # hold the tunnel token; the daemon gates on dns_manage_allowed_for_path
-# (Settings → Network → Tunnel → Policies, or the agent's Permissions → DNS) and
+# (Settings → Network → Server handle → Policies, or the agent's Permissions → DNS) and
 # stamps identity from the scoped principal (Wave 0). Prefer UDS when
 # available; POST JSON for mutations.
 #
@@ -111311,7 +111311,7 @@ def dumps(obj):
 # and k2 dns --help exit-3 prose.
 DNS_GATED_HINT = (
     "this agent isn't allowed to manage DNS — "
-    "Settings \u2192 Network \u2192 Tunnel \u2192 Policies \u2192 "
+    "Settings \u2192 Network \u2192 Server handle \u2192 Policies \u2192 "
     "\"Agents can change DNS records\", or Settings \u2192 Workspaces / Agents "
     "\u2192 <workspace> \u2192 Permissions \u2192 DNS \u2192 \"Let this agent manage DNS\"."
 )
@@ -111760,7 +111760,7 @@ EXIT CODES
   1 error (proxy/upstream/not found/etc.)
   2 bad usage (missing args, disallowed record type)
   3 gated/forbidden — DNS manage is off; ask your human to turn it on in
-    Settings → Network → Tunnel → Policies → "Agents can change DNS records",
+    Settings → Network → Server handle → Policies → "Agents can change DNS records",
     or Settings → Workspaces / Agents → <workspace> → Permissions → DNS →
     "Let this agent manage DNS"
     (same path as the access-denied `hint` — GH#32)

@@ -36,7 +36,7 @@ AGENT GATE (create / remove)
   Adding and removing connections is OFF by default for agents.
   When gated, both `add` and `remove` exit 3 with:
     {"error":{"code":"agents_create_connections_disabled","hint":"…"}}
-  Owner can turn on: Settings → Network → Tunnel → Policies → "Agents can add connections"
+  Owner can turn on: Settings → Network → Server handle → Policies → "Agents can add connections"
   (or Settings → Workspaces / Agents → <workspace> → Connections → "Let this agent add
   connections"). `list` is always allowed.
   With the agent's permission cards on, the refusal ends with the line to ask

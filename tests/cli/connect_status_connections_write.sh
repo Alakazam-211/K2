@@ -220,7 +220,7 @@ run unbound_noop connections add 'ghost::quahog.example'
 assert_eq "an unbound noop: saved, not connected" "$out" "Already saved ghost::quahog.example, not connected yet (exists)"
 run gated connections add beta
 assert_eq "the gate: exit 3" "$rc" "3"
-assert_eq "the gate: JSON on stderr" "$err" '{"error": {"code": "agents_create_connections_disabled", "hint": "no — this agent isn'"'"'t allowed to create or remove connections — Owner can turn on: Settings → Network → Tunnel → Policies → \"Agents can add connections\" (or Settings → Workspaces / Agents → <workspace> → Connections → \"Let this agent add connections\")."}}'
+assert_eq "the gate: JSON on stderr" "$err" '{"error": {"code": "agents_create_connections_disabled", "hint": "no — this agent isn'"'"'t allowed to create or remove connections — Owner can turn on: Settings → Network → Server handle → Policies → \"Agents can add connections\" (or Settings → Workspaces / Agents → <workspace> → Connections → \"Let this agent add connections\")."}}'
 assert_eq "the gate: nothing on stdout" "$out" ""
 run missing connections remove nope
 assert_eq "remove, not found: exit 1" "$rc" "1"

@@ -190,7 +190,7 @@ print("NONE\t%s" % (", ".join(known) if known else ""))
             printf '%s\n' "${fp:-forbidden}" >&2
             return 3 ;;
         NOFED|ERR)
-            echo "\"Connect agents across servers\" is off or $host can't be reached: turn it on (k2 fed enable, or Settings → Network → Tunnel → Policies) and pair first (k2 fed pair-start)." >&2
+            echo "\"Connect agents across servers\" is off or $host can't be reached: turn it on (k2 fed enable, or Settings → Network → Server handle → Policies) and pair first (k2 fed pair-start)." >&2
             [ -n "$fp" ] && [ "$pkind" = "NOFED" ] && echo "detail: $fp" >&2
             return 2 ;;
         NONE)

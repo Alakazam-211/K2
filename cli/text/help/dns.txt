@@ -38,7 +38,7 @@ EXIT CODES
   1 error (proxy/upstream/not found/etc.)
   2 bad usage (missing args, disallowed record type)
   3 gated/forbidden — DNS manage is off; ask your human to turn it on in
-    Settings → Network → Tunnel → Policies → "Agents can change DNS records",
+    Settings → Network → Server handle → Policies → "Agents can change DNS records",
     or Settings → Workspaces / Agents → <workspace> → Permissions → DNS →
     "Let this agent manage DNS"
     (same path as the access-denied `hint` — GH#32)

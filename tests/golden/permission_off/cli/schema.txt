@@ -2534,7 +2534,7 @@ exit: 0
     {
       "name": "dns access",
       "usage": "k2 dns access [--json]",
-      "description": "DNS manage capability probe for this workspace (allowed?, record types, zones summary). Toggle-off returns allowed:false without dialing the control plane. Exit 3 when gated: Settings → Network → Tunnel → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\".",
+      "description": "DNS manage capability probe for this workspace (allowed?, record types, zones summary). Toggle-off returns allowed:false without dialing the control plane. Exit 3 when gated: Settings → Network → Server handle → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\".",
       "args": [],
       "flags": [{"name": "--json", "arg": null, "description": "JSON capability envelope."}]
     },
@@ -2585,7 +2585,7 @@ exit: 0
     {
       "name": "dns",
       "usage": "k2 dns <access|list|records|record|verify> ...",
-      "description": "Manage DNS records for K2 Connect zones (toggle-gated). access/list/records/record add|remove/verify. Exit 3 when off — Settings → Network → Tunnel → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\". Not for nested *.k2.dev (publish) or tunnel. ID/locked tool.",
+      "description": "Manage DNS records for K2 Connect zones (toggle-gated). access/list/records/record add|remove/verify. Exit 3 when off — Settings → Network → Server handle → Policies → \"Agents can change DNS records\", or Settings → Workspaces / Agents → <workspace> → Permissions → DNS → \"Let this agent manage DNS\". Not for nested *.k2.dev (publish) or tunnel. ID/locked tool.",
       "args": [],
       "flags": [{"name": "--json", "arg": null, "description": "JSON output (any subcommand)."}]
     },
@@ -7021,7 +7021,7 @@ exit: 0
     {
       "name": "fed enable",
       "usage": "k2 fed enable",
-      "description": "Turn on \"Connect agents across servers\" for this server (the same switch as Settings → Network → Tunnel → Policies; live at once with no restart). Owner-gated by the settings route.",
+      "description": "Turn on \"Connect agents across servers\" for this server (the same switch as Settings → Network → Server handle → Policies; live at once with no restart). Owner-gated by the settings route.",
       "args": [],
       "flags": []
     },

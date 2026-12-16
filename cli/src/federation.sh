@@ -285,7 +285,7 @@ print(json.dumps({"label":sys.argv[1],"subdomain":sys.argv[2],"baseUrl":sys.argv
             ;;
         enable|disable)
             # Flip the persisted federation master switch on THIS daemon — the
-            # headless equivalent of Settings → Network → Tunnel → Policies → "Connect agents across servers".
+            # headless equivalent of Settings → Network → Server handle → Policies → "Connect agents across servers".
             # Owner-gated via /cli/settings/update; federation::set_enabled() is
             # synced so the /cli/federation/* gate goes live/dark immediately
             # (no restart). Built for Linux headless setup.

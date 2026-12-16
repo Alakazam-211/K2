@@ -913,7 +913,7 @@ pub fn enable_reader(raw: &[u8]) -> Shown {
         } else {
             o.out("Tunnel enabled (persisted). Not running yet \u{2014} choose an address in");
             o.out(&format!(
-                "Settings \u{2192} Network \u{2192} Tunnel (or run: {} tunnel start).",
+                "Settings \u{2192} Network \u{2192} Server handle (or run: {} tunnel start).",
                 cli_name!()
             ));
         }

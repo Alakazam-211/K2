@@ -2,7 +2,7 @@
 #
 # Thin client over daemon `/cli/dns/*` (control-plane proxy). Agents never
 # hold the tunnel token; the daemon gates on dns_manage_allowed_for_path
-# (Settings → Network → Tunnel → Policies, or the agent's Permissions → DNS) and
+# (Settings → Network → Server handle → Policies, or the agent's Permissions → DNS) and
 # stamps identity from the scoped principal (Wave 0). Prefer UDS when
 # available; POST JSON for mutations.
 #
@@ -48,7 +48,7 @@ def dumps(obj):
 # and k2 dns --help exit-3 prose.
 DNS_GATED_HINT = (
     "this agent isn't allowed to manage DNS — "
-    "Settings \u2192 Network \u2192 Tunnel \u2192 Policies \u2192 "
+    "Settings \u2192 Network \u2192 Server handle \u2192 Policies \u2192 "
     "\"Agents can change DNS records\", or Settings \u2192 Workspaces / Agents "
     "\u2192 <workspace> \u2192 Permissions \u2192 DNS \u2192 \"Let this agent manage DNS\"."
 )

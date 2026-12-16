@@ -2609,7 +2609,14 @@ pub enum FrameSetError {
 
 /// Boot: desired=running → reattach if pid alive AND port accepts, else respawn.
 /// Stagger between services. Bind clash fails loud (error on the row).
+/// First, helpers left by an earlier daemon that this one must not adopt
+/// (another binary, an orphan, a stopped site's) are stopped
+/// ([`gateways::boot_sweep`]), so their sites start from this binary.
 pub fn boot_desired_running() {
+    let n = gateways::boot_sweep();
+    if n > 0 {
+        log_debug!("[publish] stopped {n} skin gateway(s) left by an earlier daemon");
+    }
     let rows = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -3178,8 +3185,9 @@ pub(crate) mod win_job {
 /// `k2-daemon --skin-gateway` orphans listening forever (two from the
 /// 2026-09-12 run were killed by hand). Production never calls this —
 /// helpers are meant to outlive a daemon restart (`boot_desired_running`
-/// reattaches by pid + port). That holds on macOS (launchd kills only the
-/// daemon) and, since runtime stage H, on Linux where the unit carries the
+/// reattaches by pid + port when the helper runs this binary, and replaces
+/// it otherwise; a quit stops them: [`gateways`]). That holds on macOS
+/// (launchd kills only the daemon) and, since runtime stage H, on Linux where the unit carries the
 /// root helper's `k2-handoff.conf` drop-in (`KillMode=process`; before it,
 /// `KillMode=control-group` killed every helper with the daemon — AR3) and
 /// the helpers log straight into their file (a pumped pipe died with the
@@ -3209,6 +3217,9 @@ pub fn kill_all_for_tests() {
     }
     kill_all_live_children();
 }
+
+#[path = "publish_gateways.rs"]
+pub mod gateways;
 
 #[cfg(test)]
 #[path = "publish_runtime_tests.rs"]

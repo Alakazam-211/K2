@@ -247,29 +247,43 @@ pub fn on_shutdown() {
     #[cfg(unix)]
     {
         let owner = k2_core::terminal::ptyd::client::global().current_owner();
-        // A Mac decides even without ptyd: a quit takes the menu-bar icon too.
-        if owner.is_none() && !cfg!(target_os = "macos") {
+        // A Mac decides even without ptyd: a quit takes the menu-bar icon
+        // too. So does a daemon holding `--skin` helpers: a quit stops them.
+        if owner.is_none() && !cfg!(target_os = "macos") && !crate::publish_runtime::gateways::has_live_skin_helpers() {
             return; // this daemon never used ptyd: today's exit
         }
         let decision = decide();
         if decision.quit {
             retire_menu_bar_helper();
         }
-        let Some(owner) = owner else {
-            return; // this daemon never used ptyd: today's exit
-        };
-        match decision.plan {
-            ExitPlan::EndAgents(why) => {
-                let n = end_all_ptyd_sessions(&owner);
-                log_debug!("[daemon] shutdown: ended {n} ptyd agent session(s): {why}");
-            }
-            ExitPlan::KeepAgents(why) => {
-                crate::session_token::save_for_next_daemon();
-                let n = detach_all();
-                log_debug!("[daemon] shutdown: kept {n} ptyd agent session(s) running for the next daemon: {why}");
+        if let Some(owner) = owner {
+            match &decision.plan {
+                ExitPlan::EndAgents(why) => {
+                    let n = end_all_ptyd_sessions(&owner);
+                    log_debug!("[daemon] shutdown: ended {n} ptyd agent session(s): {why}");
+                }
+                ExitPlan::KeepAgents(why) => {
+                    crate::session_token::save_for_next_daemon();
+                    let n = detach_all();
+                    log_debug!("[daemon] shutdown: kept {n} ptyd agent session(s) running for the next daemon: {why}");
+                }
             }
         }
+        if stops_gateways(&decision) {
+            let n = crate::publish_runtime::gateways::stop_skin_helpers_on_quit();
+            log_debug!("[daemon] shutdown: stopped {n} skin gateway(s) with the daemon (a quit)");
+        }
     }
+}
+
+/// Does this shutdown stop the `--skin` sites' helpers? Only a quit that
+/// ends agents: the daemon isn't coming back on its own, so nothing would
+/// answer their sites' calls. A restart, an update, a crash and a
+/// `--keep-agents` maintenance stop keep them (guests stay signed in); the
+/// next daemon's start keeps each or replaces it from its own binary
+/// (`publish_runtime::gateways::boot_sweep`).
+pub fn stops_gateways(d: &Decision) -> bool {
+    d.quit && matches!(d.plan, ExitPlan::EndAgents(_))
 }
 
 /// The longest one shutdown step (docs release, agent sessions, tunnel,
@@ -562,6 +576,27 @@ mod tests {
 
     fn none() -> Option<String> {
         None
+    }
+
+    /// 0.47.6: only a quit that ends agents stops the `--skin` helpers; a
+    /// restart, an update, a crash and a maintenance stop keep them for the
+    /// next daemon's start to keep or replace.
+    #[test]
+    fn only_a_quit_ending_agents_stops_the_skin_gateways() {
+        let quit = decide_from(true, true, none, none, none);
+        assert!(stops_gateways(&quit), "{quit:?}");
+        let intent = decide_from(false, false, || Some("cli".to_string()), none, none);
+        assert!(stops_gateways(&intent), "{intent:?}");
+        let systemd_stop = decide_from(false, false, none, none, || Some("stop".to_string()));
+        assert!(stops_gateways(&systemd_stop), "{systemd_stop:?}");
+        let restart_ending_agents = decide_from(true, false, none, none, none);
+        assert!(!stops_gateways(&restart_ending_agents), "{restart_ending_agents:?}");
+        let keep = decide_from(false, false, none, || Some("cli".to_string()), none);
+        assert!(!stops_gateways(&keep), "a maintenance stop: {keep:?}");
+        let systemd_restart = decide_from(false, false, none, none, || Some("restart".to_string()));
+        assert!(!stops_gateways(&systemd_restart), "{systemd_restart:?}");
+        let crash = decide_from(false, false, none, none, none);
+        assert!(!stops_gateways(&crash), "{crash:?}");
     }
 
     #[test]

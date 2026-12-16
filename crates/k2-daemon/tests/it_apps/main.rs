@@ -68,6 +68,7 @@ mod handoff_keeps_app_connections;
 #[cfg(unix)]
 mod handoff_keeps_app_front_ports;
 mod publish_skin_gateway;
+mod skin_gateway_lifecycle_integration;
 mod publish_stop_start_integration;
 mod recording_contract_fake_sew;
 mod sew_for_apps_integration;

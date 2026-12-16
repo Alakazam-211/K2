@@ -351,7 +351,12 @@ export interface SendArgs {
   screenshot?: { draftId: string; sha256: string } | null
 }
 
-export async function sendFeedback(scope: ServerScope, a: SendArgs): Promise<{ id: string; state: FeedbackState }> {
+/** A saved report. `held` names why it waits (0.47.6: `needs_connect`, a
+ *  server not paired with Connect yet) and `message` says it. */
+export async function sendFeedback(
+  scope: ServerScope,
+  a: SendArgs,
+): Promise<{ id: string; state: FeedbackState; held: string | null; message: string | null }> {
   const body: Record<string, unknown> = { category: a.category, text: a.text, client: a.client }
   if (a.contactEmail) body.contactEmail = a.contactEmail
   if (a.k2Version) body.k2Version = a.k2Version
@@ -362,7 +367,7 @@ export async function sendFeedback(scope: ServerScope, a: SendArgs): Promise<{ i
   const r = (await daemonCliPost(scope, 'product-feedback/send', body)) as Record<string, unknown>
   const id = str(r?.id)
   if (!id) throw new Error('The server answered without an id.')
-  return { id, state: STATES.find((s) => s === r.state) ?? 'queued' }
+  return { id, state: STATES.find((s) => s === r.state) ?? 'queued', held: strOrNull(r.held), message: strOrNull(r.message) }
 }
 
 export async function listSent(scope: ServerScope): Promise<{ items: SentItem[]; all: boolean }> {

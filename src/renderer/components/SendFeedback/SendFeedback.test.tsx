@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   items: [] as unknown[],
   replies: { tickets: [] as unknown[], unread: 0 } as Record<string, unknown>,
   statusHandler: null as null | ((e: unknown) => void),
+  sendReply: null as null | Record<string, unknown>,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -66,7 +67,7 @@ vi.mock('@/lib/daemon-cli', () => ({
         ],
       }
     }
-    if (route === 'product-feedback/send') return { id: 'pf_0123456789012345678901', state: 'queued' }
+    if (route === 'product-feedback/send') return h.sendReply ?? { id: 'pf_0123456789012345678901', state: 'queued' }
     if (route === 'product-feedback/settings') return { ...h.settings, ...(body as object) }
     if (route === 'product-feedback/replies/read') {
       const ids = (body as { replyIds: string[] }).replyIds
@@ -116,6 +117,7 @@ beforeEach(() => {
   h.items = []
   h.replies = { tickets: [], unread: 0 }
   h.statusHandler = null
+  h.sendReply = null
   resetRepliesBadgeForTests()
   vi.mocked(openExternalLink).mockClear()
   useSendFeedbackStore.setState({ open: true, tab: 'send', openedFrom: 'Agents' })
@@ -265,6 +267,19 @@ describe('the dialog', () => {
     expect(screen.queryByTestId('send-feedback-unavailable')).toBeNull()
     fireEvent.change(screen.getByTestId('send-feedback-text'), { target: { value: 'from an unpaired server' } })
     expect((screen.getByTestId('send-feedback-send') as HTMLButtonElement).disabled).toBe(false)
+    h.sendReply = {
+      id: 'pf_0123456789012345678901',
+      state: 'queued',
+      held: 'needs_connect',
+      message: 'Your feedback is saved here and is sent once this server is paired.',
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('send-feedback-send'))
+    })
+    // The dialog shows the Sent tab after a send; the note is on Send.
+    await waitFor(() => expect(useSendFeedbackStore.getState().tab).toBe('sent'))
+    act(() => useSendFeedbackStore.setState({ tab: 'send' }))
+    await waitFor(() => expect(screen.getByTestId('send-feedback-thanks').textContent).toContain('sent once this server is paired'))
   })
 
   it('the service not reachable yet is said plainly', async () => {

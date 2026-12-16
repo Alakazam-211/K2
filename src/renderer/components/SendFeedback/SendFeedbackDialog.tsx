@@ -277,7 +277,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
       const drop = draft ? draft.sections.filter((s) => dropped.has(s.id)).map((s) => s.id) : []
       const keptEdits: Record<string, string> = {}
       for (const [id, t] of Object.entries(edited)) if (!dropped.has(id)) keptEdits[id] = t
-      await sendFeedback(scope, {
+      const saved = await sendFeedback(scope, {
         category,
         text,
         contactEmail: contactOn ? email.trim() : null,
@@ -294,7 +294,12 @@ export default function SendFeedbackDialog(): React.JSX.Element {
       setEdited({})
       setPreviewOpen(false)
       setDiagOn(settings?.rememberDiagnostics === true)
-      setSentNote(`Thank you. Your feedback is saved on this server and sends to ${COMPANY_NAME} as soon as it can.`)
+      // Held (no Connect pairing yet): the daemon's own line says why it waits.
+      setSentNote(
+        saved.held && saved.message
+          ? `Thank you. ${saved.message}`
+          : `Thank you. Your feedback is saved on this server and sends to ${COMPANY_NAME} as soon as it can.`,
+      )
       void loadSent()
       setTab('sent')
     } catch (e) {

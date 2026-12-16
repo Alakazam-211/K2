@@ -333,7 +333,11 @@ pub fn mark_retry(conn: &Connection, id: &str, next_at: i64, error: &str, now: i
         conn,
         id,
         &["sending", "queued"],
-        "state = 'queued', next_attempt_at = ?2, last_error = ?3, updated_at = ?4, attempts = attempts + 1",
+        // The 7-day window runs from the first real try: a report held
+        // for days (no Connect pairing) keeps its creation time, but its
+        // first failed try starts `queued_at` afresh.
+        "state = 'queued', next_attempt_at = ?2, last_error = ?3, updated_at = ?4, \
+         queued_at = CASE WHEN attempts = 0 THEN ?4 ELSE queued_at END, attempts = attempts + 1",
         &[&next_at, &error, &now],
     )
 }
@@ -386,8 +390,9 @@ pub fn recover_at_boot(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
     )
 }
 
-/// `queued` rows that have retried for [`GIVE_UP_AFTER_MS`] become
-/// `failed`. Returns their ids.
+/// `queued` rows that have retried for [`GIVE_UP_AFTER_MS`] since their
+/// first try (`queued_at`, see [`mark_retry`]) become `failed`. Returns
+/// their ids.
 pub fn give_up_stale(conn: &Connection, now: i64) -> rusqlite::Result<Vec<String>> {
     let cutoff = now - GIVE_UP_AFTER_MS;
     let ids: Vec<String> = {
@@ -778,14 +783,36 @@ mod tests {
         // Never attempted (held): not given up.
         assert!(give_up_stale(&c, GIVE_UP_AFTER_MS + 1).unwrap().is_empty());
         mark_retry(&c, "pf_c", 10, "unreachable", 5).unwrap();
-        assert!(give_up_stale(&c, GIVE_UP_AFTER_MS - 1).unwrap().is_empty());
-        assert_eq!(give_up_stale(&c, GIVE_UP_AFTER_MS + 1).unwrap(), vec!["pf_c".to_string()]);
+        // The window runs from the first try (5).
+        assert!(give_up_stale(&c, GIVE_UP_AFTER_MS + 4).unwrap().is_empty());
+        assert_eq!(give_up_stale(&c, GIVE_UP_AFTER_MS + 6).unwrap(), vec!["pf_c".to_string()]);
         let r = get(&c, "pf_c").unwrap().unwrap();
         assert_eq!((r.state, r.last_error.as_deref()), (State::Failed, Some("unreachable")));
         let now = GIVE_UP_AFTER_MS + 100;
         assert!(retry(&c, "pf_c", now).unwrap());
         let r = get(&c, "pf_c").unwrap().unwrap();
         assert_eq!((r.state, r.queued_at, r.attempts, r.next_attempt_at), (State::Queued, now, 0, now));
+    }
+
+    #[test]
+    fn a_report_held_eight_days_then_paired_gets_its_seven_days_after_a_failed_first_try() {
+        const DAY: i64 = 86_400_000;
+        let c = db();
+        insert(&c, &new("pf_h", "owner", "person"), 0).unwrap();
+        // Eight days unpaired: held, no try counted, never given up.
+        mark_held(&c, "pf_h", 8 * DAY, "needs_connect: not paired", 8 * DAY - 60_000).unwrap();
+        assert!(give_up_stale(&c, 8 * DAY).unwrap().is_empty());
+        // Paired: the first try fails for a reason that is retried.
+        assert!(mark_sending(&c, "pf_h", 8 * DAY).unwrap());
+        assert!(mark_retry(&c, "pf_h", 8 * DAY + 30_000, "service_unreachable: down", 8 * DAY).unwrap());
+        // The next sweeps don't give it up: its window starts at that try.
+        assert!(give_up_stale(&c, 8 * DAY + 60_000).unwrap().is_empty());
+        assert!(give_up_stale(&c, 15 * DAY - 1).unwrap().is_empty());
+        // The retry goes.
+        assert!(mark_sending(&c, "pf_h", 8 * DAY + 60_000).unwrap());
+        assert!(mark_sent(&c, "pf_h", "remote-h", 8 * DAY + 61_000).unwrap());
+        let r = get(&c, "pf_h").unwrap().unwrap();
+        assert_eq!((r.state, r.created_at), (State::Sent, 0), "sent, its creation time kept");
     }
 
     #[test]

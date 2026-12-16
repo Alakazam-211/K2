@@ -950,11 +950,24 @@ async fn needs_connect_disabled_and_airgap() {
     let it = show(port, OWNER, &held);
     assert_eq!((it["state"].clone(), it["error"].clone(), it["attempts"].clone()), (json!("queued"), json!("needs_connect"), json!(0)), "{it}");
     assert!(e.intake.requests().is_empty(), "nothing leaves an unpaired server");
+    // Said once: the hold is `why`/`message`, not a second service line.
+    let (_, v) = call(port, "GET", &q("/cli/product-feedback/settings", OWNER), None);
+    assert_eq!((v["service"]["state"].clone(), v["service"]["message"].clone()), (json!("held"), J::Null), "{v}");
     // An answer to a report is still refused while unpaired (nothing is
     // saved for it), and it doesn't say to email either.
     let (s, v) = call(port, "POST", &q("/cli/product-feedback/reply", OWNER), Some(json!({"id": held, "text": "more"})));
     assert_eq!((s, v["error"].clone()), (409, json!("needs_connect")), "{v}");
     assert!(!v["message"].as_str().expect("a refusal says why").contains('@'), "{v}");
+
+    // An agent while agents may not report: settings says what send
+    // answers (agents_off), not "saved here".
+    let (s, _) = call(port, "POST", &q("/cli/product-feedback/settings", OWNER), Some(json!({"agents": false, "agentPlatform": false})));
+    assert_eq!(s, 200);
+    let agent = passport("ws-pf-unpaired-agent");
+    let (_, v) = call(port, "GET", &q("/cli/product-feedback/settings", &agent), None);
+    assert_eq!((v["canSend"].clone(), v["why"].clone()), (json!(false), json!("agents_off")), "{v}");
+    let (s, v) = send(port, &agent, json!({"text": "x", "scope": "cli", "command": "k2 y"}));
+    assert_eq!((s, v["error"].clone()), (403, json!("agents_off")), "{v}");
 
     // Paired: the same row goes, once.
     seed_tunnel();

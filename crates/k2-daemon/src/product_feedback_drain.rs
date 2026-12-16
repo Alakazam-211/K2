@@ -26,7 +26,7 @@
 //! - anything else (the service not deployed yet, offline, `5xx`, `429`,
 //!   `503 intake_paused`) → back to `queued`, the pass stops, and the next
 //!   one waits: 30 s doubling to 2 h, ±20 %, or the intake's
-//!   `retryAfterSecs`. After 7 days of that a row is `failed` (Retry puts
+//!   `retryAfterSecs`. 7 days after its first try a row is `failed` (Retry puts
 //!   it back);
 //! - a row that failed because the service couldn't be reached (the codes
 //!   in [`store::RESEND_BY_ITSELF`], created within 90 days) goes again by

@@ -430,6 +430,17 @@ fn emit_row(id: &str, st: State, error: Option<&str>) {
     });
 }
 
+/// [`service_json`] for the settings answer: a hold the drain last saw
+/// has no message of its own there (`why` and `message` already say it;
+/// clients printed the same sentence twice).
+fn settings_service() -> J {
+    let mut v = service_json();
+    if v["state"] == "held" {
+        v["message"] = J::Null;
+    }
+    v
+}
+
 fn service_json() -> J {
     match drain::service_seen() {
         None => json!({ "state": "unknown" }),
@@ -1478,8 +1489,13 @@ fn settings_get(c: &Caller) -> CliResponse {
         // No Connect pairing (0.47.6): a send is saved and waits, so it
         // can be sent; `why` and `message` say why it waits.
         (Some(h), false) if h.saves_new_reports() => (true, Some(h.code()), Some(h.message())),
-        (Some(h), _) => (false, Some(h.code()), Some(h.message())),
-        (None, true) => (
+        (Some(h), false) => (false, Some(h.code()), Some(h.message())),
+        // An agent while agents may not report: what send answers
+        // (agents_off), whatever the hold, except one that refuses
+        // everyone (air-gap, sending off, no service), which send answers
+        // first.
+        (Some(h), true) if !h.saves_new_reports() => (false, Some(h.code()), Some(h.message())),
+        (_, true) => (
             false,
             Some("agents_off"),
             Some(concat!("Agents don't report ", product_name!(), " problems on this server: a person hasn't allowed it.").to_string()),
@@ -1524,7 +1540,7 @@ fn settings_get(c: &Caller) -> CliResponse {
         "contactAddress": pf::CONTACT_ADDRESS,
         "senderKind": c.kind,
         "pending": pending,
-        "service": service_json(),
+        "service": settings_service(),
     }))
 }
 

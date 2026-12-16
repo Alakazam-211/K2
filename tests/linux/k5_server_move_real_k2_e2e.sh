@@ -1,0 +1,410 @@
+#!/usr/bin/env bash
+# k5 daemon install --from-k2 / --back-to-k2 with REAL K2 releases: for each
+# K2 version given (default 0.46.18 0.46.19 0.46.21), K2's own
+# install-daemon.sh from that tag installs that release's signed daemon and
+# k5 program (it checks them with minisign, as on a server), the tag's CLI
+# goes in at /usr/local/bin/k2 as provisioning puts it, and the real K2
+# daemon runs under a stand-in systemd unit in a temp folder. Real data is
+# made with the real K2 CLI (a workspace, a heartbeat, a reminder, a live
+# terminal), the server moves to K5 (this checkout's debug k5-cli and
+# k2-daemon, brand k5), K5 must serve that data and the commands, a write
+# is made on K5, then --back-to-k2 must bring back the REAL old K2 daemon:
+# /boot-status with its version, its CLI, every row written before and
+# after the move, a write after going back, sound databases, and every
+# root-side file and command as it was (bytes, owner, mode, link target).
+#
+#   bash tests/linux/k5_server_move_real_k2_e2e.sh <k5-cli> <k2-daemon> <k2-root-helper> <k2-root-helper-testsign> [<K2 version>...]
+#
+# Build them first, brand k5 (on a compute node, never the M5), as for
+# tests/linux/k5_server_move_e2e.sh. Needs: Linux, a non-root user, python3,
+# curl, sha256sum, setsid, timeout, minisign (K2's installer refuses
+# without it: --needs sys:minisign), and the network to github.com and
+# raw.githubusercontent.com (the releases; nothing else: the daemons run
+# with K2_AIRGAP=1). Nothing outside the temp folder is written; no root,
+# no real systemd. Live terminals are checked across both moves and
+# reported; every failure fails the run (the terminal ones at the end, so
+# the data checks always run). Tests fail loudly; there are no skips.
+set -euo pipefail
+
+K5CLI="$(realpath "${1:?usage: $0 <k5-cli> <k2-daemon> <k2-root-helper> <testsign> [<K2 version>...]}")"
+DAEMON="$(realpath "${2:?k2-daemon}")"
+HELPER="$(realpath "${3:?k2-root-helper}")"
+TESTSIGN="$(realpath "${4:?k2-root-helper-testsign}")"
+shift 4
+VERSIONS=("$@")
+[ "${#VERSIONS[@]}" -gt 0 ] || VERSIONS=(0.46.18 0.46.19 0.46.21)
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+[ "$(uname -s)" = Linux ] || fail "Linux only"
+[ "$(id -u)" != 0 ] || fail "run as a normal user (the move's test stand-in plays root)"
+for t in python3 curl sha256sum setsid timeout minisign; do
+    command -v "$t" >/dev/null || fail "$t is required"
+done
+umask 022
+pass=0
+ok() { echo "  ok $*"; pass=$((pass + 1)); }
+LATE=()
+late() { echo "  LATE FAIL (reported at the end): $*"; LATE+=("$*"); }
+
+VER="$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)"$/\1/p' "$REPO/crates/k2-daemon/Cargo.toml" | head -n1)"
+[ -n "$VER" ] || fail "no daemon version"
+ARCH="$(uname -m)"
+case "$ARCH" in x86_64|amd64) ARCH=x86_64 ;; aarch64|arm64) ARCH=aarch64 ;; *) fail "arch $ARCH" ;; esac
+REAL_PATH="$PATH"
+REAL_SQLITE="$(command -v sqlite3 || true)"
+
+WORK="$(mktemp -d -t k5-move-real-XXXXXX)"
+cleanup() {
+    local p d
+    for d in "$WORK"/srv-*/sd; do
+        p="$(cat "$d/pid" 2>/dev/null || true)"
+        [ -z "$p" ] || kill "$p" 2>/dev/null || true
+    done
+    pkill -f "$WORK" 2>/dev/null || true
+    sleep 1
+    pkill -9 -f "$WORK" 2>/dev/null || true
+    chmod -R u+w "$WORK" 2>/dev/null || true
+    if [ "${KEEP_WORK:-0}" = 1 ]; then echo "work kept: $WORK"; else rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
+
+# ── The real K2 releases, as K2's own installer installs them ─────────
+fetch_k2() { # fetch_k2 <version>: $WORK/dl/<v>/{bin/k2-daemon,bin/k5-cli,k2}
+    local v="$1" d="$WORK/dl/$1" raw="https://raw.githubusercontent.com/Alakazam-211/K2/v$1"
+    mkdir -p "$d/home" "$d/tmp" "$d/bin"
+    curl -fsSL --retry 3 -o "$d/install-daemon.sh" "$raw/scripts/install-daemon.sh" || fail "K2 $v: fetch install-daemon.sh"
+    curl -fsSL --retry 3 -o "$d/k2" "$raw/cli/k2" || fail "K2 $v: fetch cli/k2"
+    env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$d/home" TMPDIR="$d/tmp" \
+        sh "$d/install-daemon.sh" --version "$v" --bin-dir "$d/bin" --no-service --no-root-helper >"$d/install.log" 2>&1 \
+        || { cat "$d/install.log" >&2; fail "K2 $v: install-daemon.sh failed"; }
+    grep -qF "minisign-verified" "$d/install.log" || { cat "$d/install.log" >&2; fail "K2 $v: the installer didn't say it verified"; }
+    [ -x "$d/bin/k2-daemon" ] && [ -x "$d/bin/k5-cli" ] || fail "K2 $v: no daemon or k5 program in $d/bin"
+    "$d/bin/k2-daemon" --version 2>&1 | grep -qF "$v" || fail "K2 $v: k2-daemon --version says $("$d/bin/k2-daemon" --version 2>&1 | head -1)"
+    grep -qx "K2_CLI_VERSION=\"$v\"" "$d/k2" || fail "K2 $v: cli/k2 at the tag isn't $v"
+    chmod 0755 "$d/k2"
+    ok "K2 $v: daemon and k5 program installed by its own install-daemon.sh (minisign-verified), its CLI from the v$v tag"
+}
+
+# ── K5's release folder (the TEST key, as tests/linux/k5_server_move_e2e.sh)
+REL="$WORK/rel"
+sig2() { "$TESTSIGN" comment "$1" "$(printf 'file:%s\tversion:%s' "$2" "$VER")" >"$1.sig2"; }
+make_release() {
+    local d="$REL" da="k2-daemon-linux-$ARCH" ka="k5-cli-linux-$ARCH" ra="k2-root-helper-linux-$ARCH" proto
+    mkdir -p "$d"
+    cp "$DAEMON" "$d/$da"; sig2 "$d/$da" "$da"
+    cp "$K5CLI" "$d/$ka"; sig2 "$d/$ka" "$ka"; (cd "$d" && sha256sum "$ka" >"$ka.sha256")
+    cp "$HELPER" "$d/$ra"
+    proto="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]*\(-rc\.[0-9]*\)\{0,1\} proto=[0-9]*' "$d/$ra" | head -n1 | sed 's/.*proto=//')"
+    [ -n "$proto" ] || fail "the root helper build has no marker"
+    "$TESTSIGN" sig "$d/$ra" "$VER" "$proto" "$ARCH" >"$d/$ra.sig"
+    (cd "$d" && sha256sum "$ra" >"$ra.sha256")
+    cat >"$d/daemon-latest.json" <<JSON
+{"version": "$VER", "platforms": {"linux-$ARCH": {"url": "https://dl.example.invalid/v$VER/$da", "sha256": "$(sha256sum "$d/$da" | awk '{print $1}')", "sig2": "https://dl.example.invalid/v$VER/$da.sig2"}}}
+JSON
+}
+
+# ── One server per K2 version ──────────────────────────────────────────
+make_shims() { # make_shims: the stand-ins for $S (ROOT, SD baked in)
+    cat >"$SHIMS/getent" <<SH
+#!/bin/sh
+[ "\$1" = passwd ] && [ "\$2" = k2 ] && { echo "k2:x:$(id -u):$(id -g)::$H:/bin/sh"; exit 0; }
+[ "\$1" = passwd ] && [ -z "\${2:-}" ] && { echo "root:x:0:0:root:/root:/bin/sh"; echo "k2:x:$(id -u):$(id -g)::$H:/bin/sh"; exit 0; }
+exit 2
+SH
+    cat >"$SHIMS/runuser" <<'SH'
+#!/bin/sh
+[ "$1" = "-u" ] && [ "$3" = "--" ] || { echo "runuser shim: bad argv $*" >&2; exit 97; }
+shift 3
+exec "$@"
+SH
+    cat >"$SHIMS/sqlite3" <<SH
+#!/bin/sh
+if [ -n "$REAL_SQLITE" ]; then exec "$REAL_SQLITE" "\$@"; fi
+exec python3 "$WORK/sqlite3.py" "\$@"
+SH
+    cat >"$SHIMS/systemctl" <<SH
+#!/usr/bin/env bash
+set -u
+ROOT="$ROOT"; SD="$SD"
+echo "\$*" >>"\$SD/calls.log"
+unitfile() { echo "\$ROOT/etc/systemd/system/\$1"; }
+dropins() { ls "\$ROOT/etc/systemd/system/\$1.d/"*.conf 2>/dev/null | sort || true; }
+all() { cat "\$(unitfile "\$1")"; for d in \$(dropins "\$1"); do cat "\$d"; done; }
+last() { all "\$1" | sed -n "s/^\$2=//p" | tail -n1; }
+alive() { local p; p="\$(cat "\$SD/pid" 2>/dev/null || true)"; [ -n "\$p" ] && kill -0 "\$p" 2>/dev/null; }
+prop() {
+    local u="\$1" k="\$2"
+    case "\$k" in
+        LoadState) [ -f "\$(unitfile "\$u")" ] && echo loaded || echo not-found ;;
+        FragmentPath) [ -f "\$(unitfile "\$u")" ] && unitfile "\$u" || echo "" ;;
+        DropInPaths) dropins "\$u" | tr '\n' ' ' | sed 's/ \$//' ;;
+        User) last "\$u" User ;;
+        MainPID) if alive; then cat "\$SD/pid"; else echo 0; fi ;;
+        ActiveState) if alive; then echo active; elif [ -f "\$SD/status" ]; then echo failed; else echo inactive; fi ;;
+        ExecMainStatus) cat "\$SD/status" 2>/dev/null || echo 0 ;;
+        RestartPreventExitStatus) all "\$u" | sed -n 's/^RestartPreventExitStatus=//p' | tr '\n' ' ' | sed 's/ \$//' ;;
+        Environment) all "\$u" | sed -n 's/^Environment=//p' | tr '\n' ' ' | sed 's/ \$//' ;;
+        *) echo "" ;;
+    esac
+}
+case "\$1" in
+    show)
+        u="\$2"; shift 2
+        while [ \$# -gt 0 ]; do [ "\$1" = -p ] && { echo "\$2=\$(prop "\$u" "\$2")"; shift 2; continue; }; shift; done ;;
+    cat)
+        [ -f "\$(unitfile "\$2")" ] || exit 1
+        echo "# \$(unitfile "\$2")"; cat "\$(unitfile "\$2")"
+        for d in \$(dropins "\$2"); do echo; echo "# \$d"; cat "\$d"; done ;;
+    daemon-reload) : ;;
+    restart)
+        u="\$2"
+        if alive; then
+            p="\$(cat "\$SD/pid")"; kill -TERM "\$p" 2>/dev/null || true
+            for _ in \$(seq 1 300); do kill -0 "\$p" 2>/dev/null || break; sleep 0.1; done
+            kill -KILL "\$p" 2>/dev/null || true
+            for _ in \$(seq 1 50); do kill -0 "\$p" 2>/dev/null || break; sleep 0.1; done
+        fi
+        rm -f "\$SD/status" "\$SD/pid"
+        exe="\$(last "\$u" ExecStart)"
+        envs=()
+        while IFS= read -r e; do [ -n "\$e" ] && envs+=("\$e"); done < <(all "\$u" | sed -n 's/^Environment=//p')
+        ( setsid -w sh -c 'echo \$\$ >"\$0"; exec env -i "\$@"' "\$SD/pid" "\${envs[@]}" "\$exe" >>"\$SD/daemon.log" 2>&1 </dev/null; echo \$? >"\$SD/status" ) >/dev/null 2>&1 </dev/null &
+        for _ in \$(seq 1 50); do [ -s "\$SD/pid" ] && break; sleep 0.1; done
+        [ -s "\$SD/pid" ] ;;
+    *) echo "systemctl shim: \$1 is not played here" >&2; exit 1 ;;
+esac
+SH
+    chmod +x "$SHIMS"/*
+}
+cat >"$WORK/sqlite3.py" <<'PY'
+import sqlite3, sys
+a = sys.argv[1:]; ro = False
+while a and a[0].startswith("-"):
+    f = a.pop(0)
+    if f == "--": break
+    if f in ("-cmd", "-init"): a.pop(0)
+    elif f == "-readonly": ro = True
+db, cmd = a[0], a[1]
+con = sqlite3.connect(("file:%s?mode=ro" % db) if ro else db, uri=ro, timeout=15)
+if cmd.startswith(".backup "):
+    dst = sqlite3.connect(cmd.split(" ", 1)[1].strip().strip("'")); con.backup(dst); dst.close()
+else:
+    for row in con.execute(cmd): print("|".join(str(c) for c in row))
+PY
+
+sc() { PATH="$SHIMS:$REAL_PATH" systemctl "$@"; }
+bs() { # bs <field>: the running daemon's /boot-status field
+    local port
+    port="$(cat "$H/.k2/daemon.port" 2>/dev/null || true)"
+    [ -n "$port" ] || { echo ""; return; }
+    curl -sS --noproxy '*' --max-time 4 "http://127.0.0.1:$port/boot-status" 2>/dev/null \
+        | python3 -c "import json,sys; print(json.load(sys.stdin).get('$1',''))" 2>/dev/null || echo ""
+}
+ready_as() { # ready_as <product> <version> <seconds>
+    for _ in $(seq 1 "$3"); do
+        [ "$(bs phase)" = ready ] && [ "$(bs productName)" = "$1" ] && [ "$(bs version)" = "$2" ] && return 0
+        sleep 1
+    done
+    return 1
+}
+# The commands as the daemon user types them in a login shell (~/.local/bin
+# first), from folder $CWD: k2 is whatever that PATH finds.
+cli() { ( cd "${CWD:-$H}" && env -i PATH="$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" HOME="$H" LANG=C.UTF-8 TERM=dumb "$@" ); }
+k5move() { # k5move <args...>: the move, as root plays it here; sets out, err, rc
+    set +e
+    out="$(env -u K2_HOME -u K2_PORT -u K2_HOST -u K2_HOOK_SOCK -u K2_HOOK_TOKEN -u K2_TOKEN -u K2_SESSION_ID \
+        PATH="$SHIMS:$REAL_PATH" HOME="$S/callerhome" K2_TEST_MOVE_ROOT="$ROOT" TMPDIR="$S/rt/tmp" timeout 900 "$K5CLI" daemon install "$@" 2>"$S/err")"
+    rc=$?
+    set -e
+    err="$(cat "$S/err")"
+}
+has() { # has <what> <text> <want>...
+    local what="$1" text="$2" w; shift 2
+    for w in "$@"; do printf '%s' "$text" | grep -qF -- "$w" || fail "$what lacks '$w':
+$text"; done
+}
+rootside() { # every root-side file and command: bytes, owner, mode, or link target
+    local f
+    for f in "$H/.local/bin/k2-daemon" "$H/.local/bin/k5-cli" "$ROOT/etc/systemd/system/k2-daemon.service" \
+        "$ROOT/usr/local/bin/k2" "$ROOT/usr/local/bin/k5" "$H/.local/bin/k2"; do
+        if [ -L "$f" ]; then echo "link $f -> $(readlink "$f")"
+        elif [ -e "$f" ]; then echo "$(sha256sum "$f" | awk '{print $1}') $(stat -c '%a %u %g' "$f") $f"
+        else echo "absent $f"; fi
+    done
+    ls -A "$ROOT/etc/systemd/system/k2-daemon.service.d" 2>/dev/null || true
+}
+term_read() { # term_read <id> <marker> <seconds>: the terminal's screen shows the marker
+    local i
+    for i in $(seq 1 "$3"); do
+        cli k2 terminal read "$1" --lines 80 2>/dev/null | grep -qF -- "$2" && return 0
+        sleep 1
+    done
+    return 1
+}
+dbs_sound() { # every database under ~/.k2 passes integrity_check
+    python3 - "$H/.k2" <<'PY'
+import os, sqlite3, sys
+bad, n = [], 0
+for d, _, fs in os.walk(sys.argv[1]):
+    for f in fs:
+        p = os.path.join(d, f)
+        if not f.endswith((".db", ".sqlite", ".sqlite3")):
+            continue
+        with open(p, "rb") as h:
+            if h.read(16) != b"SQLite format 3\0":
+                continue
+        n += 1
+        r = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=15).execute("pragma integrity_check").fetchone()[0]
+        if r != "ok":
+            bad.append("%s: %s" % (p, r))
+print(n)
+sys.exit(1 if bad or n == 0 else 0)
+PY
+}
+
+run_version() {
+    local v="$1" d="$WORK/dl/$1" tid ws1 ws2 before B wl hl rl
+    S="$WORK/srv-$v"; ROOT="$S/root"; H="$ROOT/home/k2"; SD="$S/sd"; SHIMS="$S/shims"
+    mkdir -p "$ROOT/etc/systemd/system" "$ROOT/usr/local/bin" "$ROOT/usr/local/libexec" "$H/.local/bin" \
+        "$SD" "$SHIMS" "$S/rt/run" "$S/rt/tmp" "$S/callerhome" "$S/agentshim"
+    chmod 0700 "$S/rt/run"
+    make_shims
+    echo "== K2 $v: a provisioned server running the real K2 $v =="
+    cp "$d/bin/k2-daemon" "$d/bin/k5-cli" "$H/.local/bin/"
+    install -m 0755 "$d/k2" "$ROOT/usr/local/bin/k2"
+    cat >"$ROOT/etc/systemd/system/k2-daemon.service" <<UNIT
+[Unit]
+Description=K2 daemon (headless server)
+
+[Service]
+Type=simple
+User=k2
+Environment=HOME=$H
+Environment=PATH=$ROOT/usr/local/bin:/usr/bin:/bin:$H/.local/bin
+Environment=K2_API=1
+Environment=K2_HOOK_SCOPED=1
+Environment=K2_AIRGAP=1
+Environment=K2_HEARTBEAT_NO_SELF_HEAL=1
+Environment=K2_WATCHDOG_DISABLED=1
+Environment=K2SO_WATCHDOG_DISABLED=1
+Environment=K2_SEW_DEFAULT=off
+Environment=K2_APP_ENGINE_HEAL=off
+Environment=K2_TEST_SERVER_ROOT=$ROOT
+Environment=XDG_RUNTIME_DIR=$S/rt/run
+Environment=TMPDIR=$S/rt/tmp
+Environment=K2_RUNTIME_DIR=
+Environment=RUNTIME_DIRECTORY=
+Environment=K2_TEST_AGENT_SHIM_DIR=$S/agentshim
+ExecStart=$H/.local/bin/k2-daemon
+Restart=always
+RestartSec=2
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    sc restart k2-daemon.service || fail "K2 $v didn't start"
+    ready_as K2 "$v" 120 || { tail -30 "$SD/daemon.log" >&2; fail "K2 $v: /boot-status isn't ready K2 $v ($(bs productName) $(bs version) $(bs phase))"; }
+    ok "real K2 $v ready on /boot-status (pid $(cat "$SD/pid"))"
+    has "K2 $v: k2 --version" "$(cli k2 --version 2>&1)" "k2 $v"
+
+    # Real data, made with the real K2 CLI.
+    ws1="$H/ws-one"
+    has "K2 $v: workspace create" "$(cli k2 workspace create "$ws1" 2>&1)" '"success":true'
+    CWD="$ws1" cli k2 heartbeat schedule add --name nightly --daily --time 03:00 --instructions "made on K2 $v" >"$S/hb.out" 2>&1 \
+        || { cat "$S/hb.out" >&2; fail "K2 $v: heartbeat schedule add"; }
+    CWD="$ws1" cli k2 heartbeat schedule disable nightly >/dev/null 2>&1 || fail "K2 $v: heartbeat schedule disable"
+    CWD="$ws1" cli k2 remind "made on K2 before the move" --on 2030-01-01 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K2 $v: remind"; }
+    tid="$(CWD="$ws1" cli k2 terminal spawn --command bash --agent e2e 2>&1 | python3 -c '
+import json, sys
+for l in sys.stdin:
+    l = l.strip()
+    if l.startswith("{"):
+        print(json.loads(l).get("terminalId", "")); break')"
+    [ -n "$tid" ] || fail "K2 $v: terminal spawn gave no terminalId"
+    CWD="$ws1" cli k2 terminal write "$tid" "echo made-on-k2-$v" >/dev/null 2>&1 || fail "K2 $v: terminal write"
+    term_read "$tid" "made-on-k2-$v" 20 || fail "K2 $v: the terminal never showed what was written"
+    check_data() { # check_data <who> <want reminder>...
+        local who="$1"; shift
+        wl="$(cli k2 workspace list --json 2>&1)"; has "$who: workspace list" "$wl" "$ws1"
+        hl="$(CWD="$ws1" cli k2 heartbeat schedule list --json 2>&1)"; has "$who: heartbeat list" "$hl" "nightly"
+        rl="$(CWD="$ws1" cli k2 reminders --json 2>&1)"; has "$who: reminders" "$rl" "$@"
+    }
+    check_data "K2 $v" "made on K2 before the move"
+    ok "K2 $v: real data made with its CLI: a workspace, a heartbeat (disabled), a reminder, a live terminal"
+    before="$(rootside)"
+
+    # The move.
+    k5move --from-k2 "$REL" --wait 300
+    [ "$rc" = 0 ] || { tail -40 "$SD/daemon.log" >&2; fail "K2 $v: the move: exit $rc
+$out
+$err"; }
+    has "K2 $v: the move" "$out" "Moved: k2-daemon.service runs K5 $VER (was K2 $v)."
+    [ "$(bs productName)" = K5 ] && [ "$(bs version)" = "$VER" ] || fail "K2 $v: K5 doesn't answer after the move"
+    ok "K2 $v -> K5 $VER: moved, K5 answers /boot-status"
+    has "K5 (from $v): k2 --version as the daemon user" "$(cli k2 --version 2>&1)" "$VER"
+    [ "$(readlink "$ROOT/usr/local/bin/k2")" = k5 ] || fail "K5 (from $v): /usr/local/bin/k2 isn't a link to k5"
+    ok "K5 (from $v): k2 and k5 run K5's CLI"
+    check_data "K5 (from $v)" "made on K2 before the move"
+    ok "K5 (from $v): serves K2 $v's workspace, heartbeat and reminder"
+    if term_read "$tid" "made-on-k2-$v" 20; then
+        CWD="$ws1" cli k2 terminal write "$tid" "echo written-on-k5-$v" >/dev/null 2>&1 || true
+        if term_read "$tid" "written-on-k5-$v" 20; then ok "K5 (from $v): K2's live terminal survived the move and takes input"; else late "K5 (from $v): K2's terminal shows its past but takes no input"; fi
+    else
+        late "K5 (from $v): K2's live terminal ($tid) isn't readable after the move"
+    fi
+    # Writes on K5.
+    CWD="$ws1" cli k2 remind "made on K5 after the move" --on 2030-01-02 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K5 (from $v): remind"; }
+    ws2="$H/ws-two"
+    cli k2 workspace create "$ws2" >"$S/w.out" 2>&1 || { cat "$S/w.out" >&2; fail "K5 (from $v): workspace create"; }
+    has "K5 (from $v): reminders" "$(CWD="$ws1" cli k2 reminders --json 2>&1)" "made on K5 after the move"
+    has "K5 (from $v): workspace list" "$(cli k2 workspace list --json 2>&1)" "$ws2"
+    ok "K5 (from $v): new rows written (a reminder, a workspace)"
+
+    # Back to the real K2.
+    B="$(ls -d "$ROOT/var/backups/k2-to-k5/"* | head -n1)"
+    [ -f "$B/move.json" ] || fail "K2 $v: no backup with a move.json"
+    k5move --back-to-k2 "$B" --wait 300
+    [ "$rc" = 0 ] || { tail -40 "$SD/daemon.log" >&2; fail "K2 $v: back: exit $rc
+$out
+$err"; }
+    has "K2 $v: back" "$out" "Back on K2 $v"
+    ready_as K2 "$v" 60 || fail "K2 $v: the real K2 doesn't answer after going back ($(bs productName) $(bs version))"
+    ok "back on the REAL K2 $v: /boot-status says K2 $v"
+    has "K2 $v (back): k2 --version" "$(cli k2 --version 2>&1)" "k2 $v"
+    [ "$(rootside)" = "$before" ] || fail "K2 $v (back): a root-side file or command isn't as it was:
+before:
+$before
+now:
+$(rootside)"
+    ok "K2 $v (back): daemon, k5 program, unit, /usr/local/bin/k2, ~/.local/bin/k2 as they were (bytes, owner, mode, links); no /usr/local/bin/k5"
+    check_data "K2 $v (back)" "made on K2 before the move" "made on K5 after the move"
+    has "K2 $v (back): workspace list" "$(cli k2 workspace list --json 2>&1)" "$ws2"
+    ok "K2 $v (back): K2 reads its own rows and K5's (both workspaces, the heartbeat, both reminders)"
+    CWD="$ws1" cli k2 remind "made on K2 after going back" --on 2030-01-03 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K2 $v (back): remind"; }
+    check_data "K2 $v (back, after a write)" "made on K2 before the move" "made on K5 after the move" "made on K2 after going back"
+    ok "K2 $v (back): K2 writes and reads back on the database K5 migrated"
+    n="$(dbs_sound)" || fail "K2 $v (back): a database under ~/.k2 fails integrity_check"
+    ok "K2 $v (back): $n databases under ~/.k2 pass integrity_check"
+    if term_read "$tid" "made-on-k2-$v" 20; then ok "K2 $v (back): the live terminal is still readable"; else late "K2 $v (back): the live terminal ($tid) isn't readable after going back"; fi
+
+    # Stop this server before the next.
+    kill "$(cat "$SD/pid")" 2>/dev/null || true
+    pkill -f "$S/" 2>/dev/null || true
+    sleep 2
+    pkill -9 -f "$S/" 2>/dev/null || true
+}
+
+make_release
+ok "K5 $VER release folder (the TEST key; the debug k5-cli trusts it under its test stand-in)"
+for v in "${VERSIONS[@]}"; do fetch_k2 "$v"; done
+for v in "${VERSIONS[@]}"; do run_version "$v"; done
+
+echo
+if [ "${#LATE[@]}" -gt 0 ]; then
+    printf 'FAIL (late): %s\n' "${LATE[@]}" >&2
+    echo "k5 server move with real K2: $pass passed, ${#LATE[@]} failed" >&2
+    exit 1
+fi
+echo "k5 server move with real K2 (${VERSIONS[*]}): $pass passed"

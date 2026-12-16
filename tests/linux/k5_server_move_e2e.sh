@@ -620,8 +620,10 @@ check_commands() { # check_commands <name>: k5 and k2 run K5's CLI, in the unit'
             # daemon's build of the script, not byte for byte the k5
             # program's). On a server /usr/local/bin/k5 is there and
             # current, and the daemon writes no second copy.
+            # Or, when K5's daemon links its command to the k5 program
+            # (the binary beside it), that program: the release's own.
             v="$(readlink -f "$v")"
-            [ "$(head -n 1 "$v")" = "#!/bin/bash" ] && grep -qx "K2_CLI_VERSION=\"$VER\"" "$v" \
+            cmp -s "$v" "$K5CLI" || { [ "$(head -c 12 "$v")" = "#!/bin/bash" ] && grep -qx "K2_CLI_VERSION=\"$VER\"" "$v"; } \
                 || fail "$name: $c on PATH=$path is $v, not K5 $VER's CLI"
         done
         # As the daemon user (its HOME, K5's connection files in ~/.k2).

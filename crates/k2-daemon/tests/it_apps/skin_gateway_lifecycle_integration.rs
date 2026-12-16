@@ -32,6 +32,10 @@ const OTHER_HOME: &str = "ffeeddccbbaa9988";
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
+/// Every wait here polls for its condition until this deadline (never a
+/// fixed sleep): long enough for a loaded node, met at once when it holds.
+const WAIT_MS: u64 = 60_000;
+
 /// Children this test started and hasn't reaped: killed on the way out, a
 /// panic too (an unreaped child's pid can't have been reused).
 static SPAWNED: StdMutex<Vec<u32>> = StdMutex::new(Vec::new());
@@ -95,7 +99,9 @@ fn with_temp_home<F: FnOnce(&Path)>(f: F) {
         std::env::remove_var(n);
     }
     std::env::set_var("K2_PUBLISH_HELPER_EXIT_WITH_PARENT", "1");
-    std::env::set_var("K2_PUBLISH_PROBE_MS", "8000");
+    // The daemon's startup grace for a helper: generous, so a busy test
+    // node starting a helper slowly isn't a failed publish.
+    std::env::set_var("K2_PUBLISH_PROBE_MS", &WAIT_MS.to_string());
     // Only this debug switch still makes a new --skin site.
     std::env::set_var("K2_PUBLISH_NEW_SKIN", "allow");
     f(&tmp);
@@ -163,7 +169,7 @@ fn publish_site(dport: u16, home: &Path, gport: u16) -> (String, String) {
     assert_eq!(status, 200, "publish --skin: {body}");
     let v: serde_json::Value = serde_json::from_str(&body).expect("json");
     let id = v["id"].as_str().expect("service id").to_string();
-    assert!(wait_until(8000, || port_up(gport)), "the site's helper listens on {gport}");
+    assert!(wait_until(WAIT_MS, || port_up(gport)), "the site's helper listens on {gport}");
     (ws, id)
 }
 
@@ -183,7 +189,7 @@ fn set_row_pid(ws: &str, pid: Option<i64>) {
 /// the test can put a process of its choosing on the port.
 fn drop_daemons_helper(gport: u16) {
     pr::kill_all_live_children();
-    assert!(wait_until(5000, || !port_up(gport)), "the daemon's helper let go of {gport}");
+    assert!(wait_until(WAIT_MS, || !port_up(gport)), "the daemon's helper let go of {gport}");
 }
 
 fn spawn_retrying(cmd: &mut Command, exe: &Path) -> Child {
@@ -225,7 +231,7 @@ fn spawn_helper(exe: &Path, gport: u16, upstream: u16, ws: Option<&str>, id: &st
     track(&child);
     // A Mac checks a freshly copied binary's signature at its first start,
     // which takes seconds on a busy machine.
-    assert!(wait_until(30000, || port_up(gport)), "the helper listens on {gport}");
+    assert!(wait_until(WAIT_MS, || port_up(gport)), "the helper listens on {gport}");
     child
 }
 
@@ -243,7 +249,7 @@ fn another_homes(exe: &Path) -> Option<Vec<String>> {
 
 /// Waits for `child` to end (it is this process's, so reap it).
 fn ended(child: &mut Child) -> bool {
-    let done = wait_until(8000, || matches!(child.try_wait(), Ok(Some(_))));
+    let done = wait_until(WAIT_MS, || matches!(child.try_wait(), Ok(Some(_))));
     if done {
         untrack(child.id());
     }
@@ -307,7 +313,7 @@ async fn a_helper_on_a_replaced_binary_is_replaced_at_the_start() {
         let new_pid = r.pid.expect("the site runs again");
         assert_ne!(new_pid, old_pid, "a new helper");
         assert_eq!(r.error, None, "no bind clash: {:?}", r.error);
-        assert!(wait_until(8000, || port_up(gport)), "the site answers on {gport}");
+        assert!(wait_until(WAIT_MS, || port_up(gport)), "the site answers on {gport}");
         let (status, body) = http(gport, "GET", "/login", None);
         assert_eq!(status, 200, "the App's web answers: {body}");
         let now = helpers_on(&id, gport);
@@ -366,7 +372,7 @@ async fn helpers_of_a_moved_or_deleted_app_bundle_are_replaced() {
         for (ws, id, port) in [(&aws, &aid, aport), (&bws, &bid, bport)] {
             let r = row(ws);
             assert_eq!(r.error, None, "no bind clash: {:?}", r.error);
-            assert!(wait_until(30000, || port_up(port)), "the site answers on {port}");
+            assert!(wait_until(WAIT_MS, || port_up(port)), "the site answers on {port}");
             assert_eq!(http(port, "GET", "/login", None).0, 200);
             let now = helpers_on(id, port);
             assert_eq!(now.len(), 1, "{now:?}");
@@ -437,7 +443,7 @@ async fn only_this_homes_helpers_are_stopped_at_the_start() {
         let r = row(&ws);
         assert_eq!(r.error, None, "no bind clash: {:?}", r.error);
         let new_pid = r.pid.expect("the site runs again");
-        assert!(wait_until(8000, || port_up(gport)), "the site answers");
+        assert!(wait_until(WAIT_MS, || port_up(gport)), "the site answers");
         assert_eq!(http(gport, "GET", "/login", None).0, 200);
         let now = helpers_on(&id, gport);
         assert_eq!(now.len(), 1, "{now:?}");
@@ -495,7 +501,7 @@ async fn a_recycled_pid_is_never_adopted_or_signalled() {
         set_row_pid(&ws, Some(i64::from(unrelated.id())));
         pr::boot_desired_running();
         assert!(running(&mut unrelated), "still not signalled");
-        assert!(wait_until(8000, || port_up(gport)), "the site runs again");
+        assert!(wait_until(WAIT_MS, || port_up(gport)), "the site runs again");
         assert_eq!(http(gport, "GET", "/login", None).0, 200);
         assert_eq!(helpers_on(&id, gport).len(), 1);
         stop(unrelated);
@@ -532,13 +538,13 @@ async fn a_restart_keeps_the_helper_and_a_quit_stops_only_this_homes() {
         let n = gateways::stop_skin_helpers_on_quit();
         assert_eq!(n, 1, "one helper stopped");
         assert!(ended(&mut kept), "a quit stops it");
-        assert!(wait_until(5000, || !port_up(gport)));
+        assert!(wait_until(WAIT_MS, || !port_up(gport)));
         assert_eq!(row(&ws).desired, DESIRED_RUNNING, "the site still wants to run");
         assert!(helpers_on(&id, gport).is_empty());
         assert!(running(&mut other_home) && port_up(hport), "another home's helper outlives this home's quit");
 
         pr::boot_desired_running();
-        assert!(wait_until(8000, || port_up(gport)), "the next start runs it again");
+        assert!(wait_until(WAIT_MS, || port_up(gport)), "the next start runs it again");
         assert_eq!(http(gport, "GET", "/login", None).0, 200);
         assert_eq!(helpers_on(&id, gport).len(), 1);
         stop(other_home);

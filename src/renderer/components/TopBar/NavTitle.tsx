@@ -59,14 +59,19 @@ export function NavSlash(): React.JSX.Element {
   return <span className="shrink-0 text-[var(--color-text-muted)]">/</span>
 }
 
-/** Hide the title while it would touch either cluster. */
+/** Hide the title while it would touch either cluster. It re-checks when
+ *  the bar, either cluster, a piece of the left cluster or the title itself
+ *  changes size, and when a piece comes or goes in the left cluster (the
+ *  people, when someone arrives: on a page whose left cluster is flex-1 its
+ *  box doesn't change, so only the new piece tells). The observers are set
+ *  up once per title, and report only on those changes, never every frame. */
 function useClearOfClusters(ref: React.RefObject<HTMLDivElement | null>): void {
   useLayoutEffect(() => {
     const el = ref.current
     const bar = el?.closest<HTMLElement>('[data-chrome="bar"]')
     if (!el || !bar) return
     const run = (): void => {
-      el.removeAttribute('data-nav-title-hidden')
+      // Hidden is visibility only, so the title measures the same either way.
       const t = el.getBoundingClientRect()
       if (t.width <= 0) return
       const left = bar.firstElementChild
@@ -79,20 +84,36 @@ function useClearOfClusters(ref: React.RefObject<HTMLDivElement | null>): void {
         if (r.width > 0) leftEnd = Math.max(leftEnd, r.right)
       }
       const rightStart = right && right !== left && right !== el ? right.getBoundingClientRect().left : Infinity
-      if (t.left < leftEnd + CLEAR_PX || t.right > rightStart - CLEAR_PX) el.setAttribute('data-nav-title-hidden', '')
+      const hide = t.left < leftEnd + CLEAR_PX || t.right > rightStart - CLEAR_PX
+      // Only a change touches the DOM.
+      if (hide !== el.hasAttribute('data-nav-title-hidden')) el.toggleAttribute('data-nav-title-hidden', hide)
     }
     run()
     if (typeof ResizeObserver === 'undefined') return
+    const left = bar.firstElementChild
+    const right = bar.lastElementChild
     const ro = new ResizeObserver(run)
-    ro.observe(bar)
-    // The left cluster itself too: a piece that mounts after this ran (the
-    // people, when someone arrives) widens it, and nothing else here would
-    // see the new piece. One more box in the same observer: it reports only
-    // when the cluster's size changes, never every frame.
-    if (bar.firstElementChild) ro.observe(bar.firstElementChild)
-    for (const c of Array.from(bar.firstElementChild?.children ?? [])) ro.observe(c)
-    return () => ro.disconnect()
-  })
+    const watch = (): void => {
+      ro.disconnect()
+      ro.observe(bar)
+      ro.observe(el)
+      if (left) ro.observe(left)
+      if (right && right !== left && right !== el) ro.observe(right)
+      for (const c of Array.from(left?.children ?? [])) ro.observe(c)
+    }
+    watch()
+    // Pieces come and go in the left cluster (NavLeft's pieces sit straight
+    // in it on every bar): watch the new ones and check again.
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+      watch()
+      run()
+    })
+    if (left) mo?.observe(left, { childList: true })
+    return () => {
+      mo?.disconnect()
+      ro.disconnect()
+    }
+  }, [ref])
 }
 
 /**

@@ -530,6 +530,7 @@ describe('the people bubble (in place of ⋯)', () => {
     expect(pipe.style.getPropertyValue('--k2-nav-cluster-gap')).toBe('14px')
   })
 
+  // (In place of the older "alone, or in Home: no bubble", which checked the same two bars.)
   it('guard: nobody else here, or Home: no people and no divider before them', () => {
     setup('agents')
     act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner')], supported: true }))
@@ -542,18 +543,6 @@ describe('the people bubble (in place of ⋯)', () => {
     const home = render(<TopBar projectName="atlas" workspaceName="living-room" />)
     expect(leftCluster(home.container).querySelector('[data-nav-people]')).toBeNull()
     expect(leftCluster(home.container).querySelector('[data-top-bar-pipe]')).toBeNull()
-  })
-
-  it('alone, or in Home: no bubble', () => {
-    setup('agents')
-    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner')], supported: true }))
-    const alone = render(<TopBar projectName="atlas" workspaceName="living-room" />)
-    expect(alone.container.querySelector('[data-nav-people]')).toBeNull()
-    alone.unmount()
-    setup('home')
-    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner'), person('alice')], supported: true }))
-    const home = render(<TopBar projectName="atlas" workspaceName="living-room" />)
-    expect(home.container.querySelector('[data-nav-people]')).toBeNull()
   })
 })
 

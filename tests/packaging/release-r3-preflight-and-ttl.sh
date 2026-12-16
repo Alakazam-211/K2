@@ -485,7 +485,10 @@ planted_snapshot() {
 snap_before="$(planted_snapshot)"
 
 # 4a: Free space >= 45 GB (60 GB) -> passes with 1-line confirmation.
-out4a="$(K2_RELEASE_FREE_KB_OVERRIDE=$((60 * 1024 * 1024)) bash -c 'set -euo pipefail; source "$1"; k2_release_check_free_space "$2"' _ "$PRE_LIB" "$disk_proj" 2>&1)" && rc4a=0 || rc4a=$?
+# 4a and 4b test the checkout's own mount only: no CARGO_TARGET_DIR from the
+# caller (a compute job's, which may sit on another mount with its own free
+# space) and no target override; 4c covers a separate target mount.
+out4a="$(env -u CARGO_TARGET_DIR -u K2_RELEASE_TARGET_FREE_KB_OVERRIDE K2_RELEASE_FREE_KB_OVERRIDE=$((60 * 1024 * 1024)) bash -c 'set -euo pipefail; source "$1"; k2_release_check_free_space "$2"' _ "$PRE_LIB" "$disk_proj" 2>&1)" && rc4a=0 || rc4a=$?
 if [ "$rc4a" = 0 ] && printf '%s' "$out4a" | grep -q "Disk free space OK: 60.0 GB available .* (minimum 45 GB)"; then
     pass "free space >= 45 GB (60 GB): passes with confirmation line"
 else
@@ -493,7 +496,7 @@ else
 fi
 
 # 4b: Free space < 45 GB (20 GB) -> fails non-zero, lists rebuildable target/ folders largest-first, deletes ZERO files.
-out4b="$(K2_RELEASE_FREE_KB_OVERRIDE=$((20 * 1024 * 1024)) bash -c 'set -euo pipefail; source "$1"; k2_release_check_free_space "$2"' _ "$PRE_LIB" "$disk_proj" 2>&1)" && rc4b=0 || rc4b=$?
+out4b="$(env -u CARGO_TARGET_DIR -u K2_RELEASE_TARGET_FREE_KB_OVERRIDE K2_RELEASE_FREE_KB_OVERRIDE=$((20 * 1024 * 1024)) bash -c 'set -euo pipefail; source "$1"; k2_release_check_free_space "$2"' _ "$PRE_LIB" "$disk_proj" 2>&1)" && rc4b=0 || rc4b=$?
 snap_after="$(planted_snapshot)"
 if [ "$rc4b" != 0 ] \
     && printf '%s' "$out4b" | grep -q "not enough free disk space .* 20.0 GB available, need at least 45 GB" \

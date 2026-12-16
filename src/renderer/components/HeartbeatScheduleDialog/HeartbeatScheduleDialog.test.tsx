@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import HeartbeatScheduleDialog from './HeartbeatScheduleDialog'
 import { menuLayerForTrigger } from '@/components/Settings/controls/SettingControls'
 import { useHeartbeatScheduleStore } from '@/stores/heartbeat-schedule'
+import { DIALOG_FRAME_Z, DIALOG_SCRIM_Z } from '@/lib/overlay-layers'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async () => []),
@@ -91,5 +92,22 @@ describe('HeartbeatScheduleDialog menus', () => {
     expectLifted(ordinalMenu, ordinalDay, clip)
     expect(panel!.contains(ordinalMenu)).toBe(false)
     expect(screen.getByRole('button', { name: 'wednesday' })).toBeTruthy()
+  })
+})
+
+describe('HeartbeatScheduleDialog layer', () => {
+  it('guard: it sits on the dialogs’ own layer, under a menu or confirm opened over it, and its dim is the one on screen', () => {
+    useHeartbeatScheduleStore.setState({ isOpen: true, projectId: 'p1' })
+    render(<HeartbeatScheduleDialog />)
+    const dialog = screen.getByRole('dialog')
+    // Its dim holds it, as every app dialog's does: a page opened under it asks that dim.
+    const scrim = dialog.closest<HTMLElement>('[data-scrim]')
+    expect(scrim).not.toBeNull()
+    expect(scrim!.style.zIndex).toBe(String(DIALOG_SCRIM_Z))
+    expect(document.querySelectorAll('[data-scrim]')).toHaveLength(1)
+    // Nothing round it reaches the layer of the right-click menu and the confirm (App draws them first).
+    for (let at: HTMLElement | null = dialog; at && at !== document.body; at = at.parentElement) {
+      expect([at.tagName, Number(at.style.zIndex || 0) < DIALOG_FRAME_Z]).toEqual([at.tagName, true])
+    }
   })
 })

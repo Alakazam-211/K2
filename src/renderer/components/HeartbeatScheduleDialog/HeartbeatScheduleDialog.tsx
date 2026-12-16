@@ -11,7 +11,6 @@ import { SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { useHeartbeatScheduleStore } from '@/stores/heartbeat-schedule'
 import { useProjectsStore } from '@/stores/projects'
 import { primaryScope } from '@/kessel/server-scope'
-import { DIALOG_FRAME_Z } from '@/lib/overlay-layers'
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -206,9 +205,10 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
   const frequencyLabel = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[scheduled.frequency] || 'day'
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center" style={{ zIndex: DIALOG_FRAME_Z }}>
-      <DialogScrim zIndex={0} />
-
+    // On the dialogs' own layer (the scrim's), as every app dialog: a menu or a
+    // confirm opened from it comes up above it, and its dim is the one a page
+    // opened under it checks.
+    <DialogScrim className="flex items-center justify-center">
       <div {...floatMaterial('dialog')} {...cancel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative w-[380px] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
@@ -278,7 +278,7 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
           </div>
         </div>
       </div>
-    </div>
+    </DialogScrim>
   )
 }
 

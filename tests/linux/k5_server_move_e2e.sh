@@ -425,7 +425,20 @@ echo "$BELOW" >"$WORK/k2-version"
 refused "K2 below the floor ($BELOW)" "the move starts from K2 $K2V or newer" --from-k2 "$REL"
 echo "$K2V" >"$WORK/k2-version"
 mkdir -p "$H/.config/systemd/user"; : >"$H/.config/systemd/user/k2-daemon.service"
-refused "a competing user unit" "A user unit for the daemon is here too" --from-k2 "$REL"
+# A stale user unit file (an old install's: neither enabled nor running)
+# beside the running system unit doesn't block the move: it is left where
+# it is, recorded and said.
+before="$(snapshot)"
+k5 daemon install --from-k2 "$REL" --dry-run
+[ "$rc" = 0 ] || fail "a stale user unit file blocked the dry run: $rc $err"
+printf '%s' "$out" | grep -qF "Ignored $H/.config/systemd/user/k2-daemon.service: a user unit file that is neither enabled nor running" || fail "no Ignored line: $out"
+[ "$(snapshot)" = "$before" ] || fail "the dry run with a stale user unit changed something"
+ok "a stale user unit file beside the system unit: ignored (said), the move goes on"
+# Enabled, it competes: refused.
+mkdir -p "$H/.config/systemd/user/default.target.wants"
+ln -s ../k2-daemon.service "$H/.config/systemd/user/default.target.wants/k2-daemon.service"
+refused "a competing user unit (enabled)" "A user unit for the daemon is here too" --from-k2 "$REL"
+printf '%s' "$err" | grep -qF "enabled (" || fail "the refusal doesn't say the user unit is enabled: $err"
 # A K2 run by a systemd user unit (install-daemon.sh's), no system unit:
 # refused with the next step, not "there is no system unit".
 mv "$UNITF" "$WORK/unit.away"

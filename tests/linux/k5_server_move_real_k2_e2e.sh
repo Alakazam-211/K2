@@ -311,6 +311,10 @@ KillMode=process
 [Install]
 WantedBy=multi-user.target
 UNIT
+    # As on some existing servers: an old user unit file from an earlier
+    # install, neither enabled nor running, beside the system unit.
+    mkdir -p "$H/.config/systemd/user"
+    printf '[Unit]\nDescription=K2 standalone daemon\n\n[Service]\nExecStart=%s\n' "$H/.local/bin/k2-daemon" >"$H/.config/systemd/user/k2-daemon.service"
     sc restart k2-daemon.service || fail "K2 $v didn't start"
     ready_as K2 "$v" 120 || { tail -30 "$SD/daemon.log" >&2; fail "K2 $v: /boot-status isn't ready K2 $v ($(bs productName) $(bs version) $(bs phase))"; }
     ok "real K2 $v ready on /boot-status (pid $(cat "$SD/pid"))"
@@ -356,7 +360,11 @@ except ValueError:
     [ "$rc" = 0 ] || { tail -40 "$SD/daemon.log" >&2; fail "K2 $v: the move: exit $rc
 $out
 $err"; }
-    has "K2 $v: the move" "$out" "Moved: k2-daemon.service runs K5 $VER (was K2 $v)."
+    has "K2 $v: the move" "$out" "Moved: k2-daemon.service runs K5 $VER (was K2 $v)." "Ignored $H/.config/systemd/user/k2-daemon.service: a user unit file that is neither enabled nor running"
+    python3 -c "import json,glob,sys; j=json.load(open(glob.glob('$ROOT/var/backups/k2-to-k5/*/move.json')[0])); sys.exit(0 if j.get('ignoredUserUnits')==['$H/.config/systemd/user/k2-daemon.service'] else 1)" \
+        || fail "K2 $v: move.json doesn't record the stale user unit"
+    [ -f "$H/.config/systemd/user/k2-daemon.service" ] || fail "K2 $v: the stale user unit file was touched"
+    ok "K2 $v: the stale user unit file beside the system unit was left where it is, said, and recorded in move.json"
     [ "$(bs productName)" = K5 ] && [ "$(bs version)" = "$VER" ] || fail "K2 $v: K5 doesn't answer after the move"
     ok "K2 $v -> K5 $VER: moved, K5 answers /boot-status"
     has "K5 (from $v): k2 --version as the daemon user" "$(cli k2 --version 2>&1)" "$VER"

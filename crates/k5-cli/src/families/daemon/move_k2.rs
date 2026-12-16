@@ -1556,11 +1556,21 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     check_self(&ctx, exec.parent())?;
     let unit_home = unit.env.iter().rev().find(|(k, _)| k == "HOME").map(|(_, v)| v.as_str());
     check_home(unit_home, &user.home.to_string_lossy())?;
-    for stem in ["k2-daemon.service", "k2so-daemon.service"] {
+    // A user unit for the daemon beside the system unit competes only when
+    // it is enabled or running; a stale file (an old install's) stays where
+    // it is, is recorded in move.json, and is said.
+    let mut ignored_units: Vec<String> = Vec::new();
+    for stem in user_units::UNIT_NAMES {
         let p = user.home.join(".config/systemd/user").join(stem);
         if std::fs::symlink_metadata(&p).is_ok() {
-            return Err(competing_unit_lines(&p.to_string_lossy(), &unit.name));
+            match user_units::state(&ctx, &user.home, Some(user.uid), &p) {
+                user_units::UnitState::Live(why) => return Err(competing_unit_lines(&format!("{}, {why}", p.display()), &unit.name)),
+                user_units::UnitState::Stale => ignored_units.push(p.to_string_lossy().into_owned()),
+            }
         }
+    }
+    for p in &ignored_units {
+        say(&format!("  Ignored {p}: a user unit file that is neither enabled nor running (left where it is; recorded in {MOVE_JSON})."));
     }
     let cgroup = std::fs::read_to_string(ctx.at(&format!("proc/{}/cgroup", unit.pid))).unwrap_or_default();
     let env = unit.env.clone();
@@ -1759,7 +1769,12 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("  {}: copied to {}/{} (as {})", tunnel.join(", "), backup_s, tunnel_files::DIR, user.name));
     }
     let added = add_dropin.then(|| dropin_dir.join(EXIT77_DROPIN).to_string_lossy().into_owned());
-    let record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
+    let mut record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
+    if !ignored_units.is_empty() {
+        // One more key, before the closing brace: the stale user units left.
+        let list: Vec<String> = ignored_units.iter().map(|p| jstr(p)).collect();
+        record = format!("{},\"ignoredUserUnits\":[{}]}}\n", record.trim_end().trim_end_matches('}'), list.join(","));
+    }
     write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}. Nothing on the server was changed.")])?;
     say(&format!("  saved {} files and {} databases; {MOVE_JSON} written", saved.len(), dbs.len()));
 

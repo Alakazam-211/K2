@@ -1362,12 +1362,14 @@ fn the_dash_lines_say_the_brand_s_name() {
     assert!(log.is_empty(), "{log:?}");
 }
 
-/// The binary's lines name the brand's command and product.
+/// The binary's lines name the brand's command, product and sign-in (its
+/// login name, never the product's name plus "Connect").
 #[test]
 fn the_lines_say_the_brand_s_name() {
     let rig = Rig::new(VERB, "brand");
     let cli = k2_client::brand::CLI_NAME;
     let product = k2_client::brand::PRODUCT_NAME;
+    let login = k2_client::brand::LOGIN_NAME;
     let rows: Vec<(&'static [&'static str], Vec<Reply>, i32, String)> = vec![
         (&["subdomain", "rm"], vec![], 1, format!("Usage: {cli} publish subdomain rm <label>\n")),
         (&["secret", "ls"], vec![], 2, format!("usage: {cli} publish secret list <service>\n")),
@@ -1376,7 +1378,7 @@ fn the_lines_say_the_brand_s_name() {
             &["status"],
             vec![Reply::Answer(403, "{}".into())],
             3,
-            format!("Error: {product} Connect commands need the server owner, an Owner/Admin login, or a {product} agent session's own passport; this credential was refused.\n"),
+            format!("Error: {login} commands need the server owner, an Owner/Admin login, or a {product} agent session's own passport; this credential was refused.\n"),
         ),
     ];
     for (args, answers, code, err) in rows {

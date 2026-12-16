@@ -663,6 +663,10 @@ impl Host {
         if from > data.end {
             return Err(Error::FutureOffset { wanted: from, end: data.end });
         }
+        // Non-blocking once, for good: the reader waits out WouldBlock with
+        // poll(2), blocking input waits for room the same way, and
+        // `try_send` simply returns. Nothing toggles the shared flag later.
+        data.stream.set_nonblocking(true).map_err(|e| Error::Unavailable(format!("attach: {e}")))?;
         let (start, end) = (data.start, data.end);
         Ok(Stream { host: self.clone(), key: key.clone(), data, wanted: from, first: start, end, pos: start, gap_told: false, live_told: false, done: false })
     }
@@ -979,29 +983,15 @@ impl Input {
     /// Write all of `bytes`, blocking while the session's input queue is
     /// full (the host's backpressure).
     pub fn send(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        self.sock.write_all(bytes).map_err(|e| Error::UnknownOutcome(format!("input: {e}")))
+        self.write_all(bytes).map_err(|e| Error::UnknownOutcome(format!("input: {e}")))
     }
 
     /// Write as much of `bytes` as the session takes now, without waiting:
     /// `Ok(0)` when its input queue is full (the host's backpressure; try
     /// again later). The stream's reader is unaffected.
     pub fn try_send(&mut self, bytes: &[u8]) -> Result<usize, Error> {
-        // macOS blocks a Unix-socket send even with MSG_DONTWAIT; only the
-        // descriptor's own flag is honoured everywhere. It is set for this
-        // one send: the stream's reader, which shares the flag, waits out a
-        // WouldBlock it meets meanwhile instead of ending.
-        let fd = self.sock.as_raw_fd();
-        // SAFETY: fcntl on our own socket.
-        let fl = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-        if fl < 0 {
-            return Err(Error::UnknownOutcome(format!("input: {}", io::Error::last_os_error())));
-        }
-        // SAFETY: as above.
-        unsafe { libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK) };
-        let r = send_once(&self.sock, bytes, libc::MSG_DONTWAIT);
-        // SAFETY: as above; restores the flags read before.
-        unsafe { libc::fcntl(fd, libc::F_SETFL, fl) };
-        match r {
+        // The stream's descriptor is non-blocking (set once at attach).
+        match send_once(&self.sock, bytes, libc::MSG_DONTWAIT) {
             Ok(n) => Ok(n),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(0),
             Err(e) => Err(Error::UnknownOutcome(format!("input: {e}"))),
@@ -1021,8 +1011,8 @@ impl Write for Input {
     }
 }
 
-/// A blocking `send(2)`: waits for room, even while another handle has
-/// the shared descriptor non-blocking for a moment ([`Input::try_send`]).
+/// A blocking `send(2)` on the stream's non-blocking descriptor: waits for
+/// room with poll(2).
 fn send(sock: &UnixStream, buf: &[u8], flags: libc::c_int) -> io::Result<usize> {
     loop {
         match send_once(sock, buf, flags) {

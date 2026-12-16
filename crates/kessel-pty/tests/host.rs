@@ -199,19 +199,30 @@ fn gaps_backlog_and_refusals_are_exact() {
     let h = Home::new();
     let host = Host::connect_or_launch(&h.config()).unwrap();
     let id = SessionId::new("wrap").unwrap();
-    let mut spec = sh("i=0; while [ $i -lt 20000 ]; do echo \"line $i ................................................\"; i=$((i+1)); done; read x");
+    let done = h.root.join("done");
+    let mut spec = sh(&format!(
+        "i=0; while [ $i -lt 20000 ]; do echo \"line $i ................................................\"; i=$((i+1)); done; touch '{}'; read x",
+        done.display()
+    ));
     spec.ring_bytes = Some(256 << 10);
     let key = host.spawn(&id, &spec).unwrap();
-    // Wait until it has written more than the ring holds.
+    // Wait until it has written everything (more than the ring holds) and
+    // the host has read it all: the end stops moving.
     let t = Instant::now();
-    let st = loop {
-        let st = host.status(&key).unwrap();
-        if st.start > 0 && st.end > (1 << 20) {
-            break st;
-        }
-        assert!(t.elapsed() < Duration::from_secs(20), "{st:?}");
+    while !done.exists() {
+        assert!(t.elapsed() < Duration::from_secs(30), "the writer never finished");
         std::thread::sleep(Duration::from_millis(50));
+    }
+    let st = loop {
+        let a = host.status(&key).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let b = host.status(&key).unwrap();
+        if a.end == b.end {
+            break b;
+        }
+        assert!(t.elapsed() < Duration::from_secs(30), "{b:?}");
     };
+    assert!(st.start > 0 && st.end > (1 << 20), "{st:?}");
     assert!(matches!(host.attach(&key, st.end + 1000), Err(Error::FutureOffset { .. })));
     let other_boot: SessionKey = format!("{}:{}:{}", "0".repeat(32), key.pid(), id).parse().unwrap();
     assert!(matches!(host.attach(&other_boot, 0), Err(Error::LostContinuity(_))));
@@ -657,6 +668,11 @@ fn a_held_terminal_counts_until_released_and_its_name_is_reserved() {
         Err(Error::LimitReached { code, .. }) => assert_eq!(code, "too_many_sessions"),
         other => panic!("a held terminal wasn't counted: {other:?}"),
     }
+    // Nor can a new session take the held terminal's id.
+    match host.spawn(&SessionId::new("held").unwrap(), &sh("sleep 60")) {
+        Err(Error::Refused { code, .. }) => assert_eq!(code, "dup_sid"),
+        other => panic!("a held terminal's id was reused: {other:?}"),
+    }
     host.release_pty(&key).unwrap();
     host.spawn(&SessionId::new("next").unwrap(), &sh("sleep 60")).unwrap();
 
@@ -667,6 +683,7 @@ fn a_held_terminal_counts_until_released_and_its_name_is_reserved() {
     for (what, reply) in [
         ("hold_fd", c.request_with_fd(Request::HoldFd { name: "pty:x".into() }, &r).unwrap()),
         ("release_fd", c.request(Request::ReleaseFd { name: "pty:x".into() }).unwrap()),
+        ("take_fd", c.request(Request::TakeFd { name: "pty:x".into() }).unwrap()),
     ] {
         match reply {
             Reply::Error { code, .. } => assert_eq!(code, "reserved_name", "{what}"),
@@ -757,4 +774,52 @@ fn a_host_upgrade_ends_streams_as_detached_and_they_resume() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// Waiting input and input written without waiting, from two handles of
+/// the same stream at once: the waiting writer never fails for the other's
+/// sake, and every byte either took arrives.
+#[test]
+fn blocking_and_non_blocking_input_share_a_stream() {
+    let h = Home::new();
+    let host = Host::connect_or_launch(&h.config()).unwrap();
+    let go = h.root.join("go");
+    let out = h.root.join("out");
+    let script = format!("stty raw -echo; echo ready; while [ ! -e '{}' ]; do sleep 0.05; done; exec cat > '{}'", go.display(), out.display());
+    let key = host.spawn(&SessionId::new("two").unwrap(), &sh(&script)).unwrap();
+    let mut stream = host.attach(&key, 0).unwrap();
+    read_until(&mut stream, "ready");
+    let mut waiting = stream.input().unwrap();
+    let mut eager = stream.input().unwrap();
+    // The waiting writer sends more than the host and the sockets hold
+    // while the child doesn't read: it blocks until the child reads.
+    let big = vec![b'a'; 3 << 20];
+    let blocked = std::thread::spawn(move || waiting.send(&big));
+    // Meanwhile the other handle keeps trying without waiting, before and
+    // while the child reads again, until the waiting writer is done.
+    let mut eager_bytes = 0usize;
+    let t = Instant::now();
+    while !blocked.is_finished() {
+        eager_bytes += eager.try_send(b"bbbbbbbb").unwrap();
+        if t.elapsed() > Duration::from_secs(1) && !go.exists() {
+            std::fs::write(&go, b"").unwrap();
+        }
+        assert!(t.elapsed() < Duration::from_secs(30), "the waiting writer never finished");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    blocked.join().unwrap().expect("the waiting writer failed while the other handle wrote without waiting");
+    let want = (3 << 20) + eager_bytes;
+    let t = Instant::now();
+    loop {
+        let got = std::fs::metadata(&out).map(|m| m.len() as usize).unwrap_or(0);
+        if got >= want {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(30), "the child got {got} of {want} bytes");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let got = std::fs::read(&out).unwrap();
+    assert_eq!(got.len(), want);
+    assert_eq!(got.iter().filter(|b| **b == b'a').count(), 3 << 20);
 }

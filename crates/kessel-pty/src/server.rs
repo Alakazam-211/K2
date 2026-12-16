@@ -464,6 +464,7 @@ fn ready(fd: Option<RawFd>, status: u8) {
 
 /// Run ptyd until it exits. Blocks.
 pub fn serve(cfg: Config) -> io::Result<Exit> {
+    cfg.limits.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("limits: {e}")))?;
     let mut log = Log::open(&cfg.paths);
     if let Some(run) = cfg.paths.dir.parent() {
         ensure_private_dir(run)?;
@@ -1178,6 +1179,9 @@ impl Server {
                 };
                 self.reply(id, rid, r);
             }
+            Request::TakeFd { name } if name.starts_with(&proto::held_pty_name("")) => {
+                self.reply(id, rid, err("reserved_name", "a held terminal is the host's own"));
+            }
             Request::TakeFd { name } => match self.held.get(&name).map(|h| dup_fd(h.fd.as_raw_fd())) {
                 Some(Ok(fd)) => {
                     if let Some(c) = self.conns.get_mut(&id) {
@@ -1252,6 +1256,12 @@ impl Server {
         }
         if self.sessions.contains_key(&sid) {
             return err("dup_sid", "");
+        }
+        // A terminal still held for an acknowledged session keeps its id
+        // until `release_pty`: a new session under it would share its
+        // budget slot and later replace the held master.
+        if self.held.contains_key(&proto::held_pty_name(&sid)) {
+            return err("dup_sid", "a terminal is still held under this id");
         }
         if meta_too_big(&meta) {
             return err("meta_too_large", "");
@@ -1570,6 +1580,8 @@ impl Server {
     fn close_master(&mut self, sid: &str) {
         let Some(s) = self.sessions.get_mut(sid) else { return };
         let Some(m) = s.master.take() else { return };
+        // Nothing can take that input now.
+        s.input.clear();
         if s.hold_pty {
             self.held.insert(proto::held_pty_name(sid), Held { fd: m, unlink: None });
             self.log.line(&format!("holding pty sid={sid} until release_pty"));

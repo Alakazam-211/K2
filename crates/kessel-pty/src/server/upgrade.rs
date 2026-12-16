@@ -66,6 +66,10 @@ struct State {
     /// configuration. A host without them ignores the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     limits: Option<Limits>,
+    /// The owner epoch, so data streams of the owner before the upgrade
+    /// stay older than the next one. Absent in an older image's state: 0.
+    #[serde(default)]
+    owner_epoch: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -353,6 +357,7 @@ impl Server {
             sessions,
             held,
             limits: Some(self.cfg.limits),
+            owner_epoch: self.owner_epoch,
         };
         (sids, st)
     }
@@ -678,7 +683,7 @@ fn resume_server(mut cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Resu
         exit_now: false,
         orphan_warned: false,
         keep_holds: false,
-        owner_epoch: 0,
+        owner_epoch: st.owner_epoch,
         _lock: lock,
     })
 }

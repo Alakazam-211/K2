@@ -71,6 +71,8 @@ use crate::proto::{self, Reply, Request, SessionInfo, SessionState, Sig, SigTarg
 
 /// Attaches tried while the ring keeps wrapping past each one's start.
 const ATTACH_TRIES: u32 = 20;
+/// How far before the live end a retried attach starts.
+const ATTACH_TAIL: u64 = 64 << 10;
 
 /// Why an operation failed. Each case says what the caller may do next.
 #[derive(Debug)]
@@ -391,6 +393,16 @@ pub struct Status {
     pub meta: serde_json::Value,
 }
 
+/// What [`Host::stats`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stats {
+    /// Sessions the host keeps.
+    pub sessions: usize,
+    /// Input bytes it holds for all sessions, not yet written to their
+    /// PTYs (0 from a host that doesn't report it).
+    pub input_queued: u64,
+}
+
 /// Something the host tells its owner outside any request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostEvent {
@@ -472,8 +484,7 @@ impl Host {
         if !paths.key.exists() {
             return Err(Error::Unavailable(format!("no host for {}", config.home.display())));
         }
-        let client = Client::connect_owner(&paths, &config.client_version, config.takeover == Takeover::Evict).map_err(from_connect)?;
-        client.conn.set_timeout(Some(config.timeout)).map_err(|e| Error::Unavailable(e.to_string()))?;
+        let client = Client::connect_owner_within(&paths, &config.client_version, config.takeover == Takeover::Evict, config.timeout).map_err(from_connect)?;
         let boot_id: Arc<str> = client.hello.boot_id.as_str().into();
         let version: Arc<str> = client.hello.ptyd_version.as_str().into();
         Ok(Host { inner: Arc::new(Mutex::new(Inner { client, evicted: false, events: Default::default() })), boot_id, version, timeout: config.timeout })
@@ -508,7 +519,7 @@ impl Host {
         if r.is_err() {
             // The host may have said why before it closed (an eviction):
             // read what it sent.
-            g.drain_unread();
+            g.drain_unread(self.timeout);
         }
         // Events read while waiting.
         let queued: Vec<Reply> = g.client.events.drain(..).collect();
@@ -526,11 +537,17 @@ impl Host {
         }
     }
 
-    fn check_key(&self, key: &SessionKey) -> Result<(), Error> {
+    fn check_boot(&self, key: &SessionKey) -> Result<(), Error> {
         if key.boot_id != *self.boot_id {
             return Err(Error::LostContinuity(format!("the key is from host boot {}, this host is boot {}", key.boot_id, self.boot_id)));
         }
         Ok(())
+    }
+
+    /// The key names the session the host has now: same boot, and the same
+    /// child under its id (a key for another child is never acted on).
+    fn check_key(&self, key: &SessionKey) -> Result<(), Error> {
+        self.status(key).map(|_| ())
     }
 
     /// Start `spec` as session `id`. On [`Error::UnknownOutcome`] the child
@@ -590,7 +607,7 @@ impl Host {
     /// The session this key names. [`Error::LostContinuity`] when the host
     /// has no such session, or a different child under its id.
     pub fn status(&self, key: &SessionKey) -> Result<Status, Error> {
-        self.check_key(key)?;
+        self.check_boot(key)?;
         match self.find(&key.id)? {
             Some(s) if s.key == *key => Ok(s),
             Some(s) => Err(Error::LostContinuity(format!("session {} is now pid {}, not {}", key.id, s.key.pid, key.pid))),
@@ -611,27 +628,32 @@ impl Host {
         // wraps past the stream's start before that reply is written (a
         // program writing fast), it closes the connection instead (and
         // tells the owner `overrun`). That is no answer about the session:
-        // try again while it runs. The bytes before the new start are then
-        // reported as a gap, as always.
+        // try again nearer the live end (the bytes before the new start are
+        // reported as a gap, from `from`, as always).
+        let ticket = {
+            let g = self.lock();
+            if g.evicted {
+                return Err(Error::Evicted);
+            }
+            g.client.attach_ticket()
+        };
+        let mut at = from;
         let mut tries = 0;
         let data = loop {
-            let r = {
-                let g = self.lock();
-                if g.evicted {
+            // Not under the owner's lock: connecting and the handshake may
+            // take up to the timeout.
+            match ticket.attach(key.id.as_str(), at) {
+                Ok(d) => break d,
+                Err(ConnectError::Refused { code, .. }) if code == "stale_owner" => {
+                    self.lock().evicted = true;
                     return Err(Error::Evicted);
                 }
-                g.client.attach(key.id.as_str(), from)
-            };
-            match r {
-                Ok(d) => break d,
+                Err(ConnectError::Refused { code, detail }) if code == "boot_changed" => return Err(Error::LostContinuity(detail)),
                 Err(ConnectError::Refused { code, detail }) => return Err(from_reply_error(code, detail)),
                 Err(ConnectError::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof && tries < ATTACH_TRIES => {
                     tries += 1;
-                    if !matches!(self.status(key)?.state, RunState::Running) {
-                        // An exited session's backlog is never overrun
-                        // again: a closed attach there is a real failure.
-                        return Err(Error::Unavailable(format!("attach: {e}")));
-                    }
+                    let now = self.status(key)?;
+                    at = at.max(now.end.saturating_sub(ATTACH_TAIL));
                     std::thread::sleep(Duration::from_millis(10 * tries as u64));
                 }
                 Err(other) => return Err(from_connect(other)),
@@ -678,8 +700,10 @@ impl Host {
     }
 
     /// Close a terminal kept by [`SpawnSpec::hold_pty`].
+    /// The session's record may already be acknowledged, so only the boot
+    /// is checked.
     pub fn release_pty(&self, key: &SessionKey) -> Result<(), Error> {
-        self.check_key(key)?;
+        self.check_boot(key)?;
         self.ok(Request::ReleasePty { sid: key.id.0.clone() }, "release_pty")
     }
 
@@ -690,6 +714,27 @@ impl Host {
         self.ok(Request::Shutdown { end_sessions }, "shutdown")
     }
 
+    /// What the host holds now (`ping`).
+    pub fn stats(&self) -> Result<Stats, Error> {
+        match self.request(Request::Ping, "ping", false)? {
+            Reply::Pong { sessions, input_queued, .. } => Ok(Stats { sessions, input_queued }),
+            other => Err(Error::Incompatible(format!("ping answered {other:?}"))),
+        }
+    }
+
+    /// Replace the host's binary in place with `exe` (an absolute path to a
+    /// file this user owns and nobody else can write): the host checks its
+    /// sha256 and `--selftest` first, keeps every session, and answers
+    /// before the exec. This connection and every stream then end
+    /// (`Detached`): connect again (same boot id) and attach at each
+    /// stream's next offset. A refused upgrade (`upgrade_failed`) changes
+    /// nothing.
+    pub fn upgrade(&self, exe: &std::path::Path) -> Result<(), Error> {
+        let bytes = std::fs::read(exe).map_err(|e| Error::Config(format!("{}: {e}", exe.display())))?;
+        let sha256 = crate::auth::sha256_hex(&bytes);
+        self.ok(Request::Upgrade { exe: exe.to_string_lossy().into_owned(), sha256: Some(sha256) }, "upgrade")
+    }
+
     fn ok(&self, body: Request, what: &str) -> Result<(), Error> {
         match self.request(body, what, true)? {
             Reply::Ok => Ok(()),
@@ -698,35 +743,32 @@ impl Host {
     }
 
     /// The next event from the host, waiting up to `within`. `Ok(None)`
-    /// when none came.
+    /// when none came. The wait is in short slices, so other threads using
+    /// this `Host` aren't held up for all of it.
     pub fn next_event(&self, within: Duration) -> Result<Option<HostEvent>, Error> {
-        let mut g = self.lock();
-        if let Some(e) = g.events.pop_front() {
-            return Ok(Some(e));
-        }
-        if g.evicted {
-            return Err(Error::Evicted);
-        }
+        const SLICE: Duration = Duration::from_millis(50);
         let deadline = Instant::now() + within;
         loop {
+            let mut g = self.lock();
+            if let Some(e) = g.events.pop_front() {
+                return Ok(Some(e));
+            }
+            if g.evicted {
+                return Err(Error::Evicted);
+            }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(None);
             }
-            g.client.conn.set_timeout(Some(left)).map_err(|e| Error::Unavailable(e.to_string()))?;
+            // macOS refuses a timeout on a socket the peer closed (EINVAL)
+            // while its last frames are still readable; reads on it don't
+            // block then anyway.
+            let _ = g.client.conn.set_timeout(Some(left.min(SLICE)));
             let r = g.client.next_event();
-            g.client.conn.set_timeout(Some(self.timeout)).map_err(|e| Error::Unavailable(e.to_string()))?;
+            let _ = g.client.conn.set_timeout(Some(self.timeout));
             match r {
-                Ok(e) => {
-                    g.note_event(e);
-                    if g.evicted {
-                        return Err(Error::Evicted);
-                    }
-                    if let Some(e) = g.events.pop_front() {
-                        return Ok(Some(e));
-                    }
-                }
-                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => return Ok(None),
+                Ok(e) => g.note_event(e),
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
                 Err(e) => return Err(Error::Unavailable(e.to_string())),
             }
         }
@@ -735,7 +777,7 @@ impl Host {
 
 impl Inner {
     /// Frames the host sent before it closed the connection.
-    fn drain_unread(&mut self) {
+    fn drain_unread(&mut self, timeout: Duration) {
         // macOS refuses a timeout on a socket the peer closed (EINVAL);
         // reads on it don't block then anyway.
         let _ = self.client.conn.set_timeout(Some(Duration::from_millis(200)));
@@ -744,6 +786,9 @@ impl Inner {
                 self.client.events.push_back(f.body);
             }
         }
+        // The connection may still be fine (a slow answer): later requests
+        // wait as long as configured.
+        let _ = self.client.conn.set_timeout(Some(timeout));
     }
 
     fn note_event(&mut self, e: Reply) {
@@ -809,7 +854,9 @@ pub enum Event {
         end: u64,
     },
     /// The stream ended while the child may still run (another attach, an
-    /// overrun, a host upgrade, or a newer owner): attach again at `next`.
+    /// overrun, a host upgrade): attach again at `next` (after a host
+    /// upgrade, from a new connection). A newer owner is
+    /// [`Error::Evicted`] instead.
     Detached {
         /// The first offset not delivered.
         next: u64,
@@ -853,6 +900,7 @@ impl Stream {
     /// owner connects, this stream is closed and input fails.
     pub fn input(&self) -> Result<Input, Error> {
         let sock = self.data.stream.try_clone().map_err(|e| Error::Unavailable(e.to_string()))?;
+        no_sigpipe(&sock);
         Ok(Input { sock })
     }
 
@@ -878,6 +926,9 @@ impl Stream {
             match self.data.read(&mut buf[..limit]) {
                 Ok(n) => break n,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                // The descriptor was made non-blocking elsewhere: wait for
+                // data instead of ending a healthy stream.
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_readable(&self.data.stream),
                 // A broken transport is a detach, not an exit.
                 Err(_) => break 0,
             }
@@ -894,12 +945,18 @@ impl Stream {
 
     /// EOF: an exit only when the host says the child exited and every
     /// byte was delivered.
+    /// A newer owner: [`Error::Evicted`] (this controller must stop). The
+    /// owner connection gone too (a host upgrade, or the host itself):
+    /// `Detached`, as the child may still run; a reconnect says which.
     fn ended(&mut self) -> Result<Event, Error> {
         self.done = true;
-        let status = self.host.status(&self.key)?;
-        match status.state {
-            RunState::Exited(st) if self.pos >= status.end => Ok(Event::Exited { status: st, end: self.pos }),
-            _ => Ok(Event::Detached { next: self.pos }),
+        match self.host.status(&self.key) {
+            Ok(status) => match status.state {
+                RunState::Exited(st) if self.pos >= status.end => Ok(Event::Exited { status: st, end: self.pos }),
+                _ => Ok(Event::Detached { next: self.pos }),
+            },
+            Err(Error::Unavailable(_)) | Err(Error::UnknownOutcome(_)) => Ok(Event::Detached { next: self.pos }),
+            Err(e) => Err(e),
         }
     }
 }
@@ -924,21 +981,70 @@ impl Input {
         self.sock.write_all(bytes).map_err(|e| Error::UnknownOutcome(format!("input: {e}")))
     }
 
-    /// Make [`Write::write`] return `WouldBlock` instead of waiting while
-    /// the session's input queue is full.
-    pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
-        self.sock.set_nonblocking(on)
+    /// Write as much of `bytes` as the session takes now, without waiting:
+    /// `Ok(0)` when its input queue is full (the host's backpressure; try
+    /// again later). The stream's descriptor is left blocking, so its
+    /// reader is unaffected.
+    pub fn try_send(&mut self, bytes: &[u8]) -> Result<usize, Error> {
+        match send(&self.sock, bytes, libc::MSG_DONTWAIT) {
+            Ok(n) => Ok(n),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(0),
+            Err(e) => Err(Error::UnknownOutcome(format!("input: {e}"))),
+        }
     }
 }
 
-/// Plain writes, for callers that handle partial writes and `WouldBlock`
+/// Plain blocking writes, for callers that handle partial writes
 /// themselves.
 impl Write for Input {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.sock.write(buf)
+        send(&self.sock, buf, 0)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.sock.flush()
+        Ok(())
     }
+}
+
+/// `send(2)` with `flags`, never raising `SIGPIPE` (Linux `MSG_NOSIGNAL`;
+/// macOS sets `SO_NOSIGPIPE` on the socket, see [`no_sigpipe`]).
+fn send(sock: &UnixStream, buf: &[u8], flags: libc::c_int) -> io::Result<usize> {
+    use std::os::fd::AsRawFd;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let flags = flags | libc::MSG_NOSIGNAL;
+    loop {
+        // SAFETY: a send from a valid buffer on our socket.
+        let n = unsafe { libc::send(sock.as_raw_fd(), buf.as_ptr() as *const libc::c_void, buf.len(), flags) };
+        if n >= 0 {
+            return Ok(n as usize);
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+/// Writes to a socket whose peer is gone fail with `EPIPE` instead of
+/// raising `SIGPIPE` (macOS: `SO_NOSIGPIPE`; Linux uses `MSG_NOSIGNAL`).
+fn no_sigpipe(sock: &UnixStream) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use std::os::fd::AsRawFd;
+        let on: libc::c_int = 1;
+        // SAFETY: setsockopt with a valid int option on our socket.
+        unsafe {
+            libc::setsockopt(sock.as_raw_fd(), libc::SOL_SOCKET, libc::SO_NOSIGPIPE, &on as *const libc::c_int as *const libc::c_void, std::mem::size_of::<libc::c_int>() as libc::socklen_t);
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = sock;
+}
+
+/// Block until `sock` is readable (or hung up).
+fn wait_readable(sock: &UnixStream) {
+    use std::os::fd::AsRawFd;
+    let mut p = libc::pollfd { fd: sock.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    // SAFETY: one valid pollfd; an error or EINTR just means read again.
+    unsafe { libc::poll(&mut p, 1, -1) };
 }

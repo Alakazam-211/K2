@@ -10,10 +10,10 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use kessel_pty::client::Client;
+use kessel_pty::client::{Client, ConnectError, Conn};
 use kessel_pty::host::{Error, Event, Host, HostConfig, Phase, RunState, SessionId, SessionKey, SpawnSpec, Takeover};
 use kessel_pty::paths::Paths;
-use kessel_pty::proto::{Reply, Request};
+use kessel_pty::proto::{Frame, Reply, Request, Role};
 use kessel_pty::Names;
 
 const BIN: &str = env!("CARGO_BIN_EXE_kessel-ptyd");
@@ -66,13 +66,21 @@ impl Drop for Home {
             }
             let t = Instant::now();
             // SAFETY: probing / killing the host this test started.
-            while unsafe { libc::kill(pid, 0) } == 0 && t.elapsed() < Duration::from_secs(5) {
+            while alive(pid) && t.elapsed() < Duration::from_secs(5) {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+            if alive(pid) {
+                // SAFETY: killing the host this test started.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
         }
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: probing a pid.
+    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 fn env() -> Vec<(String, String)> {
@@ -209,6 +217,11 @@ fn gaps_backlog_and_refusals_are_exact() {
     assert!(matches!(host.attach(&other_boot, 0), Err(Error::LostContinuity(_))));
     let other_pid: SessionKey = format!("{}:{}:{}", host.boot_id(), key.pid() + 1, id).parse().unwrap();
     assert!(matches!(host.attach(&other_pid, 0), Err(Error::LostContinuity(_))));
+    // A key for another child under the same id never acts on this one.
+    assert!(matches!(host.resize(&other_pid, 100, 30), Err(Error::LostContinuity(_))));
+    assert!(matches!(host.signal(&other_pid, kessel_pty::proto::Sig::Term, kessel_pty::proto::SigTarget::Leader), Err(Error::LostContinuity(_))));
+    assert!(matches!(host.kill(&other_pid, Duration::from_millis(10)), Err(Error::LostContinuity(_))));
+    assert!(matches!(host.status(&key).unwrap().state, RunState::Running), "the real child was left alone");
 
     let mut stream = host.attach(&key, 0).unwrap();
     let Some(Event::Gap { wanted: 0, first }) = stream.next_event().unwrap() else { panic!("no gap first") };
@@ -289,13 +302,15 @@ fn a_replaced_controllers_stream_neither_writes_nor_reads() {
         let end = loop {
             match a_stream.next_event() {
                 Ok(Some(Event::Output { bytes, .. })) => seen.extend_from_slice(&bytes),
-                other => break format!("{other:?}"),
+                other => break other,
             }
         };
         let _ = tx.send((end, String::from_utf8_lossy(&seen).into_owned()));
     });
     let (end, seen) = rx.recv_timeout(Duration::from_secs(10)).expect("the replaced controller's stream stayed open");
-    assert!(end.contains("Evicted") || end.contains("Detached") || end == "Ok(None)", "{end}");
+    // The old controller learns it was replaced; it is not told to attach
+    // again.
+    assert!(matches!(end, Err(Error::Evicted)), "{end:?}");
     assert!(!seen.contains("stale"), "{seen:?}");
 
     let mut b_stream = b.attach(&key, 0).unwrap();
@@ -361,39 +376,48 @@ fn the_list_always_fits_in_one_frame() {
 }
 
 /// Input the child doesn't read is held back at the socket, not queued in
-/// the host without bound (the default budget: 1 MiB per session).
+/// the host without bound (the default budget: 1 MiB per session). Writing
+/// without waiting leaves the stream's reader as it was: later output still
+/// arrives.
 #[test]
 fn input_is_backpressured_at_the_budget() {
     let h = Home::new();
     let host = Host::connect_or_launch(&h.config()).unwrap();
     // Raw mode: a full terminal input buffer makes the PTY refuse writes.
-    let key = host.spawn(&SessionId::new("deaf").unwrap(), &sh("stty raw -echo; echo ready; sleep 60")).unwrap();
+    let go = h.root.join("go");
+    let key = host
+        .spawn(&SessionId::new("deaf").unwrap(), &sh(&format!("stty raw -echo; echo ready; while [ ! -e '{}' ]; do sleep 0.05; done; echo later; sleep 60", go.display())))
+        .unwrap();
     let mut stream = host.attach(&key, 0).unwrap();
     read_until(&mut stream, "ready");
     let mut input = stream.input().unwrap();
-    input.set_nonblocking(true).unwrap();
     let chunk = vec![b'x'; 64 << 10];
     let mut accepted = 0usize;
     let mut stalled_since: Option<Instant> = None;
     let t = Instant::now();
     while accepted < (16 << 20) && t.elapsed() < Duration::from_secs(20) {
-        match input.write(&chunk) {
-            Ok(n) => {
-                accepted += n;
-                stalled_since = None;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+        match input.try_send(&chunk).unwrap() {
+            0 => {
                 let since = *stalled_since.get_or_insert_with(Instant::now);
                 if since.elapsed() > Duration::from_secs(2) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(e) => panic!("write: {e}"),
+            n => {
+                accepted += n;
+                stalled_since = None;
+            }
         }
     }
     assert!(accepted < (4 << 20), "the host took {accepted} bytes of input the child never read");
     assert!(accepted >= (1 << 20), "the budget itself was refused: {accepted}");
+    // The host holds at most its budget.
+    let held = host.stats().unwrap().input_queued;
+    assert!(held <= 1 << 20, "the host holds {held} input bytes");
+    // The reader is unaffected: output written later still arrives.
+    std::fs::write(&go, b"").unwrap();
+    read_until(&mut stream, "later");
 }
 
 /// Connections that never finish the handshake are closed after the
@@ -425,10 +449,14 @@ fn stalled_connections_are_capped_and_expire() {
     // The stalled ones were closed by the host.
     for mut s in stalled {
         // A closed socket: macOS refuses the timeout (EINVAL) and the read
-        // ends at once; the challenge may be all there is to read.
+        // ends at once. The host must have closed it: EOF, not a timeout.
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
         let mut buf = Vec::new();
-        let _ = s.read_to_end(&mut buf);
+        match s.read_to_end(&mut buf) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+            Err(e) => panic!("a stalled connection was not closed by the host: {e}"),
+        }
     }
 }
 
@@ -440,17 +468,7 @@ fn an_upgrade_keeps_the_limits() {
     h.launch(&["--max-sessions", "1"]);
     let mut c = Client::connect_owner(&h.paths(), "t", false).unwrap();
     let pid = h.host_pid().unwrap();
-    // The host upgrades only to a file that is ours and not writable by
-    // others: a private copy (a shared build dir may not be).
-    let exe = {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = h.root.join("upgrade-bin");
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("kessel-ptyd");
-        std::fs::copy(BIN, &p).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
-        p.to_string_lossy().into_owned()
-    };
+    let exe = private_host(&h).to_string_lossy().into_owned();
     let sha = kessel_pty::auth::sha256_hex(&std::fs::read(&exe).unwrap());
     match c.request(Request::Upgrade { exe, sha256: Some(sha) }).unwrap() {
         Reply::Ok => {}
@@ -474,5 +492,251 @@ fn an_upgrade_keeps_the_limits() {
     match host.spawn(&SessionId::new("two").unwrap(), &sh("sleep 60")) {
         Err(Error::LimitReached { code, .. }) => assert_eq!(code, "too_many_sessions"),
         other => panic!("the new image forgot max_sessions: {other:?}"),
+    }
+}
+
+/// The host upgrades only to a file that is ours and not writable by
+/// others: a private copy (a shared build dir may not be).
+fn private_host(h: &Home) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = h.root.join("upgrade-bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("kessel-ptyd");
+    std::fs::copy(BIN, &p).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
+    p
+}
+
+fn spawn_req(sid: &str, script: &str, hold_pty: bool) -> Request {
+    Request::Spawn {
+        sid: sid.into(),
+        argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+        env: env(),
+        cwd: None,
+        cols: 80,
+        rows: 24,
+        ring_bytes: None,
+        meta: serde_json::Value::Null,
+        hold_pty,
+    }
+}
+
+/// An owner replaced by a takeover is never served again, even for a
+/// request that reached the host in the same instant as the takeover: no
+/// answer after `evicted`, ever.
+#[test]
+fn an_evicted_owner_is_never_served_again() {
+    let h = Home::new();
+    h.launch(&[]);
+    let paths = h.paths();
+    let key = kessel_pty::auth::read_key(&paths.key).unwrap();
+    for round in 0..30 {
+        let mut a = Client::connect_owner(&paths, "a", true).unwrap();
+        // B gets everything ready up to its hello; then B's hello and A's
+        // request go out back to back.
+        let mut b = Conn::connect(&paths.client_sock()).unwrap();
+        let Reply::Challenge { nonce, .. } = b.recv().unwrap().body else { panic!("no challenge") };
+        let nonce = kessel_pty::auth::unhex(&nonce).unwrap();
+        let hello = Request::Hello { proto: 1, client: "b".into(), client_version: "b".into(), mac: kessel_pty::auth::mac(&key, &nonce, "b"), takeover: true, role: Role::Owner };
+        b.send(&Frame::new(None, hello)).unwrap();
+        a.conn.send(&Frame::new(Some(99), spawn_req(&format!("late-{round}"), "sleep 30", false))).unwrap();
+        assert!(matches!(b.recv().unwrap().body, Reply::Welcome { .. }));
+        a.conn.set_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut seen = Vec::new();
+        while let Ok(f) = a.conn.recv() {
+            seen.push(f.body);
+        }
+        let at = seen.iter().position(|r| *r == Reply::Evicted).unwrap_or_else(|| panic!("round {round}: A was never told: {seen:?}"));
+        assert!(seen[at + 1..].is_empty(), "round {round}: the evicted owner was served: {seen:?}");
+    }
+}
+
+/// An owner replaced by a newer one can't attach a stream over the new
+/// owner's: the host refuses it (`stale_owner`) and the new stream works on.
+#[test]
+fn a_replaced_owner_cannot_attach_over_the_new_owners_stream() {
+    let h = Home::new();
+    h.launch(&[]);
+    let mut a = Client::connect_owner(&h.paths(), "a", false).unwrap();
+    assert!(a.hello.epoch.is_some(), "the host reports the owner's epoch");
+    match a.request(spawn_req("echo", "while read l; do echo \"got:$l\"; done", false)).unwrap() {
+        Reply::Spawned { .. } => {}
+        other => panic!("{other:?}"),
+    }
+    let mut evict = h.config();
+    evict.takeover = Takeover::Evict;
+    let b = Host::connect_existing(&evict).unwrap();
+    let key = b.find(&SessionId::new("echo").unwrap()).unwrap().unwrap().key;
+    let mut b_stream = b.attach(&key, 0).unwrap();
+    match a.attach("echo", 0) {
+        Err(ConnectError::Refused { code, .. }) => assert_eq!(code, "stale_owner"),
+        Err(other) => panic!("{other}"),
+        Ok(_) => panic!("a replaced owner attached a stream"),
+    }
+    b_stream.input().unwrap().send(b"b\n").unwrap();
+    read_until(&mut b_stream, "got:b");
+}
+
+/// Every way input reaches the host keeps to the budget: bytes behind an
+/// `attach` frame in the same write, and streams that write and hang up,
+/// again and again, to a child that never reads.
+#[test]
+fn every_input_path_keeps_to_the_budget() {
+    let h = Home::new();
+    h.launch(&["--max-input-bytes", "4096"]);
+    let host = Host::connect_existing(&h.config()).unwrap();
+    let key = host.spawn(&SessionId::new("deaf").unwrap(), &sh("stty raw -echo; echo ready; sleep 60")).unwrap();
+    let mut stream = host.attach(&key, 0).unwrap();
+    read_until(&mut stream, "ready");
+    drop(stream);
+    let paths = h.paths();
+    let secret = kessel_pty::auth::read_key(&paths.key).unwrap();
+    for round in 0..20 {
+        let mut d = Conn::connect(&paths.client_sock()).unwrap();
+        d.handshake("t", &secret, "t", Role::Data, false).unwrap();
+        let mut bytes = kessel_pty::proto::encode(&Frame::new(Some(1), Request::Attach { sid: "deaf".into(), from: 0, owner_epoch: None })).unwrap();
+        bytes.extend(vec![b'x'; 64 << 10]);
+        d.stream.set_nonblocking(true).unwrap();
+        let mut off = 0;
+        let t = Instant::now();
+        while off < bytes.len() && t.elapsed() < Duration::from_millis(500) {
+            match d.stream.write(&bytes[off..]) {
+                Ok(n) => off += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                Err(e) => panic!("write: {e}"),
+            }
+        }
+        drop(d);
+        std::thread::sleep(Duration::from_millis(50));
+        let q = host.stats().unwrap().input_queued;
+        assert!(q <= 4096 + (64 << 10), "round {round}: the host holds {q} input bytes with a 4096-byte budget");
+    }
+}
+
+/// No budget may allow more pending input than an upgrade can carry.
+#[test]
+fn an_input_budget_an_upgrade_cannot_carry_is_refused() {
+    let h = Home::new();
+    let launch = |v: &str| Command::new(BIN).env_clear().arg("--launch").arg("--home").arg(h.home()).args(["--max-input-bytes", v]).output().unwrap();
+    let over = launch(&(16 * 1024 * 1024 + 1).to_string());
+    assert_eq!(over.status.code(), Some(2), "{}", String::from_utf8_lossy(&over.stderr));
+    assert!(h.host_pid().is_none(), "nothing was started");
+    let at = launch(&(16 * 1024 * 1024).to_string());
+    assert!(at.status.success(), "{}", String::from_utf8_lossy(&at.stderr));
+}
+
+/// A terminal held past its child's exit counts against the session budget
+/// until it is released, even after the exit was acknowledged; `pty:`
+/// names are the host's own.
+#[test]
+fn a_held_terminal_counts_until_released_and_its_name_is_reserved() {
+    let h = Home::new();
+    h.launch(&["--max-sessions", "1"]);
+    let host = Host::connect_existing(&h.config()).unwrap();
+    let mut spec = sh("exit 0");
+    spec.hold_pty = true;
+    let key = host.spawn(&SessionId::new("held").unwrap(), &spec).unwrap();
+    let t = Instant::now();
+    while !matches!(host.status(&key).unwrap().state, RunState::Exited(_)) {
+        assert!(t.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    host.ack_exit(&key).unwrap();
+    match host.spawn(&SessionId::new("next").unwrap(), &sh("sleep 60")) {
+        Err(Error::LimitReached { code, .. }) => assert_eq!(code, "too_many_sessions"),
+        other => panic!("a held terminal wasn't counted: {other:?}"),
+    }
+    host.release_pty(&key).unwrap();
+    host.spawn(&SessionId::new("next").unwrap(), &sh("sleep 60")).unwrap();
+
+    let h2 = Home::new();
+    h2.launch(&[]);
+    let mut c = Client::connect_owner(&h2.paths(), "t", false).unwrap();
+    let (r, _w) = std::os::unix::net::UnixStream::pair().unwrap();
+    for (what, reply) in [
+        ("hold_fd", c.request_with_fd(Request::HoldFd { name: "pty:x".into() }, &r).unwrap()),
+        ("release_fd", c.request(Request::ReleaseFd { name: "pty:x".into() }).unwrap()),
+    ] {
+        match reply {
+            Reply::Error { code, .. } => assert_eq!(code, "reserved_name", "{what}"),
+            other => panic!("{what}: {other:?}"),
+        }
+    }
+}
+
+/// A request that timed out doesn't leave the connection's later requests
+/// with a shorter timeout than configured.
+#[test]
+fn a_timed_out_request_leaves_the_configured_timeout() {
+    let h = Home::new();
+    let mut cfg = h.config();
+    cfg.timeout = Duration::from_secs(1);
+    let host = Host::connect_or_launch(&cfg).unwrap();
+    let deaf = |name: &str| host.spawn(&SessionId::new(name).unwrap(), &sh("trap '' HUP; sleep 60")).unwrap();
+    let first = deaf("first");
+    // The kill answers after its 3 s grace: past the 1 s timeout.
+    assert!(matches!(host.kill(&first, Duration::from_secs(3)), Err(Error::UnknownOutcome(_))));
+    // A 600 ms kill fits in the configured 1 s.
+    let second = deaf("second");
+    host.kill(&second, Duration::from_millis(600)).unwrap();
+}
+
+/// Being replaced is reported as such by the event wait too (macOS
+/// refuses a timeout on a socket its peer closed).
+#[test]
+fn a_replaced_owner_hears_it_from_next_event() {
+    let h = Home::new();
+    let a = Host::connect_or_launch(&h.config()).unwrap();
+    let mut evict = h.config();
+    evict.takeover = Takeover::Evict;
+    let _b = Host::connect_existing(&evict).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    match a.next_event(Duration::from_secs(2)) {
+        Err(Error::Evicted) => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An in-place host upgrade ends a stream as `Detached`; a new connection
+/// (same boot) attaches at its next offset and the child goes on.
+#[test]
+fn a_host_upgrade_ends_streams_as_detached_and_they_resume() {
+    let h = Home::new();
+    let host = Host::connect_or_launch(&h.config()).unwrap();
+    let key = host.spawn(&SessionId::new("ticks").unwrap(), &sh("i=0; while :; do echo \"tick $i\"; i=$((i+1)); sleep 0.05; done")).unwrap();
+    let mut stream = host.attach(&key, 0).unwrap();
+    read_until(&mut stream, "tick 3");
+    host.upgrade(&private_host(&h)).unwrap();
+    let next = loop {
+        match stream.next_event().unwrap() {
+            Some(Event::Output { .. }) => continue,
+            Some(Event::Detached { next }) => break next,
+            other => panic!("{other:?}"),
+        }
+    };
+    let t = Instant::now();
+    let again = loop {
+        match Host::connect_existing(&h.config()) {
+            Ok(host) => break host,
+            Err(e) => {
+                assert!(t.elapsed() < Duration::from_secs(10), "{e}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    };
+    assert_eq!(again.boot_id(), host.boot_id());
+    let mut resumed = again.attach(&key, next).unwrap();
+    let mut out = Vec::new();
+    while !String::from_utf8_lossy(&out).contains("tick") {
+        match resumed.next_event().unwrap() {
+            Some(Event::Output { offset, bytes, .. }) => {
+                if out.is_empty() {
+                    assert_eq!(offset, next, "resumed exactly where the stream ended");
+                }
+                out.extend_from_slice(&bytes);
+            }
+            Some(Event::Live { .. }) => {}
+            other => panic!("{other:?}"),
+        }
     }
 }

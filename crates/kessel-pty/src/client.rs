@@ -30,6 +30,9 @@ pub struct Hello {
     pub proto_min: u32,
     /// The highest protocol the host speaks.
     pub proto_max: u32,
+    /// For an owner: its epoch, from a host that reports one (data streams
+    /// pass it in `attach`).
+    pub epoch: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -189,7 +192,7 @@ impl Conn {
             Request::Hello { proto, client: client.into(), client_version: client_version.into(), mac: auth::mac(key, &nonce, client_version), takeover, role },
         ))?;
         match self.recv()?.body {
-            Reply::Welcome { proto, sessions } => Ok(Hello { ptyd_version, proto, boot_id, sessions, proto_min, proto_max }),
+            Reply::Welcome { proto, sessions, epoch } => Ok(Hello { ptyd_version, proto, boot_id, sessions, proto_min, proto_max, epoch }),
             Reply::Refused { code, detail } => Err(ConnectError::Refused { code, detail }),
             other => Err(ConnectError::Protocol(format!("expected welcome, got {other:?}"))),
         }
@@ -208,16 +211,84 @@ pub struct Client {
     paths: Paths,
     key: [u8; KEY_LEN],
     client_version: String,
+    timeout: Duration,
+}
+
+/// Everything a data stream needs to attach for an owner, without the
+/// owner connection itself (so a caller can attach without holding it).
+#[derive(Clone)]
+pub struct AttachTicket {
+    paths: Paths,
+    key: [u8; KEY_LEN],
+    client_version: String,
+    timeout: Duration,
+    boot_id: String,
+    epoch: Option<u64>,
+}
+
+impl std::fmt::Debug for AttachTicket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AttachTicket").field("boot_id", &self.boot_id).field("epoch", &self.epoch).finish_non_exhaustive()
+    }
+}
+
+impl AttachTicket {
+    /// Open a data stream for `sid` from offset `from`. The stream must
+    /// come from the same host boot as the owner (else `boot_changed`),
+    /// and is for the owner's epoch (a newer owner's host refuses it:
+    /// `stale_owner`).
+    pub fn attach(&self, sid: &str, from: u64) -> Result<DataStream, ConnectError> {
+        let mut conn = Conn::connect(&self.paths.client_sock())?;
+        conn.set_timeout(Some(self.timeout))?;
+        let hello = conn.handshake(self.paths.names.client, &self.key, &self.client_version, Role::Data, false)?;
+        if hello.boot_id != self.boot_id {
+            return Err(ConnectError::Refused { code: "boot_changed".into(), detail: format!("owner boot {}, stream boot {}", self.boot_id, hello.boot_id) });
+        }
+        conn.send(&Frame::new(Some(1), Request::Attach { sid: sid.into(), from, owner_epoch: self.epoch }))?;
+        match conn.recv()?.body {
+            Reply::Attached { start, end } => {
+                let pending = conn.take_rest();
+                clear_timeout_after_attach(&conn)?;
+                Ok(DataStream { stream: conn.stream, start, end, pending })
+            }
+            Reply::Error { code, detail } => Err(ConnectError::Refused { code, detail }),
+            other => Err(ConnectError::Protocol(format!("expected attached, got {other:?}"))),
+        }
+    }
 }
 
 impl Client {
     /// Connect as the owner. The client name comes from `paths.names`.
+    /// Answers wait up to 10 s ([`Client::connect_owner_within`]).
     pub fn connect_owner(paths: &Paths, client_version: &str, takeover: bool) -> Result<Client, ConnectError> {
+        Client::connect_owner_within(paths, client_version, takeover, Duration::from_secs(10))
+    }
+
+    /// [`Client::connect_owner`] waiting up to `timeout` for the handshake
+    /// and for each later answer (and a data stream's handshake).
+    pub fn connect_owner_within(paths: &Paths, client_version: &str, takeover: bool, timeout: Duration) -> Result<Client, ConnectError> {
         let key = auth::read_key(&paths.key)?;
         let mut conn = Conn::connect(&paths.client_sock())?;
-        conn.set_timeout(Some(Duration::from_secs(10)))?;
+        conn.set_timeout(Some(timeout))?;
         let hello = conn.handshake(paths.names.client, &key, client_version, Role::Owner, takeover)?;
-        Ok(Client { conn, hello, next_id: 1, events: VecDeque::new(), paths: paths.clone(), key, client_version: client_version.to_string() })
+        Ok(Client { conn, hello, next_id: 1, events: VecDeque::new(), paths: paths.clone(), key, client_version: client_version.to_string(), timeout })
+    }
+
+    /// How long an answer may take.
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    /// What a data stream for this owner needs (see [`AttachTicket`]).
+    pub fn attach_ticket(&self) -> AttachTicket {
+        AttachTicket {
+            paths: self.paths.clone(),
+            key: self.key,
+            client_version: self.client_version.clone(),
+            timeout: self.timeout,
+            boot_id: self.hello.boot_id.clone(),
+            epoch: self.hello.epoch,
+        }
     }
 
     /// Send a request and wait for its response (events meanwhile are
@@ -266,21 +337,9 @@ impl Client {
         self.conn.take_fd()
     }
 
-    /// Open a data stream for `sid` from offset `from`.
+    /// Open a data stream for `sid` from offset `from` ([`AttachTicket::attach`]).
     pub fn attach(&self, sid: &str, from: u64) -> Result<DataStream, ConnectError> {
-        let mut conn = Conn::connect(&self.paths.client_sock())?;
-        conn.set_timeout(Some(Duration::from_secs(10)))?;
-        conn.handshake(self.paths.names.client, &self.key, &self.client_version, Role::Data, false)?;
-        conn.send(&Frame::new(Some(1), Request::Attach { sid: sid.into(), from }))?;
-        match conn.recv()?.body {
-            Reply::Attached { start, end } => {
-                let pending = conn.take_rest();
-                clear_timeout_after_attach(&conn)?;
-                Ok(DataStream { stream: conn.stream, start, end, pending })
-            }
-            Reply::Error { code, detail } => Err(ConnectError::Refused { code, detail }),
-            other => Err(ConnectError::Protocol(format!("expected attached, got {other:?}"))),
-        }
+        self.attach_ticket().attach(sid, from)
     }
 }
 

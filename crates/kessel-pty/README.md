@@ -54,6 +54,7 @@ what it missed. Each failure says which ones still hold.
 | An attached stream falls behind the ring | Keeps running | The oldest bytes are dropped | `Overrun` (owner event), the stream ends `Detached`; attach again |
 | The host replaces its binary in place (`upgrade`) | Keeps running, same pid | Kept | Streams end `Detached`; reconnect (same boot id) and attach at the next offset |
 | A failed `upgrade` (bad file, selftest or exec) | Keeps running | Kept | The old image keeps serving, same boot id and sessions |
+| An `upgrade` while a child isn't reading input it was sent | Keeps running | Kept | Refused (`upgrade_failed: busy`) until the input is taken, rather than lost in the exec |
 | A newer owner takes over | Keeps running | Kept | The old controller: `Evicted`; its streams close and its input is refused |
 | Nobody returns within the orphan timeout (default 900 s) | Ended (`SIGHUP`, then `SIGKILL`) | Lost | `Unavailable`; old keys give `LostContinuity` |
 | The host is killed or crashes | Ends when its PTY closes (unless it ignores `SIGHUP`) | Lost | `Unavailable`; a new host has a new boot id |
@@ -103,6 +104,10 @@ while let Some(event) = stream.next_event()? {
 - **No blind retries.** A request that was sent but not answered is
   `UnknownOutcome`. After a spawn's, call `Host::find(&id)` before anything
   else; input is never repeated by the client.
+- **Input pressure is visible.** `Input::send` waits while the session's
+  input is full; `Input::try_send` returns how much was taken (0 when
+  full) and never changes the stream's reader. `Host::stats()` reports the
+  input the host holds.
 - **Errors are typed:** `Busy`, `Evicted`, `Unavailable`, `Unauthorized`,
   `Incompatible`, `LostContinuity`, `Refused { code }`,
   `LimitReached { code }`, `FutureOffset`, `UnknownOutcome`, `Config`.
@@ -132,7 +137,11 @@ owner the host welcomes starts a new *epoch*: every data stream opened under
 an earlier one is closed at once, refused if it tries to attach, and nothing
 it writes reaches a PTY. So a controller that was replaced can neither read
 nor type into a session, even with its sockets still open. A controller
-connects its owner first and opens its streams after.
+connects its owner first and opens its streams after, naming its epoch
+(from its `welcome`) in each `attach`: an attach for an older epoch is
+refused (`stale_owner`), so a replaced controller can't open a new stream
+over the new owner's either. A replaced owner's own requests are never
+served, even one that arrived together with the takeover.
 
 While no owner is connected the sessions keep running and their output goes
 into their rings. If that lasts past the *orphan timeout* (default 900 s,
@@ -151,14 +160,14 @@ owner connection ([`server::Limits`](src/server/limits.rs)):
 
 | Budget | Default | Flag | When full |
 |---|---|---|---|
-| Sessions, running or exited and not acknowledged | 1024 | `--max-sessions` | `spawn` → `too_many_sessions` |
+| Sessions, running or exited and not acknowledged, and terminals still held after an acknowledged exit | 1024 | `--max-sessions` | `spawn` → `too_many_sessions` |
 | The whole `list` reply in one frame | 960 KiB | (fixed) | `spawn` / `update_meta` → `list_full` |
 | Connections | 1088 | `--max-conns` | accepted and closed at once |
 | Unanswered handshake or unattached stream | 10 s | `--hello-timeout-ms` | closed |
-| Input queued for one PTY | 1 MiB | `--max-input-bytes` | the stream isn't read until the child reads (backpressure) |
+| Input queued for one PTY, on every path (a stream's writes, bytes behind its `attach`, a stream that hung up) | 1 MiB (at most 16 MiB, what an upgrade carries) | `--max-input-bytes` | the stream isn't read until the child reads (backpressure) |
 | Output in all rings | 512 MiB | `--ring-total-bytes` | the largest ring drops its oldest bytes |
 | One ring | 4 MiB (256 KiB to 64 MiB per spawn) | `ring_bytes` | its oldest bytes drop |
-| Named held fds | 256 | `--max-held` | `too_many_held` |
+| Named held fds (`pty:` names are the host's own: `reserved_name`) | 1088 | `--max-held` | `too_many_held` |
 | A frame, and a session's meta | 1 MiB, 64 KiB | (fixed) | the connection closes; `meta_too_large` |
 
 A self-upgrade keeps the running host's budgets.

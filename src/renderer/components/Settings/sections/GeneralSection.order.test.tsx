@@ -2,8 +2,9 @@
 // Settings → General's order (0.47.6): most used first; rare or risky rows in
 // Advanced, this computer's rare ones in Troubleshooting. Guards: the order
 // of each tab's cards and rows; Troubleshooting and Versions hide when none
-// of their rows shows; Git is on the first tab only while it needs action;
-// Reset all is Advanced's last row and the Owner's alone.
+// of their rows shows; Git is on the first tab only while it needs action,
+// and in Advanced (where its search result goes) always; Reset all is
+// Advanced's last row and the Owner's alone.
 
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,7 +55,8 @@ vi.mock('@/lib/zen/zen-platform', async (importOriginal) => {
 })
 vi.mock('./useNotifyPrefs', () => ({ threadPushAvailable: () => false }))
 
-import { GeneralSection } from './GeneralSection'
+import { GeneralSection, GENERAL_MANIFEST } from './GeneralSection'
+import { searchPickPage } from '../searchManifest'
 import { CogRoleContext } from '../settings-cog-part'
 import type { CogRole } from '../settings-role-filter'
 import { useSettingsStore } from '@/stores/settings'
@@ -158,14 +160,15 @@ describe('Settings → General order (0.47.6)', () => {
     expect(has('general.reset-all')).toBe(false)
   })
 
-  it('Git is in the app card only while it needs action, and in Advanced once it works', async () => {
+  it('Git is in the app card only while it needs action; Advanced has it in every state', async () => {
     env.git = GIT_MISSING
     mount()
     await waitFor(() => expect(has('general.git-tools')).toBe(true))
     inOrder(['general.app-version', 'general.release-notes', 'general.git-tools', 'general.font-family'])
     expect(screen.getByTestId('general-app-card').contains(document.querySelector('[data-settings-id="general.git-tools"]'))).toBe(true)
     await openAdvanced()
-    expect(has('general.git-tools')).toBe(false)
+    await waitFor(() => expect(has('general.git-tools')).toBe(true))
+    expect(screen.getByTestId('general-server-card').contains(document.querySelector('[data-settings-id="general.git-tools"]'))).toBe(true)
     cleanup()
 
     env.git = { ...GIT_MISSING, state: 'installing' }
@@ -180,6 +183,20 @@ describe('Settings → General order (0.47.6)', () => {
     await openAdvanced()
     await waitFor(() => expect(has('general.git-tools')).toBe(true))
     expect(screen.getByTestId('general-server-card').contains(document.querySelector('[data-settings-id="general.git-tools"]'))).toBe(true)
+  })
+
+  // A search result opens its tab and scrolls to its row: the row must be
+  // there, whatever git's state, or the pick lands on nothing.
+  it('a search for Git opens a tab that has the Git row, in every state of git', async () => {
+    const entry = GENERAL_MANIFEST.find((e) => e.id === 'general.git-tools')!
+    for (const git of [GIT_READY, GIT_MISSING, { ...GIT_MISSING, state: 'installing' }, { ...GIT_READY, state: 'git_broken', needs: 'fix_git', gitError: 'bad' }]) {
+      env.git = git
+      useSettingsStore.setState({ generalSubTab: searchPickPage(entry).generalSubTab ?? null })
+      mount('admin')
+      await settle()
+      await waitFor(() => expect(has('general.git-tools'), git.state).toBe(true))
+      cleanup()
+    }
   })
 
   it('Troubleshooting hides when none of its rows shows', async () => {

@@ -301,7 +301,7 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
         {webFeatures.appUpdater && <AutoUpdateChecksRow />}
         {/* Brand k5: only an "Add to PATH" row, and only when it's missing. */}
         {K5_CLI_IS_DEFAULT ? <CliPathRow primary={!updateOffered} /> : <CLIVersionRow primary={!updateOffered} />}
-        {/* Git (0.46.4, daemon-owned) while it needs action; healthy, it's in Advanced. */}
+        {/* Git (0.46.4, daemon-owned) here too while it needs action. */}
         <GitToolsRow primary={!updateOffered} only="needs-action" />
       </SettingsGroup>
 
@@ -359,12 +359,13 @@ function ServerTab(): React.JSX.Element {
         <DaemonRow />
         <AgentsSurviveRestartsRow />
         {keepRunningInCog(panelOn, windowIsLocal) && <KeepDaemonOnQuitRow local={keepRunningOnLocal(panelOn)} />}
-        <GitToolsRow only="ready" />
+        {/* Git in every state, so its search result always lands here. */}
+        <GitToolsRow />
       </SettingsGroup>
       {/* "Get beta updates" (none without a beta channel) and, brand k5, the
           owner's way back to the shell script. Hides when empty. */}
       <HideWhenEmpty testId="general-versions">
-        <SettingsGroup title="Versions" hint={`Which releases this server takes, and what the ${CLI_NAME} command runs.`} card>
+        <SettingsGroup title="Versions" hint={K5_CLI_IS_DEFAULT ? `Which releases this server takes, and what the ${CLI_NAME} command runs.` : 'Which releases this server takes.'} card>
           <BetaUpdatesRow scope={primaryScope()} />
           {K5_CLI_IS_DEFAULT && <ShellScriptRow scope={primaryScope()} />}
         </SettingsGroup>

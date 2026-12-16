@@ -489,6 +489,11 @@ fn checked_base_url(raw: &str) -> Result<String, NoticeError> {
     if host.is_empty() || host == "localhost" || host.ends_with(".localhost") {
         return Err(NoticeError::BadAddress(format!("{host:?} is not a routable host")));
     }
+    // No address under k2.dev once its trust has ended (a sent base URL or
+    // one that follows a name move alike).
+    if crate::hosts::names_k2_dev(&host) && !crate::hosts::k2_dev_trusted_now() {
+        return Err(NoticeError::BadAddress(format!("{host} is under {}, which is no longer trusted", crate::hosts::FIRST_ZONE)));
+    }
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
         if forbidden_ip(ip) {
             return Err(NoticeError::BadAddress(format!(
@@ -2015,6 +2020,39 @@ mod tests {
         let me = LocalIdentity { fingerprint: LOCAL_FP.to_string(), address: PeerAddress::new("", "https://b.k5.dev") };
         let s = sign(&notice(&k, ("b.k2.dev", ""), ("b.k5.dev", ""), 10, Utc::now()), &k).expect("sign");
         assert!(matches!(apply(&mut store, &body(&s), &me, Utc::now()), Err(NoticeError::AddressConflict(_))));
+        assert_eq!(store.get(&f).expect("peer").base_url, "https://b.k2.dev");
+    }
+
+    /// After k2.dev's trust ends no notice leaves a peer dialing k2.dev: a
+    /// sent base URL under k2.dev is refused and the peer keeps its
+    /// address; the effective destination stays where it was.
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn no_base_url_under_k2_dev_after_its_trust_ends() {
+        if !crate::brand::IS_OURS {
+            return;
+        }
+        let _lock = crate::themes::HOME_LOCK.lock();
+        let _airgap = crate::test_env::EnvVar::set(crate::airgap::ENV_VAR, "0");
+        crate::airgap::set_setting_enabled(false);
+        let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, crate::hosts::K2_DEV_TRUST_ENDS_UNIX.to_string());
+        for new_base in ["https://b.k2.dev", "https://B.K2.DEV:8443", "http://x.b.k2.dev:38471"] {
+            let k = keypair();
+            let mut store = PeerStore::default();
+            let f = trusted(&mut store, &k, "", "https://b.k5.dev");
+            let s = sign(&notice(&k, ("", "https://b.k5.dev"), ("", new_base), 11, Utc::now()), &k).expect("sign");
+            let err = apply(&mut store, &body(&s), &local(), Utc::now()).expect_err(new_base);
+            assert!(matches!(err, NoticeError::BadAddress(_)), "{new_base}: {err:?}");
+            let p = store.get(&f).expect("peer");
+            assert_eq!(super::super::dial::resolve_peer_base_url(&p.subdomain, &p.base_url), "https://b.k5.dev", "{new_base}");
+        }
+        // Before the end, as today.
+        let _before = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
+        let k = keypair();
+        let mut store = PeerStore::default();
+        let f = trusted(&mut store, &k, "", "https://b.k5.dev");
+        let s = sign(&notice(&k, ("", "https://b.k5.dev"), ("", "https://b.k2.dev"), 12, Utc::now()), &k).expect("sign");
+        apply(&mut store, &body(&s), &local(), Utc::now()).expect("before the end");
         assert_eq!(store.get(&f).expect("peer").base_url, "https://b.k2.dev");
     }
 }

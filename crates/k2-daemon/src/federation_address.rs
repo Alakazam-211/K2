@@ -247,14 +247,45 @@ where
 /// moved its names to our other zone spells the old zone out on its bare
 /// peers (and its own last announced name) before it compares or dials.
 pub fn sweep_once() -> Result<Option<SweepReport>, String> {
+    sweep_with_send(send_notice)
+}
+
+/// [`sweep_once`] with `send` as the transport (tests). While the box has
+/// a Connect name but no names list yet ([`label_zone::Settled::Waiting`]:
+/// its first boot as K5, before the first relay list), its name would be
+/// a guess (the build's zone), so nothing is observed or announced: only
+/// notices already due are delivered.
+pub fn sweep_with_send<F>(send: F) -> Result<Option<SweepReport>, String>
+where
+    F: FnMut(&FederationPeer, &[u8]) -> SendResult,
+{
+    use federation::label_zone::Settled;
     match federation::label_zone::settle_now() {
-        Ok(federation::label_zone::Settled::Moved { from, to, rewritten }) => {
+        Ok(Settled::Moved { from, to, rewritten }) => {
             log_debug!("[federation/address] this server's names moved from {from} to {to}; {rewritten} peer(s) saved by label now say {from} in full");
+        }
+        Ok(Settled::Waiting) => {
+            log_debug!("[federation/address] waiting for this server's names list before announcing its address");
+            return deliver_due(send);
         }
         Ok(_) => {}
         Err(e) => log_debug!("[federation/address] peer label zone: {e}"),
     }
-    sweep_once_with(&notice::local_address(), send_notice)
+    sweep_once_with(&notice::local_address(), send)
+}
+
+/// Deliver the notices already due, announcing nothing new.
+fn deliver_due<F>(send: F) -> Result<Option<SweepReport>, String>
+where
+    F: FnMut(&FederationPeer, &[u8]) -> SendResult,
+{
+    let Some(_flight) = Flight::acquire() else {
+        return Ok(None);
+    };
+    let store = PeerStore::load()?;
+    let key = federation::identity::load_or_create()?;
+    let sent = notice::drain_with(&key, &store, Utc::now(), send)?;
+    Ok(Some(SweepReport { issue: None, sent }))
 }
 
 /// Run one pass now on a background thread (a finished subdomain switch).
@@ -537,6 +568,59 @@ mod tests {
                 .expect("ran");
             assert!(r.sent.is_empty());
             assert!(matches!(r.issue, Some(notice::IssueOutcome::Issued { .. })));
+        });
+    }
+
+    /// The real sweep on a box whose Connect name has no names list yet
+    /// (a K2 box's first boot as K5): it announces nothing and records no
+    /// guessed name. Once the list arrives (k2.dev) the full name is the
+    /// baseline; when the list moves the box to k5.dev the notice it
+    /// issues takes each peer from the k2.dev name to the k5.dev one.
+    #[test]
+    fn the_sweep_waits_for_the_names_list_then_announces_the_full_name() {
+        if !k2_core::brand::IS_OURS {
+            return;
+        }
+        with_temp_home(|| {
+            use k2_core::tunnel::names;
+            names::reset_for_test();
+            let cfg = k2_core::tunnel::config::TunnelConfig {
+                token: "k2c_sweep".to_string(),
+                subdomain: "rosita".to_string(),
+                ..Default::default()
+            };
+            k2_core::tunnel::config::save(&cfg).expect("tunnel.json");
+            let peer = keypair();
+            let mut store = PeerStore::default();
+            pin_trusted(&mut store, peer.public_key_pem(), "pb");
+            store.save().expect("save");
+            let mut sends = 0;
+            let mut send = |_: &FederationPeer, _: &[u8]| {
+                sends += 1;
+                SendResult::Transport("not sent in tests".into())
+            };
+            // No list yet: nothing observed, nothing announced, nothing sent.
+            let r = sweep_with_send(&mut send).expect("sweep").expect("a pass");
+            assert!(r.issue.is_none(), "{:?}", r.issue);
+            assert_eq!(notice::announced().expect("state"), None, "no guessed name recorded");
+            assert!(notice::rows().expect("rows").is_empty());
+            // The list arrives (k2.dev): the full name is the baseline.
+            let list = |zone: &str| {
+                format!(r#"{{"names":[{{"zone":"{zone}","fqdn":"rosita.{zone}","features":{{"e2e":true}}}}],"primaryZone":"{zone}","namesVersion":{},"namesStatus":"ok"}}"#, if zone == "k2.dev" { 1 } else { 2 })
+            };
+            assert_eq!(names::apply_json_for_test(&list("k2.dev"), &cfg), names::ApplyOutcome::Replaced);
+            sweep_with_send(&mut send).expect("sweep");
+            assert_eq!(notice::announced().expect("state"), Some(PeerAddress::new("rosita.k2.dev", "")));
+            // The box moves to k5.dev: the notice takes the peer there.
+            assert_eq!(names::apply_json_for_test(&list("k5.dev"), &cfg), names::ApplyOutcome::Replaced);
+            sweep_with_send(&mut send).expect("sweep");
+            let rows = notice::rows().expect("rows");
+            let row = rows.values().next().expect("a notice for the peer");
+            assert_eq!(row.peer_known.subdomain, "rosita.k2.dev");
+            assert_eq!(row.target.subdomain, "rosita.k5.dev");
+            assert_eq!(k2_core::federation::dial::resolve_peer_base_url(&row.target.subdomain, ""), "https://rosita.k5.dev");
+            assert!(sends >= 1, "the notice was handed to the transport");
+            names::reset_for_test();
         });
     }
 }

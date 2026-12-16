@@ -482,10 +482,12 @@ pub(crate) mod tests {
         let _env = crate::test_support::lock_home();
         let _base = k2_core::test_env::EnvVar::remove(DNS_API_BASE_ENV);
         let _sw = k2_core::test_env::EnvVar::set(k2_core::control_hosts::SWITCH_ENV, "1");
+        // A fixed day before k2.dev's trust ends, never today's clock.
+        let _clock = k2_core::test_env::EnvVar::set(k2_core::hosts::NOW_ENV, (k2_core::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
         let mut want = vec![DEFAULT_DNS_API_BASE.to_string()];
         want.extend(k2_core::control_hosts::twins_now(k2_core::hosts::WEB_API_FALLBACKS, true).iter().map(|s| s.to_string()));
         assert_eq!(dns_api_bases().all(), want.as_slice());
-        if k2_core::brand::BRAND_ID == "k5" && k2_core::hosts::k2_dev_trusted_now() {
+        if k2_core::brand::BRAND_ID == "k5" {
             assert_eq!(dns_api_bases().all(), ["https://k5.dev", "https://k2.dev"]);
         }
         let _base = k2_core::test_env::EnvVar::set(DNS_API_BASE_ENV, "http://127.0.0.1:9/");

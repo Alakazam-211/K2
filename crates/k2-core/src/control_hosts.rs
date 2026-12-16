@@ -381,6 +381,8 @@ mod tests {
     fn the_list_follows_the_brands_zone_and_the_switch() {
         use crate::hosts::{CONNECT_BASE, CONNECT_FALLBACKS};
         let k5 = crate::brand::BRAND_ID == "k5";
+        // A fixed day before k2.dev's trust ends, never today's clock.
+        let _clock = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
         let _off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
         let off = in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS);
         drop(_off);
@@ -390,7 +392,7 @@ mod tests {
             assert_eq!(off.all(), ["https://connect.k2.dev"]);
             assert_eq!(on.all(), ["https://connect.k2.dev", "https://connect.k5.dev"]);
         }
-        if k5 && crate::hosts::k2_dev_trusted_now() {
+        if k5 {
             assert_eq!(off.all(), ["https://connect.k5.dev", "https://connect.k2.dev"], "no switch for the way back");
             assert_eq!(on.all(), ["https://connect.k5.dev", "https://connect.k2.dev"]);
         }

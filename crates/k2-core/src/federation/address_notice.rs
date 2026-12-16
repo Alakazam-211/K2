@@ -1225,6 +1225,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::apply`] on a fixed day before k2.dev's trust ends, never
+    /// today's clock (a k2.dev name is a live address then), unless the
+    /// test set the clock itself (the dated tests).
+    fn apply(store: &mut PeerStore, body: &[u8], local: &LocalIdentity, now: DateTime<Utc>) -> Result<Applied, NoticeError> {
+        let _clock = std::env::var_os(crate::hosts::NOW_ENV).is_none().then(|| {
+            crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string())
+        });
+        super::apply(store, body, local, now)
+    }
     use crate::federation::FederationPeer;
     use crate::tunnel::test_support::with_temp_home;
 
@@ -2008,6 +2018,8 @@ mod tests {
     /// zone a box may be named under; nothing else.
     #[test]
     fn a_connect_name_is_a_label_or_a_label_in_a_box_zone() {
+        // A fixed day before k2.dev's trust ends, never today's clock.
+        let _clock = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
         assert!(valid_connect_subdomain("rosita"));
         assert!(valid_connect_subdomain(&format!("rosita{}", crate::hosts::ZONE_SUFFIX)));
         for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {

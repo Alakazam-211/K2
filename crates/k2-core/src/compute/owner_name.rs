@@ -89,6 +89,8 @@ mod tests {
 
     #[test]
     fn a_pinned_name_moves_only_to_the_same_label_in_another_zone() {
+        // A fixed day before k2.dev's trust ends, never today's clock.
+        let _clock = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
         if !crate::brand::IS_OURS {
             assert!(!renamed_ok("a.x", "a.y"));
             return;

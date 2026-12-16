@@ -107,7 +107,12 @@ pub fn file_on(file: &Path) -> bool {
 /// k5.dev twin when `on`; a k2.dev twin, brand k5's, with no switch until
 /// k2.dev's trust ends).
 pub fn bases(base: &str, on: bool) -> Vec<String> {
-    k2_client::hosts::in_order(base, k2_client::hosts::CONNECT_BASE, k2_client::hosts::CONNECT_FALLBACKS, on)
+    bases_at(base, on, k2_client::hosts::unix_now())
+}
+
+/// [`bases`] as of `now_unix`.
+pub fn bases_at(base: &str, on: bool, now_unix: i64) -> Vec<String> {
+    k2_client::hosts::in_order_at(base, k2_client::hosts::CONNECT_BASE, k2_client::hosts::CONNECT_FALLBACKS, on, now_unix)
 }
 
 /// An HTTP status that is a redirect: never followed; the next base is
@@ -159,18 +164,25 @@ mod tests {
 
     #[test]
     fn the_bases_follow_the_brand_and_the_switch() {
+        // A fixed day before k2.dev's trust ends, never today's clock; and
+        // the day it ends, when no k2.dev twin is left.
+        const BEFORE: i64 = k2_client::hosts::K2_DEV_TRUST_ENDS_UNIX - 1;
+        const END: i64 = k2_client::hosts::K2_DEV_TRUST_ENDS_UNIX;
+        if k2_client::brand::BRAND_ID == "k5" {
+            assert_eq!(bases_at("https://connect.k5.dev", false, END), ["https://connect.k5.dev"]);
+        }
         if k2_client::brand::BRAND_ID == "k2" {
-            assert_eq!(bases("https://connect.k2.dev", false), ["https://connect.k2.dev"]);
-            assert_eq!(bases("https://connect.k2.dev", true), ["https://connect.k2.dev", "https://connect.k5.dev"]);
-            assert_eq!(bases("https://connect.k2.dev/", true), ["https://connect.k2.dev/", "https://connect.k5.dev"]);
+            assert_eq!(bases_at("https://connect.k2.dev", false, BEFORE), ["https://connect.k2.dev"]);
+            assert_eq!(bases_at("https://connect.k2.dev", true, BEFORE), ["https://connect.k2.dev", "https://connect.k5.dev"]);
+            assert_eq!(bases_at("https://connect.k2.dev/", true, BEFORE), ["https://connect.k2.dev/", "https://connect.k5.dev"]);
         }
-        if k2_client::brand::BRAND_ID == "k5" && k2_client::hosts::k2_dev_trusted_now() {
-            assert_eq!(bases("https://connect.k5.dev", false), ["https://connect.k5.dev", "https://connect.k2.dev"]);
-            assert_eq!(bases("https://connect.k5.dev/", true), ["https://connect.k5.dev/", "https://connect.k2.dev"]);
-            assert_eq!(bases("https://connect.k2.dev", true), ["https://connect.k2.dev"], "not the hosted base: alone");
+        if k2_client::brand::BRAND_ID == "k5" {
+            assert_eq!(bases_at("https://connect.k5.dev", false, BEFORE), ["https://connect.k5.dev", "https://connect.k2.dev"]);
+            assert_eq!(bases_at("https://connect.k5.dev/", true, BEFORE), ["https://connect.k5.dev/", "https://connect.k2.dev"]);
+            assert_eq!(bases_at("https://connect.k2.dev", true, BEFORE), ["https://connect.k2.dev"], "not the hosted base: alone");
         }
-        assert_eq!(bases("https://staging.example", true), ["https://staging.example"]);
-        assert_eq!(bases("http://127.0.0.1:9", true), ["http://127.0.0.1:9"]);
+        assert_eq!(bases_at("https://staging.example", true, BEFORE), ["https://staging.example"]);
+        assert_eq!(bases_at("http://127.0.0.1:9", true, BEFORE), ["http://127.0.0.1:9"]);
         assert!(is_redirect(301) && is_redirect(308) && !is_redirect(200) && !is_redirect(404));
     }
 

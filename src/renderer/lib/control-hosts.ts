@@ -29,6 +29,10 @@ export function controlHostFallbackOn(): boolean {
 /** `path` on Connect's control plane, then on each twin the rule above
  *  allows at `nowMs`. */
 export function connectUrls(path: string, switchOn: boolean, nowMs: number = Date.now()): string[] {
-  const twins = CONNECT_FALLBACKS.filter((t) => (namesK2Dev(t) ? nowMs < K2_DEV_TRUST_ENDS_MS : switchOn))
+  // A clock that can't be read as a time since the epoch (negative, not a
+  // number) is past every cutoff: k2.dev is never trusted on it (the Rust
+  // side's hosts::unix_now).
+  const clockOk = Number.isFinite(nowMs) && nowMs >= 0
+  const twins = CONNECT_FALLBACKS.filter((t) => (namesK2Dev(t) ? clockOk && nowMs < K2_DEV_TRUST_ENDS_MS : switchOn))
   return [CONNECT_BASE, ...twins].map((b) => `${b}${path}`)
 }

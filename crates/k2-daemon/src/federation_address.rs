@@ -352,6 +352,9 @@ mod tests {
     #[test]
     fn route_applies_a_verified_notice_and_refuses_strangers() {
         with_temp_home(|| {
+            // A fixed day before k2.dev's trust ends (a bare label is a live
+            // k2.dev address in brand k2 then), never today's clock.
+            let _clock = k2_core::test_env::EnvVar::set(k2_core::hosts::NOW_ENV, (k2_core::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
             let peer = keypair();
             let mut store = PeerStore::default();
             let f = pin_trusted(&mut store, peer.public_key_pem(), "afs");

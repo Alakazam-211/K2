@@ -33,6 +33,10 @@ describe('connectUrls', () => {
     expect(connectUrls('/x', false, before)).toEqual(['https://connect.k5.dev/x', 'https://connect.k2.dev/x'])
     expect(connectUrls('/x', true, K2_DEV_TRUST_ENDS_MS)).toEqual(['https://connect.k5.dev/x'])
     expect(connectUrls('/x', false, K2_DEV_TRUST_ENDS_MS + 1)).toEqual(['https://connect.k5.dev/x'])
+    // A clock before the epoch, or no number at all, is past the cutoff.
+    for (const broken of [-1, -1_000_000, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      expect(connectUrls('/x', false, broken)).toEqual(['https://connect.k5.dev/x'])
+    }
   })
 
   it('namesK2Dev reads the host only (none in a brand that is not ours)', () => {

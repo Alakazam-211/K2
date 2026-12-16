@@ -2720,9 +2720,8 @@ mod tests {
                 // A brand that isn't ours has no twin: the list as stored.
                 return;
             };
-            if crate::hosts::names_k2_dev(twin) && !crate::hosts::k2_dev_trusted_now() {
-                return; // brand k5 after k2.dev's trust ends: no twin to dial
-            }
+            // A fixed day before k2.dev's trust ends, never today's clock.
+            let _clock = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
             config::save(&cfg_with(def, vec![ep(def, 7000), ep("198.51.100.7", 7001)])).expect("seed");
             let cfg = config::load_without_token().expect("load");
             let stored = vec![ep(def, 7000), ep("198.51.100.7", 7001)];

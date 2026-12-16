@@ -700,17 +700,21 @@ mod tests {
     struct Served {
         _home: crate::test_env::TempHome,
         _env: crate::test_env::EnvVar,
+        /// A fixed day before k2.dev's trust ends (db.k2.dev is taken), never
+        /// today's clock; a dated test sets its own after this.
+        _clock: crate::test_env::EnvVar,
     }
 
     impl Served {
         fn new() -> Served {
             let home = crate::test_env::TempHome::new();
             let env = crate::test_env::EnvVar::remove(ENV_VAR);
+            let clock = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
             set_served_for_test(None);
             passed().clear();
             forget_route_verdicts_for_test();
             set_check_for_test(None);
-            Served { _home: home, _env: env }
+            Served { _home: home, _env: env, _clock: clock }
         }
     }
 
@@ -736,9 +740,9 @@ mod tests {
 
     #[test]
     fn the_served_base_sits_between_the_owner_override_and_the_default() {
-        // The env lock: the dated tests set K2_TEST_NOW_UNIX, which this
-        // resolution reads (db.k2.dev's trust).
-        let _env = crate::test_env::lock();
+        // A fixed day before k2.dev's trust ends (db.k2.dev is still taken):
+        // never today's clock, so the test means the same after the cutoff.
+        let _clock = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, (crate::hosts::K2_DEV_TRUST_ENDS_UNIX - 1).to_string());
         let b = resolve(None, "", Some(K2DB));
         assert_eq!((b.url.as_str(), b.source, b.source.kind()), (K2DB, Source::Served, "served"));
         let b = resolve(None, "https://own.example.test", Some(K2DB));

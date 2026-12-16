@@ -102,14 +102,23 @@ fn write_marker(path: &std::path::Path, zone: &str) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     }
     let tmp = path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4()));
-    std::fs::write(&tmp, format!("{zone}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    // A new file, private from its creation (0600 on Unix), never one
+    // that was there before.
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(format!("chmod {}: {e}", tmp.display()));
-        }
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600);
+    }
+    let written = open.open(&tmp).and_then(|mut f| {
+        use std::io::Write;
+        f.write_all(format!("{zone}\n").as_bytes())?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("write {}: {e}", tmp.display()));
     }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);

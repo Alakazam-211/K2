@@ -168,8 +168,8 @@ What's separate today:
 
 ## Community
 
-- **[Discord](https://discord.gg/73b3sg6pSQ)** — K5 community  
-- **[Issues](https://github.com/AlakazamLabs/K5/issues)** — bugs & features  
+- **[Discord](https://discord.gg/73b3sg6pSQ)** — K5 community
+- **[Issues](https://github.com/AlakazamLabs/K5/issues)** — bugs & features
 - **[What's New](WHATS_NEW.md)** — product highlights by version  
 - **[Contributing](CONTRIBUTING.md)** — dev setup  
 

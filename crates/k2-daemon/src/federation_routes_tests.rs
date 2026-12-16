@@ -4028,3 +4028,72 @@ fn brand_rule_a_display_label_never_routes_and_two_servers_under_one_name_are_re
     let err = peer_by_route_selector(&[a.clone(), c.clone()], "twin").expect_err("two servers, one subdomain");
     assert!(err.contains(&a.fingerprint) && err.contains(&c.fingerprint), "{err}");
 }
+
+/// The 0.47.5 field report (a Mac switched from K2, its box names still in
+/// k2.dev): `k5 msg agent::<host> --inbox-wake` hands the address to this
+/// daemon (`/cli/inbox/*` → `handle_send_user_tray`), which matched only
+/// the box's own zone, so `alice.k5.dev` was "no paired peer matching"
+/// while a plain send worked. Driven end to end against a stub peer: a
+/// peer saved as `alice` or `alice.k5.dev` takes the tray at
+/// `alice.k5.dev`, `alice.k2.dev` and `alice`; two servers answering to
+/// one name are refused (409, both fingerprints), never a pick. Our brands
+/// (a partner brand never holds a k2.dev list).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn brand_rule_a_tray_send_on_a_box_that_kept_k2_dev_finds_the_peer_in_either_zone_or_bare() {
+    if !k2_core::brand::IS_OURS {
+        return;
+    }
+    let _home = crate::test_support::TempHome::new();
+    let _k2 = k2_core::federation::dial::share_k2_dev_names_for_test();
+    k2_core::db::init_for_tests();
+    let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
+    for saved in ["alice", "alice.k5.dev"] {
+        for target in ["alice.k5.dev", "alice.k2.dev", "alice"] {
+            let w = uuid::Uuid::new_v4().to_string();
+            let stub = spawn_peer_stub(
+                Some(roster_json(&[(&w, "demo", "Demo", &[])])),
+                r#"{"delivered":true,"mode":"inbox","ok":true}"#,
+                |_| {},
+            );
+            let _base = InboundBase::set(&format!("http://127.0.0.1:{}", stub.port));
+            let _fp = pin_trusted_peer_for_send(saved);
+            let t = target.to_string();
+            let resp = tokio::task::spawn_blocking(move || handle_send_user_tray("Demo", &t, brief_tray(), None, None))
+                .await
+                .unwrap();
+            assert_eq!(resp.status, "200 OK", "saved {saved}, sent to {target}: {}", resp.body);
+            let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
+            assert_eq!(v["status"], "sent", "saved {saved}, sent to {target}: {v}");
+        }
+    }
+    // Two servers: both saved under the name typed, or both by its label.
+    // Any dial goes to a dead local port, never a real server.
+    let _dead = InboundBase::set("http://127.0.0.1:9");
+    let trusted = |label: &str, sub: &str, base: &str| {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut p = FederationPeer::pin(label, sub, key.public_key_pem()).unwrap();
+        p.base_url = base.to_string();
+        p.trust = PeerTrust::Trusted;
+        p
+    };
+    let cases = [
+        ([trusted("A", "alice", ""), trusted("B", "alice.k2.dev", "")], "alice.k2.dev"),
+        ([trusted("A", "alice.k5.dev", ""), trusted("B", "y", "https://alice.k5.dev")], "alice.k2.dev"),
+    ];
+    for (pair, target) in cases {
+        let mut store = PeerStore::default();
+        for p in &pair {
+            store.upsert(p.clone());
+            store.grant(&p.fingerprint, "inbound");
+        }
+        store.save().unwrap();
+        let t = target.to_string();
+        let resp = tokio::task::spawn_blocking(move || handle_send_user_tray("Demo", &t, brief_tray(), None, None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status, "409 Conflict", "{target}: {}", resp.body);
+        for p in &pair {
+            assert!(resp.body.contains(&p.fingerprint), "{target}: {}", resp.body);
+        }
+    }
+}

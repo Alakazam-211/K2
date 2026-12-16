@@ -278,7 +278,7 @@ impl ExactItems for MacItems {
             return Ok(None);
         };
         let mut attr = SecKeychainAttribute { tag: ATTR_LABEL, length: 0, data: ptr::null_mut() };
-        let mut list = SecKeychainAttributeList { count: 1, attr: &mut attr };
+        let mut list = SecKeychainAttributeList { count: 1, attr: ptr::addr_of_mut!(attr) };
         // The attributes only, no data pointer: nothing is decrypted, so
         // the item's access list isn't asked.
         let st = unsafe { SecKeychainItemCopyContent(item.0 as SecKeychainItemRef, ptr::null_mut(), &mut list, ptr::null_mut(), ptr::null_mut()) };

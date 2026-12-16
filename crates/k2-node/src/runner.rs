@@ -213,27 +213,30 @@ pub fn cache_paths(cache_dir: &Path) -> CachePaths {
 /// own now, and it shares only the project's cache on disk:
 /// - Linux wall (`unit`): `/tmp/sccache.sock` inside the unit, which is
 ///   the job's own `tmp/` folder bound over `/tmp`; it ends with the unit.
-/// - macOS and no wall: the job's `tmp/sccache.sock`, or `<job>/sc.sock`
-///   when that is too long for a socket address (macOS: 104 bytes, the
-///   real path counts); the job-end sweep ends the server.
+/// - macOS and no wall: the job's `tmp/sccache.sock`, else the shorter
+///   `<job>/sc.sock` (a socket address holds 104 bytes on macOS, and the
+///   real path counts), even when that is too long too: sccache then
+///   fails to bind, loudly, rather than share a server. The job-end sweep
+///   ends the server. [`sccache_socket_fits`] says which.
 pub fn job_sccache_socket(unit: bool, dirs: &JobDirs) -> PathBuf {
     if unit {
         return PathBuf::from("/tmp/sccache.sock");
     }
-    let fits = |p: &Path| {
-        let real = match (p.parent().map(std::fs::canonicalize), p.file_name()) {
-            (Some(Ok(d)), Some(name)) => d.join(name).as_os_str().len(),
-            _ => 0,
-        };
-        p.as_os_str().len().max(real) < SUN_PATH_MAX
-    };
     let first = dirs.tmp.join("sccache.sock");
-    let short = dirs.root.join("sc.sock");
-    if fits(&first) || !fits(&short) {
+    if sccache_socket_fits(&first) {
         first
     } else {
-        short
+        dirs.root.join("sc.sock")
     }
+}
+
+/// A socket path short enough to bind (as given and as its real path).
+pub fn sccache_socket_fits(p: &Path) -> bool {
+    let real = match (p.parent().map(std::fs::canonicalize), p.file_name()) {
+        (Some(Ok(d)), Some(name)) => d.join(name).as_os_str().len(),
+        _ => 0,
+    };
+    p.as_os_str().len().max(real) < SUN_PATH_MAX
 }
 
 /// The longest socket path both OSes take (macOS `sun_path` is 104 bytes
@@ -554,6 +557,12 @@ mod tests {
         assert_eq!(job_sccache_socket(false, &long), long.root.join("sc.sock"));
         let fits = JobDirs::new(base.join("j".repeat(room - 2)));
         assert_eq!(job_sccache_socket(false, &fits), fits.tmp.join("sccache.sock"));
+        // Both too long: the shorter one (sccache fails to bind it, loudly),
+        // never the longer.
+        let both = JobDirs::new(base.join("j".repeat(SUN_PATH_MAX)));
+        let got = job_sccache_socket(false, &both);
+        assert_eq!(got, both.root.join("sc.sock"));
+        assert!(!sccache_socket_fits(&got) && sccache_socket_fits(&fits.tmp.join("sccache.sock")));
     }
 
     /// 0.47.6: the fixed mount's paths. `/work/src` (and what's under it)

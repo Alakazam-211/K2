@@ -574,6 +574,10 @@ pub struct Node {
     pub exec_microvm: std::sync::atomic::AtomicBool,
     /// Job caches running jobs hold (module `job_cache`).
     job_caches_busy: Mutex<job_cache::Busy>,
+    /// Project build caches jobs have taken (module `project_cache`), by
+    /// (slot, job, gen); an eviction holds this lock from its check to the
+    /// last delete, and a job takes its caches under it.
+    project_cache_users: Mutex<project_cache::Users>,
     /// Which running attempt holds which job cache, by (slot, job, gen):
     /// `finish_job` gives it back.
     job_cache_holds: Mutex<HashMap<(Slot, String, u32), job_cache::Held>>,
@@ -782,6 +786,7 @@ impl Node {
             exec_fixed_src: std::sync::atomic::AtomicBool::new(exec_fixed_src),
             exec_microvm: std::sync::atomic::AtomicBool::new(probed.microvm),
             job_caches_busy: Mutex::new(job_cache::Busy::default()),
+            project_cache_users: Mutex::new(HashMap::new()),
             job_cache_holds: Mutex::new(HashMap::new()),
             git_helpers: Mutex::new(HashMap::new()),
             key_meta,

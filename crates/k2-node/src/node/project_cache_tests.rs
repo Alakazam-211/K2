@@ -199,3 +199,40 @@ async fn under_the_floor_idle_projects_caches_go_and_busy_ones_stay() {
     let idle: Vec<IdleProject> = n.idle_project_caches(None, false);
     assert_eq!(idle.iter().map(|p| p.key.clone()).collect::<Vec<_>>(), vec![ke.clone()], "idle once its job is gone (the evicted one has no caches left)");
 }
+
+/// A job takes its project's caches under the eviction lock: from then
+/// until its end (`finish_job` gives them back) no eviction touches them,
+/// even before anything else marks the project busy (no row, no slot).
+/// And an eviction in progress holds the lock to its last delete: a job
+/// taking the caches meanwhile waits, then makes them again, whole.
+#[tokio::test]
+async fn caches_a_job_took_are_never_evicted_and_a_take_waits_for_an_eviction() {
+    let free = Arc::new(AtomicU64::new(500 * GIB));
+    let (n, layout) = node("pc-take", "disk_floor_gb = 0\n", free).await;
+    let dir = layout.project_cache(&"f".repeat(32));
+    project(&dir, 1, 1, 100);
+    n.project_cache_take(0, "jt", 1, &dir);
+    let p = IdleProject { slot: 0, dir: dir.clone(), key: "f".repeat(32), bytes: 0, used_at: 100 };
+    assert!(!n.evict_project_cache(&p), "a taken project's caches stay");
+    assert!(dir.join("bun-cache/pkg/x").exists() && dir.join("sccache/a/y").exists());
+    assert!(n.idle_project_caches(None, false).is_empty(), "and aren't offered as idle");
+    n.project_cache_give_back(0, "jt", 1);
+    assert!(n.evict_project_cache(&p), "given back: idle");
+    assert!(gone(&dir));
+    // An eviction holding the lock: a take waits for it, then finds the
+    // folders made again, empty and whole.
+    project(&dir, 1, 1, 100);
+    let held = n.project_cache_users.lock().unwrap();
+    let (n2, d2) = (n.clone(), dir.clone());
+    let taker = std::thread::spawn(move || {
+        n2.project_cache_take(0, "jw", 1, &d2);
+        ["bun-cache", "sccache", "cargo-home"].iter().all(|c| d2.join(c).is_dir())
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!taker.is_finished(), "the take waits for the eviction's lock");
+    for c in ["bun-cache", "sccache", "cargo-home"] {
+        std::fs::remove_dir_all(dir.join(c)).unwrap();
+    }
+    drop(held);
+    assert!(taker.join().unwrap(), "made again after the eviction, whole");
+}

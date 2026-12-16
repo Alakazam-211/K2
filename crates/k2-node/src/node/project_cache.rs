@@ -15,10 +15,12 @@
 //!   takes its caches; the least recently used go first.
 //! - **Eviction** renames each cache folder aside (`.evicted-<name>-<id>`,
 //!   which the disk guard's sweep also finds) and deletes it, root first
-//!   giving a job-written tree back to the node (never through a link). A
-//!   job that starts later makes them again, empty. One that started
-//!   earlier is busy: it is in the jobs map from its assign on, well before
-//!   it makes its caches.
+//!   giving a job-written tree back to the node (never through a link).
+//!   It holds the users lock from its busy check to its last delete, and a
+//!   job takes its project's caches under that lock
+//!   ([`Node::project_cache_take`]), so a job either finds them whole or
+//!   waits for the eviction and makes them again, empty; never a half-gone
+//!   cache under a running job.
 //! - **Where**: the share pass (`Victim::Project`), the disk guard (after
 //!   warm slots and job caches) and `gc` (idle and unused since the
 //!   cutoff).
@@ -53,6 +55,10 @@ pub struct IdleProject {
     /// Unix seconds.
     pub used_at: i64,
 }
+
+/// Project caches jobs have taken: (slot, job, generation) → the
+/// project's cache folder.
+pub type Users = std::collections::HashMap<(Slot, String, u32), PathBuf>;
 
 /// Per slot, the folder keys its running jobs build; `None`: all of that
 /// slot's (a running job's row couldn't be read).
@@ -154,13 +160,14 @@ impl Node {
     /// Blocking.
     pub(crate) fn idle_project_caches(&self, only: Option<Slot>, measure: bool) -> Vec<IdleProject> {
         let busy = self.busy_projects();
+        let taken: Vec<PathBuf> = self.project_cache_users.lock().unwrap().values().cloned().collect();
         let mut out = Vec::new();
         for t in self.tenants() {
             if only.is_some_and(|s| s != t.slot) {
                 continue;
             }
             for (key, dir) in scan(&t.paths.cache()) {
-                if self.project_busy(&busy, t.slot, &key) {
+                if self.project_busy(&busy, t.slot, &key) || taken.contains(&dir) {
                     continue;
                 }
                 let bytes = if measure { cache_bytes(&dir) } else { 0 };
@@ -173,10 +180,29 @@ impl Node {
         out
     }
 
-    /// Move an idle project's caches aside and delete them. False when a
-    /// job builds it now or nothing was there. Blocking.
+    /// A job takes its project's caches (makes them, stamps the use):
+    /// under the users lock, so it never meets an eviction half done.
+    /// Blocking (it waits for an eviction in progress).
+    pub(crate) fn project_cache_take(&self, slot: Slot, job: &str, generation: u32, project: &Path) {
+        let mut users = self.project_cache_users.lock().unwrap();
+        users.insert((slot, job.to_string(), generation), project.to_path_buf());
+        for d in crate::runner::cache_paths(project).all() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        mark_used(project);
+    }
+
+    /// The job ended: its project's caches are no longer its.
+    pub(crate) fn project_cache_give_back(&self, slot: Slot, job: &str, generation: u32) {
+        self.project_cache_users.lock().unwrap().remove(&(slot, job.to_string(), generation));
+    }
+
+    /// Move an idle project's caches aside and delete them, holding the
+    /// users lock from the check to the last delete. False when a job
+    /// builds it now or nothing was there. Blocking.
     pub(crate) fn evict_project_cache(&self, p: &IdleProject) -> bool {
-        if self.project_busy(&self.busy_projects(), p.slot, &p.key) {
+        let users = self.project_cache_users.lock().unwrap();
+        if users.values().any(|d| *d == p.dir) || self.project_busy(&self.busy_projects(), p.slot, &p.key) {
             return false;
         }
         let mut moved = Vec::new();
@@ -198,6 +224,7 @@ impl Node {
                 crate::nlog!("remove {}: {e}", m.display());
             }
         }
+        drop(users);
         !moved.is_empty()
     }
 

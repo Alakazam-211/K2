@@ -1017,17 +1017,23 @@ impl Node {
             None => dirs.private_cache(),
         };
         let caches = runner::cache_paths(&cache_dir);
-        for d in caches.all() {
-            let _ = std::fs::create_dir_all(d);
-        }
         if a.plan.src.is_some() && !private_build && gens_fork.is_none() {
-            super::project_cache::mark_used(&cache_dir);
+            // The project's: taken under the eviction lock (module `project_cache`).
+            let (n, slot, j, dir) = (self.clone(), t.slot, job.clone(), cache_dir.clone());
+            let _ = tokio::task::spawn_blocking(move || n.project_cache_take(slot, &j, gen, &dir)).await;
+        } else {
+            for d in caches.all() {
+                let _ = std::fs::create_dir_all(d);
+            }
         }
         // Every job's sccache server is its own (0.47.6; V63): a server keeps
         // the SCCACHE_DIR it started with, so a shared one served one
         // project's cache to another's builds. It shares the project's cache
         // on disk only ([`runner::job_sccache_socket`]).
         let sccache_socket = runner::job_sccache_socket(unit_mode, &dirs);
+        if !unit_mode && !runner::sccache_socket_fits(&sccache_socket) {
+            sys(&mut journal, &format!("sccache: this job's folder path is too long for a socket ({}); sccache can't start its server here", sccache_socket.display()));
+        }
         // 0.47.6: a walled job with code runs in `/work/src` (the executor
         // binds its checkout there), the same path for every job.
         let fixed_src = unit_mode && a.plan.src.is_some() && self.exec_fixed_src.load(Ordering::SeqCst);
@@ -2828,6 +2834,8 @@ impl Node {
         let gen = a.fence.generation;
         // Git access: its credential helper stops and its socket goes.
         self.git_helper_drop(t, job, gen);
+        // Its project's build caches may be evicted again.
+        self.project_cache_give_back(t.slot, job, gen);
         // Its output files and holder folder (§5.1, §5.2) go with it: the
         // journal has what was in them.
         self.forget_run_files(t, job, gen);

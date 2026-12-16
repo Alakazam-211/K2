@@ -1630,7 +1630,10 @@ async fn an_agent_may_not_resume_a_sidecar_saved_with_more_power() {
     assert_eq!(r.status, 200, "{}", r.body);
     // Primary now runs without skipping approvals; a stricter claude preset.
     restart_session(&ws.id);
+    let before = runs(&env, "claude").len();
     let strict = live_session_passport(&ws, &ws.id, "claude", &[]);
+    // Primary's own run is recorded before the count below is taken.
+    wait_run(&env, "claude", before);
     let preset = uuid::Uuid::new_v4().to_string();
     let label = unique("strict-claude-");
     {

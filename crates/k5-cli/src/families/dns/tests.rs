@@ -1,5 +1,5 @@
 use super::*;
-use k2_client::brand::PRODUCT_NAME;
+use k2_client::brand::{LOGIN_NAME, PRODUCT_NAME};
 
 fn source(file: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -97,7 +97,7 @@ fn the_verbs_print_what_the_shell_prints() {
     );
     assert_eq!(
         out(r#"{"zones":[]}"#, "list"),
-        format!("(no DNS zones)\nhint: add a zone in the {PRODUCT_NAME} Connect dashboard ({PUBLIC_SITE}), then delegate NS to {} \u{2014} agents cannot create zones\n", k2_client::hosts::NAMESERVERS.join(" / "))
+        format!("(no DNS zones)\nhint: add a zone in the {LOGIN_NAME} dashboard ({PUBLIC_SITE}), then delegate NS to {} \u{2014} agents cannot create zones\n", k2_client::hosts::NAMESERVERS.join(" / "))
     );
     assert_eq!(
         out(r#"{"zone":{"domain":"acme.example","records":[{"type":"MX","name":"@","ttl":0,"content":"mx.acme.example","priority":10,"id":"r1","managed_by":"k2"},{"type":"A","value":"1.2.3.4","prio":null,"priority":null,"ttl":null,"managed_by":"user"},"x"]}}"#, "records"),

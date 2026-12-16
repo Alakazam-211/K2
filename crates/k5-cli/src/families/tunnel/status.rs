@@ -13,7 +13,7 @@ use crate::out::{self, py};
 use crate::prelude::Closing;
 use crate::transport::{Call, Channel, Client, Error};
 use k2_client::hosts::{RELAY_HOST, ZONE, ZONE_SUFFIX};
-use k2_client::{cli_name, product_name};
+use k2_client::{cli_name, login_name};
 
 /// `raw=$(cli_request <endpoint>)`: the body as `$(…)` holds it, or the
 /// command's exit. `quiet`: its stderr goes to /dev/null.
@@ -204,7 +204,7 @@ pub fn status_reader(raw: &[u8]) -> Shown {
         Err(e) => return unread("Failed to parse tunnel status: ", &e),
     };
     let mut o = Out::default();
-    o.out(&format!("{} Connect tunnel", product_name!()));
+    o.out(&format!("{} tunnel", login_name!()));
     let r = status_lines(&d, &mut o);
     o.done(r)
 }
@@ -638,8 +638,8 @@ fn subdomain_lines(d: &Value, projects: &[u8], o: &mut Out) -> Result<Exit, Rais
     let primary = stripped(or(get(p, "primary"), ""), sub_line::PRIMARY)?;
     let targets = or_dict(get(p, "targets"));
     o.out(&format!(
-        "{} Connect subdomains (daemon routing map)",
-        product_name!()
+        "{} subdomains (daemon routing map)",
+        login_name!()
     ));
     if primary.is_empty() && !py::truthy(&targets) {
         o.out("  (empty \u{2014} the daemon has not learned a routing map yet;");

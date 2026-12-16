@@ -126,17 +126,18 @@ pub mod transport;
 
 /// The tests' view of the shell CLI in this brand: since 0.47.0 the copy
 /// every brand but k2 ships says the brand's words (`K2` its product, `k2`
-/// its command: `k2_brand::bridge::shell_words`), so a test that holds a
-/// line of the binary to the shell's holds it to the line as this brand's
-/// copy says it. Brand k2's: the text itself.
+/// its command, `K2 Connect` its sign-in's name:
+/// `k2_brand::bridge::shell_words_login`), so a test that holds a line of
+/// the binary to the shell's holds it to the line as this brand's copy
+/// says it. Brand k2's: the text itself.
 #[cfg(test)]
 pub(crate) mod shell_words {
-    use k2_client::brand::{CLI_NAME, PRODUCT_NAME};
+    use k2_client::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
 
     /// `text` (the shell's source, a line of it, or what it prints) as
     /// this brand's copy of the shell says it.
     pub fn of(text: &str) -> String {
-        k2_brand::bridge::shell_words(text, PRODUCT_NAME, CLI_NAME)
+        k2_brand::bridge::shell_words_login(text, PRODUCT_NAME, CLI_NAME, LOGIN_NAME)
     }
 
     /// `cli/src/<file>` as this brand's copy of the shell says it.

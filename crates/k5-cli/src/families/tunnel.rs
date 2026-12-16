@@ -62,7 +62,7 @@ use crate::prelude::{self, Closing};
 use crate::python;
 use crate::transport::{Call, Channel, Client, Error, Response};
 use k2_client::hosts::ZONE_SUFFIX;
-use k2_client::{cli_name, product_name};
+use k2_client::{cli_name, login_name};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read};
 
@@ -127,8 +127,8 @@ pub const FORGET_LINES: [&str; 3] = [
     ),
     concat!(
         "the certificate) and tells ",
-        product_name!(),
-        " Connect NOTHING \u{2014} the subdomain and whichever"
+        login_name!(),
+        " NOTHING \u{2014} the subdomain and whichever"
     ),
     "device holds it now are untouched. Re-run with --confirm.",
 ];
@@ -143,8 +143,8 @@ pub const RELEASE_NO_SUB: &str = "  - this device's tunnel identity is deleted";
 pub const RELEASE_REST: [&str; 6] = [
     concat!(
         "  - ",
-        product_name!(),
-        " Connect is told only if this device's tunnel is connected (it holds the name)"
+        login_name!(),
+        " is told only if this device's tunnel is connected (it holds the name)"
     ),
     "  - your ACCOUNT keeps the subdomain \u{2014} pair it on any device any time",
     concat!(
@@ -1049,11 +1049,11 @@ pub fn release_reader(raw: &[u8]) -> Shown {
         }
         if truthy(get(pairs, "upstreamReported")) {
             o.out(&format!(
-                "{} Connect recorded the release.",
-                product_name!()
+                "{} recorded the release.",
+                login_name!()
             ));
         } else if truthy(get(pairs, "queued")) {
-            o.out(&format!("{} Connect was unreachable; the release is queued and replays on the next daemon boot.", product_name!()));
+            o.out(&format!("{} was unreachable; the release is queued and replays on the next daemon boot.", login_name!()));
         }
         if let Some(note) = get(pairs, "note").filter(|n| py::truthy(n)) {
             o.out(&format!("Note: {}", py::str_of(note)));

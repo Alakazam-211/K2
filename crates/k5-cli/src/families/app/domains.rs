@@ -25,7 +25,7 @@ use crate::out::py as pyfmt;
 use crate::out::pylib::ops::py_eq;
 use crate::transport::encode::quote;
 use k2_client::hosts::{ZONE, ZONE_SUFFIX};
-use k2_client::{cli_name, product_name};
+use k2_client::{cli_name, login_name, product_name};
 
 /// The usage lines (exit 2).
 pub mod usage {
@@ -55,7 +55,7 @@ pub mod usage {
 pub const PAGE: &str = "app/domain";
 
 /// `"K2 Connect"`.
-const CONNECT: &str = concat!(product_name!(), " Connect");
+const CONNECT: &str = login_name!();
 /// `"(taken from --cmd service %s; k2 app label return to undo)"`.
 const TAKEN_TAIL: &str = concat!("; ", cli_name!(), " app label return to undo)");
 

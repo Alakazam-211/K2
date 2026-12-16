@@ -218,7 +218,8 @@ fn the_shell_s_arms_and_lines() {
     assert!(body.contains("    local sub=\"${1:-status}\"\n"));
     // The shell's names, whatever the brand.
     let k2 = |l: &str| {
-        l.replace(k2_client::brand::CLI_NAME, "k2")
+        l.replace(k2_client::brand::LOGIN_NAME, "K2 Connect")
+            .replace(k2_client::brand::CLI_NAME, "k2")
             .replace(k2_client::brand::PRODUCT_NAME, "K2")
     };
     let echo = |l: &str| format!("echo \"{}\" >&2", k2(l).replace('"', "\\\""));
@@ -477,7 +478,7 @@ fn the_small_readers() {
 #[test]
 fn the_status_reader() {
     let r = status::status_reader(br#"[]"#);
-    assert!(r.stdout.ends_with(" Connect tunnel\n"));
+    assert!(r.stdout.ends_with(&format!("{} tunnel\n", k2_client::brand::LOGIN_NAME)));
     assert!(r
         .stderr
         .ends_with("AttributeError: 'list' object has no attribute 'get'\n"));

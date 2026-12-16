@@ -82,7 +82,7 @@ pub const ACCOUNT_FILE: &str = "connect-account.json";
 /// The pairing's file in the K2 home.
 pub const TUNNEL_FILE: &str = "tunnel.json";
 /// The first line.
-pub const HEADING: &str = concat!(k2_client::product_name!(), " Connect account");
+pub const HEADING: &str = concat!(k2_client::login_name!(), " account");
 /// `token_set` when the daemon can't read its vault.
 pub const UNREADABLE: &str = concat!(
     "unknown (the ",

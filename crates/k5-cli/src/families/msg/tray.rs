@@ -55,7 +55,7 @@ use crate::out::{self, py};
 use crate::prelude::Closing;
 use crate::transport::encode::quote;
 use crate::transport::{Auth, Call, Client, Error, OwnCurl};
-use k2_client::{cli_name, product_name};
+use k2_client::{cli_name, login_name, product_name};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -134,8 +134,8 @@ pub fn wire_form(target: &str) -> String {
 pub fn teach_fs_auth() -> &'static str {
     concat!(
         "Error: staging a file onto the host requires an owner or ",
-        product_name!(),
-        " Connect user token.\n",
+        login_name!(),
+        " user token.\n",
         "In-cell agent passports cannot call /cli/fs/* for remote upload.\n",
         "Same-machine: ensure the daemon can read the path (loopback) so no upload is needed.\n",
         "Remote: run ",
@@ -1338,12 +1338,11 @@ fn delete_staged(client: &mut Client, staged: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k2_client::brand::{CLI_NAME, PRODUCT_NAME};
+    use k2_client::brand::{CLI_NAME, LOGIN_NAME};
 
     /// The default build's names, for a compare with the shell's source.
     fn shell(text: &str) -> String {
-        text.replace(&format!("{CLI_NAME} "), "k2 ")
-            .replace(&format!("{PRODUCT_NAME} Connect"), "K2 Connect")
+        text.replace(&format!("{CLI_NAME} "), "k2 ").replace(LOGIN_NAME, "K2 Connect")
     }
 
     #[test]

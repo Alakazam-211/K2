@@ -201,13 +201,15 @@ pub fn path_without_python3(scratch: &std::path::Path) -> String {
 
 /// `text` (the shell's source, a line of it, or what it prints) as this
 /// brand's copy of the shell says it: since 0.47.0 every brand but k2
-/// ships one in its own words (`K2` its product, `k2` its command:
-/// `k2_brand::bridge::shell_words`). Brand k2's: the text itself.
+/// ships one in its own words (`K2` its product, `k2` its command, `K2
+/// Connect` its sign-in's name: `k2_brand::bridge::shell_words_login`).
+/// Brand k2's: the text itself.
 pub fn shell_words(text: &str) -> String {
-    k2_brand::bridge::shell_words(
+    k2_brand::bridge::shell_words_login(
         text,
         k2_client::brand::PRODUCT_NAME,
         k2_client::brand::CLI_NAME,
+        k2_client::brand::LOGIN_NAME,
     )
 }
 

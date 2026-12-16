@@ -288,8 +288,9 @@ fn add_refresh_and_the_writes() {
     assert_eq!(
         read(r#"{"domains":["s",{"apex":"b","readOnly":1,"status":"held"}],"checked":false}"#, false, "refresh").stdout,
         format!(
-            "b                             {p}-hosted DNS (read-only: held on {z})\n  Read-only: held on {z} \u{2014} records serve, writes are refused (zone_readonly)\nnot checked: no {p} Connect tunnel token\n",
+            "b                             {p}-hosted DNS (read-only: held on {z})\n  Read-only: held on {z} \u{2014} records serve, writes are refused (zone_readonly)\nnot checked: no {l} tunnel token\n",
             p = k2_client::brand::PRODUCT_NAME,
+            l = k2_client::brand::LOGIN_NAME,
             z = ZONE
         )
     );

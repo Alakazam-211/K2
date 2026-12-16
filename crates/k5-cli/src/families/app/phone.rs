@@ -16,7 +16,7 @@ use crate::exit::Exit;
 use crate::families::{Raise, Shown};
 use crate::out::json::Value;
 use crate::transport::encode::quote;
-use k2_client::{cli_name, product_name};
+use k2_client::{cli_name, login_name, product_name};
 
 /// The usage lines (exit 2).
 pub mod usage {
@@ -494,8 +494,8 @@ pub fn pairing_lines(body: &[u8], o: &mut Out) -> Result<Exit, Raise> {
     if !py::truthy(&hosts) {
         o.line(concat!(
             "  host:     none (the App needs ",
-            product_name!(),
-            " Connect and its own label)"
+            login_name!(),
+            " and its own label)"
         ));
     }
     for x in py::iter(

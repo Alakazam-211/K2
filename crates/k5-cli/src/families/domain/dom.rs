@@ -599,7 +599,7 @@ fn read_into(o: &mut Out, raw: &str, as_json: bool, verb: &str) -> Result<Exit, 
 }
 
 /// `refresh`'s line when the server didn't ask the zone's host.
-const NO_TUNNEL_TOKEN: &str = concat!("no ", k2_client::product_name!(), " Connect tunnel token");
+const NO_TUNNEL_TOKEN: &str = concat!("no ", k2_client::login_name!(), " tunnel token");
 
 /// `list`'s second line when no domain is attached.
 const NO_DOMAINS_HINT: &str = concat!(

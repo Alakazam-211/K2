@@ -116,9 +116,14 @@ pub(crate) fn list_error_response(err: ListError) -> CliResponse {
     match err {
         ListError::Engine(hint) => error_response("502 Bad Gateway", "engine", &hint),
         ListError::Usage(hint) => error_response("400 Bad Request", "usage", &hint),
+        ListError::NotFound(hint) => error_response("404 Not Found", "not_found", &hint),
         ListError::UnknownFolder { requested, available } => {
+            // A mailbox can have hundreds of folders: the first 50, then a
+            // count (`folder list` has them all).
             let list = if available.is_empty() {
                 "(none visible)".to_string()
+            } else if available.len() > 50 {
+                format!("{} … (+{} more; {} mail folder list has them all)", available[..50].join(", "), available.len() - 50, CLI_NAME)
             } else {
                 available.join(", ")
             };
@@ -1627,6 +1632,22 @@ mod tests {
 
     fn body_json(resp: &CliResponse) -> serde_json::Value {
         serde_json::from_str(&resp.body).expect("valid JSON body")
+    }
+
+    #[test]
+    fn a_long_folder_list_in_an_error_is_cut_with_a_count() {
+        let available: Vec<String> = (0..60).map(|i| format!("Folder {i}")).collect();
+        let resp = list_error_response(ListError::UnknownFolder { requested: "Qoutes".into(), available });
+        let hint = body_json(&resp)["error"]["hint"].as_str().expect("hint").to_string();
+        assert!(hint.contains("Folder 49") && !hint.contains("Folder 50,"), "{hint}");
+        assert!(hint.contains("(+10 more"), "{hint}");
+    }
+
+    #[test]
+    fn a_missing_message_on_a_move_is_404_not_found() {
+        let resp = list_error_response(ListError::NotFound("gone".into()));
+        assert_eq!(resp.status, "404 Not Found");
+        assert_eq!(body_json(&resp)["error"]["code"], "not_found");
     }
 
     #[test]

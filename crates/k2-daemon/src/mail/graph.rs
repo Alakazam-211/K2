@@ -487,7 +487,8 @@ pub fn build_list_query(filter: &ListFilter, limit: usize) -> Vec<(&'static str,
     let search = filter.query.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if let Some(q) = search {
         // $search cannot coexist with $orderby/$filter (Graph rejects it).
-        pairs.push(("$search", format!("\"{}\"", q.replace('"', " "))));
+        // A quote or a backslash would end or escape the quoted phrase.
+        pairs.push(("$search", format!("\"{}\"", q.replace(['"', '\\'], " "))));
     } else {
         pairs.push(("$orderby", "receivedDateTime desc".to_string()));
         let mut clauses: Vec<String> = Vec::new();
@@ -555,8 +556,45 @@ struct GraphFolder {
 
 /// The folder tree reads at most this many folders…
 const FOLDER_TREE_MAX: usize = 1000;
-/// …and this many levels (the top is level 1).
+/// …this many levels (the top is level 1)…
 const FOLDER_TREE_DEPTH: usize = 10;
+/// …and this many pages (requests) in all, so a reply that keeps sending
+/// a next link can't keep K5 asking.
+const FOLDER_TREE_PAGES: usize = 200;
+
+/// The folder tree as read: every folder K5 saw, and why the list is
+/// short when it is (`None` = every folder of the mailbox was read). A
+/// short list never stands in for the whole: a name found in it may not
+/// be the only folder by that name ([`match_folder`] refuses it).
+#[derive(Debug, Default)]
+struct FolderTree {
+    folders: Vec<GraphFolder>,
+    incomplete: Option<String>,
+}
+
+impl FolderTree {
+    /// Keep the first reason the list is short.
+    fn short(&mut self, why: impl Into<String>) {
+        if self.incomplete.is_none() {
+            self.incomplete = Some(why.into());
+        }
+    }
+}
+
+/// A next link Graph sent may be followed only when it is on the Graph
+/// base itself: same scheme, host (any case) and port, under its path.
+/// Anything else (another host, userinfo, a bad URL) is not followed.
+fn on_graph_base(link: &str, base: &str) -> bool {
+    let (Ok(l), Ok(b)) = (url::Url::parse(link), url::Url::parse(base)) else {
+        return false;
+    };
+    l.scheme() == b.scheme()
+        && l.username().is_empty()
+        && l.password().is_none()
+        && l.host_str().map(str::to_ascii_lowercase) == b.host_str().map(str::to_ascii_lowercase)
+        && l.port_or_known_default() == b.port_or_known_default()
+        && l.path().starts_with(&format!("{}/", b.path().trim_end_matches('/')))
+}
 /// `$select` for a folder page: enough to resolve and to walk down.
 const FOLDER_SELECT: &str = "id,displayName,childFolderCount";
 
@@ -574,33 +612,56 @@ fn tidy_path(want: &str) -> String {
 
 /// Resolve a typed folder name against the tree. Pure.
 ///
-/// The whole path first (`Inbox/Quotes`), then the display name alone
-/// (`Quotes`), exact and any case. One match → its index; two or more →
-/// [`ListError::Usage`] naming each by path (the person picks one); none →
-/// [`ListError::UnknownFolder`] listing every path.
-fn match_folder(tree: &[GraphFolder], want: &str) -> Result<usize, ListError> {
+/// A folder id as is, then the whole path (`Inbox/Quotes`, exact or with
+/// the spaces around each `/` tidied on both sides), then the display
+/// name alone (`Quotes`), exact and any case. One match → its index; two
+/// or more → [`ListError::Usage`] naming each by path (the person picks
+/// one); none → [`ListError::UnknownFolder`] listing every path.
+///
+/// When the tree is short ([`FolderTree::incomplete`]) a name alone is
+/// never trusted: a folder by that name may be among the ones not read,
+/// so the answer is a usage error asking for the path (an id or a whole
+/// path is still unique and still resolves).
+fn match_folder(tree: &FolderTree, want: &str) -> Result<usize, ListError> {
+    let f = &tree.folders;
+    let typed = want.trim();
+    if let Some(i) = f.iter().position(|x| x.id == typed) {
+        return Ok(i);
+    }
     let wanted = tidy_path(want);
-    let by_path: Vec<usize> = (0..tree.len()).filter(|&i| same_name(&tree[i].path, &wanted)).collect();
-    let hits = if by_path.is_empty() {
-        (0..tree.len()).filter(|&i| same_name(&tree[i].name, wanted.as_str())).collect()
-    } else {
+    let by_path: Vec<usize> = (0..f.len())
+        .filter(|&i| same_name(&f[i].path, typed) || same_name(&tidy_path(&f[i].path), &wanted))
+        .collect();
+    let by_path_found = !by_path.is_empty();
+    let hits = if by_path_found {
         by_path
+    } else {
+        (0..f.len()).filter(|&i| same_name(&f[i].name, typed) || same_name(&f[i].name, &wanted)).collect()
     };
-    match hits.as_slice() {
-        [one] => Ok(*one),
-        [] => Err(ListError::UnknownFolder {
-            requested: want.trim().to_string(),
-            available: tree.iter().map(|f| f.path.clone()).collect(),
+    let paths = |hits: &[usize]| hits.iter().map(|&i| f[i].path.as_str()).collect::<Vec<_>>();
+    match (hits.as_slice(), &tree.incomplete) {
+        ([one], _) if by_path_found => Ok(*one),
+        ([one], None) => Ok(*one),
+        ([], None) => Err(ListError::UnknownFolder {
+            requested: typed.to_string(),
+            available: f.iter().map(|x| x.path.clone()).collect(),
         }),
-        many => {
-            let paths: Vec<&str> = many.iter().map(|&i| tree[i].path.as_str()).collect();
-            Err(ListError::Usage(format!(
-                "more than one folder is named '{}': {} — name one by its path, e.g. \"{}\"",
-                want.trim(),
-                paths.join(", "),
-                paths[0]
-            )))
-        }
+        ([], Some(why)) => Err(ListError::Usage(format!(
+            "no folder '{typed}' among the {} folders K5 could read, and that list is not the whole mailbox ({why}). \
+             Name the folder by its whole path, e.g. \"Inbox/{typed}\".",
+            f.len()
+        ))),
+        (some, Some(why)) if !by_path_found => Err(ListError::Usage(format!(
+            "K5 couldn't read every folder of this mailbox ({why}), so it can't tell that '{typed}' is the only \
+             folder by that name (found: {}). Name it by its whole path, e.g. \"{}\".",
+            paths(some).join(", "),
+            paths(some)[0]
+        ))),
+        (many, _) => Err(ListError::Usage(format!(
+            "more than one folder is named '{typed}': {} — name one by its path, e.g. \"{}\"",
+            paths(many).join(", "),
+            paths(many)[0]
+        ))),
     }
 }
 
@@ -900,7 +961,7 @@ impl GraphBackend {
         };
         let tree = self.folder_tree()?;
         let i = match_folder(&tree, name)?;
-        Ok((tree[i].id.clone(), tree[i].path.clone()))
+        Ok((tree.folders[i].id.clone(), tree.folders[i].path.clone()))
     }
 
     /// Every mail folder, nested ones too, parents before their children
@@ -908,10 +969,16 @@ impl GraphBackend {
     /// `childFolders` when it has any, following `@odata.nextLink` (only on
     /// the Graph base: a reply never steers K5 to another host). At most
     /// [`FOLDER_TREE_MAX`] folders and [`FOLDER_TREE_DEPTH`] levels.
-    fn folder_tree(&self) -> Result<Vec<GraphFolder>, ListError> {
-        let mut out = Vec::new();
-        self.collect_folders(&Self::url("/me/mailFolders"), "", 1, &mut out)?;
-        Ok(out)
+    /// A page Graph refuses (404 on a child list), a page that isn't a
+    /// folder list, a folder without an id or name, a next link that
+    /// isn't on the Graph base or was seen before, and the limits all
+    /// leave the list short ([`FolderTree::incomplete`]), never an error
+    /// of their own; a transport or other HTTP error is one.
+    fn folder_tree(&self) -> Result<FolderTree, ListError> {
+        let mut tree = FolderTree::default();
+        let mut seen = std::collections::HashSet::new();
+        self.collect_folders(&Self::url("/me/mailFolders"), "", 1, &mut tree, &mut seen)?;
+        Ok(tree)
     }
 
     /// The every-folder search (`MailFolder::All`): `/me/messages` spans
@@ -927,19 +994,20 @@ impl GraphBackend {
         }
         let url = with_query(&Self::url("/me/messages"), &pairs);
         let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
+        // A 404 here is a failed search, never "nothing found".
         let v = self
             .json_ok(resp, "search messages")
             .map_err(ListError::Engine)?
-            .unwrap_or(serde_json::Value::Null);
+            .ok_or_else(|| ListError::Engine("graph search messages: HTTP 404 (Microsoft 365 answered not found)".to_string()))?;
         let mut out = parse_message_list(&v);
-        if out.iter().any(|s| s.folder.is_some()) {
-            let tree = self.folder_tree()?;
-            for s in &mut out {
-                s.folder = s
-                    .folder
-                    .take()
-                    .and_then(|id| tree.iter().find(|f| f.id == id).map(|f| f.path.clone()));
-            }
+        if out.is_empty() {
+            return Ok(out);
+        }
+        // Every result names its folder; one K5 can't find says so.
+        let tree = self.folder_tree()?;
+        for s in &mut out {
+            let found = s.folder.take().and_then(|id| tree.folders.iter().find(|f| f.id == id).map(|f| f.path.clone()));
+            s.folder = Some(found.unwrap_or_else(|| crate::mail::email_summary::FOLDER_NOT_FOUND.to_string()));
         }
         Ok(out)
     }
@@ -949,44 +1017,74 @@ impl GraphBackend {
         first: &str,
         parent: &str,
         depth: usize,
-        out: &mut Vec<GraphFolder>,
+        tree: &mut FolderTree,
+        seen: &mut std::collections::HashSet<String>,
     ) -> Result<(), ListError> {
         let pairs = [("$top", "100".to_string()), ("$select", FOLDER_SELECT.to_string())];
         let mut next = Some(with_query(first, &pairs));
         while let Some(url) = next.take() {
-            if out.len() >= FOLDER_TREE_MAX {
+            if tree.folders.len() >= FOLDER_TREE_MAX {
+                tree.short(format!("more than {FOLDER_TREE_MAX} folders"));
+                return Ok(());
+            }
+            // `seen` holds every page asked for: a page asked again is a
+            // loop, and its size caps the requests.
+            if seen.len() >= FOLDER_TREE_PAGES {
+                tree.short(format!("more than {FOLDER_TREE_PAGES} pages of folders"));
+                return Ok(());
+            }
+            if !seen.insert(url.clone()) {
+                tree.short("Microsoft 365 sent the same next page twice");
                 return Ok(());
             }
             let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
-            let v = self
-                .json_ok(resp, "list folders")
-                .map_err(ListError::Engine)?
-                .unwrap_or(serde_json::Value::Null);
-            let page = v.get("value").and_then(|a| a.as_array()).cloned().unwrap_or_default();
-            for f in &page {
-                if out.len() >= FOLDER_TREE_MAX {
+            let Some(v) = self.json_ok(resp, "list folders").map_err(ListError::Engine)? else {
+                tree.short(if parent.is_empty() {
+                    "the folder list answered not found".to_string()
+                } else {
+                    format!("the folders inside '{parent}' answered not found")
+                });
+                return Ok(());
+            };
+            let Some(page) = v.get("value").and_then(|a| a.as_array()) else {
+                tree.short("a page of folders had no folder list");
+                return Ok(());
+            };
+            for f in page {
+                if tree.folders.len() >= FOLDER_TREE_MAX {
+                    tree.short(format!("more than {FOLDER_TREE_MAX} folders"));
                     return Ok(());
                 }
                 let (Some(id), Some(name)) = (
                     f.get("id").and_then(|s| s.as_str()).filter(|s| !s.is_empty()),
-                    f.get("displayName").and_then(|s| s.as_str()),
+                    f.get("displayName").and_then(|s| s.as_str()).filter(|s| !s.trim().is_empty()),
                 ) else {
+                    tree.short("a folder came without an id or a name");
                     continue;
                 };
+                if tree.folders.iter().any(|x| x.id == id) {
+                    tree.short("a folder came twice");
+                    continue;
+                }
                 let path = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
-                out.push(GraphFolder { id: id.to_string(), name: name.to_string(), path: path.clone() });
+                tree.folders.push(GraphFolder { id: id.to_string(), name: name.to_string(), path: path.clone() });
                 let kids = f.get("childFolderCount").and_then(|n| n.as_u64()).unwrap_or(0);
-                if kids > 0 && depth < FOLDER_TREE_DEPTH {
-                    let child = Self::url(&format!("/me/mailFolders/{}/childFolders", path_encode(id)));
-                    self.collect_folders(&child, &path, depth + 1, out)?;
+                if kids > 0 {
+                    if depth < FOLDER_TREE_DEPTH {
+                        let child = Self::url(&format!("/me/mailFolders/{}/childFolders", path_encode(id)));
+                        self.collect_folders(&child, &path, depth + 1, tree, seen)?;
+                    } else {
+                        tree.short(format!("folders nested deeper than {FOLDER_TREE_DEPTH} levels"));
+                    }
                 }
             }
-            let base = graph_base();
-            next = v
-                .get("@odata.nextLink")
-                .and_then(|s| s.as_str())
-                .filter(|link| link.starts_with(&format!("{base}/")))
-                .map(str::to_string);
+            if let Some(link) = v.get("@odata.nextLink").and_then(|s| s.as_str()) {
+                if on_graph_base(link, &graph_base()) {
+                    next = Some(link.to_string());
+                } else {
+                    tree.short("a next page of folders was not on Microsoft Graph and was not followed");
+                }
+            }
         }
         Ok(())
     }
@@ -994,11 +1092,36 @@ impl GraphBackend {
     /// The shared move implementation (move/archive/trash). `dest_id` is a
     /// well-known id or a resolved folder id; the outcome carries a
     /// human-facing label. NEVER an HTTP DELETE.
-    fn move_to(&self, graph_id: &str, dest_id: &str, label: &str) -> Result<ManageOutcome, ListError> {
+    ///
+    /// A 404 is never a success, and the move is never sent again: when
+    /// the destination was a folder the person named (`typed`) and the
+    /// folder list no longer has it, the folder is gone (the uniform
+    /// unknown-folder error, naming it as typed); otherwise the message is
+    /// ([`ListError::NotFound`]).
+    fn move_to(
+        &self,
+        graph_id: &str,
+        dest_id: &str,
+        label: &str,
+        typed: Option<&str>,
+    ) -> Result<ManageOutcome, ListError> {
         let url = Self::url(&format!("/me/messages/{}/move", path_encode(graph_id)));
         let body = serde_json::json!({ "destinationId": dest_id });
         let resp = self.send(GraphMethod::Post, &url, Some(&body)).map_err(ListError::Engine)?;
-        self.json_ok(resp, "move message").map_err(ListError::Engine)?;
+        if self.json_ok(resp, "move message").map_err(ListError::Engine)?.is_none() {
+            if let Some(typed) = typed {
+                let tree = self.folder_tree()?;
+                if !tree.folders.iter().any(|f| f.id == dest_id) {
+                    return Err(ListError::UnknownFolder {
+                        requested: typed.trim().to_string(),
+                        available: tree.folders.into_iter().map(|f| f.path).collect(),
+                    });
+                }
+            }
+            return Err(ListError::NotFound(format!(
+                "nothing was moved: Microsoft 365 has no such message any more (moved or deleted), or no folder '{label}'"
+            )));
+        }
         Ok(ManageOutcome { folder: Some(label.to_string()), ..Default::default() })
     }
 
@@ -1370,14 +1493,16 @@ impl ReadBackend for GraphBackend {
         let url = with_query(&base, &build_list_query(filter, limit));
         let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
         match self.json_ok(resp, "list messages").map_err(ListError::Engine)? {
-            Some(v) => Ok(parse_message_list(&v)),
+            // A one-folder read names no folder (a raw folder id never
+            // rides it, whatever Graph sent).
+            Some(v) => Ok(parse_message_list(&v).into_iter().map(|s| EmailSummary { folder: None, ..s }).collect()),
             None => {
                 // 404: the folder went away since it was looked up (or a
                 // well-known one this mailbox lacks). Teach with the real
                 // folders, naming the folder as it was asked for.
                 let available = self
                     .folder_tree()
-                    .map(|t| t.into_iter().map(|f| f.path).collect())
+                    .map(|t| t.folders.into_iter().map(|f| f.path).collect())
                     .unwrap_or_default();
                 let requested = match &filter.folder {
                     MailFolder::Named(n) => n.trim().to_string(),
@@ -1441,14 +1566,20 @@ impl ManageBackend for GraphBackend {
         let graph_id = decode_graph_email_id(email_id)
             .ok_or_else(|| ListError::Engine(format!("malformed graph message token '{email_id}'")))?;
         let (dest_id, label) = self.resolve_folder_id(dest)?;
-        self.move_to(graph_id, &dest_id, &label)
+        // Only a folder the person made was looked up (a well-known one
+        // keeps its own id).
+        let typed = match dest {
+            MailFolder::Named(n) if well_known_id(dest).is_none() => Some(n.as_str()),
+            _ => None,
+        };
+        self.move_to(graph_id, &dest_id, &label, typed)
     }
 
     fn archive_message(&self, account_id: &str, email_id: &str) -> Result<ManageOutcome, ListError> {
         self.check_handle(account_id)?;
         let graph_id = decode_graph_email_id(email_id)
             .ok_or_else(|| ListError::Engine(format!("malformed graph message token '{email_id}'")))?;
-        self.move_to(graph_id, "archive", "archive")
+        self.move_to(graph_id, "archive", "archive", None)
     }
 
     fn trash_message(&self, account_id: &str, email_id: &str) -> Result<ManageOutcome, ListError> {
@@ -1456,7 +1587,7 @@ impl ManageBackend for GraphBackend {
         let graph_id = decode_graph_email_id(email_id)
             .ok_or_else(|| ListError::Engine(format!("malformed graph message token '{email_id}'")))?;
         // DELETE = MOVE to Deleted Items. NEVER a hard DELETE /messages/{id}.
-        self.move_to(graph_id, "deleteditems", "deleteditems")
+        self.move_to(graph_id, "deleteditems", "deleteditems", None)
     }
 
     fn set_flags(
@@ -1484,12 +1615,31 @@ impl ManageBackend for GraphBackend {
 
     fn folder_rename(&self, account_id: &str, from: &str, to: &str) -> Result<(), ListError> {
         self.check_handle(account_id)?;
+        // A well-known name means Microsoft 365's own folder (as read and
+        // move take it), never a folder of the person's that shares the
+        // word: those aren't renamed, and no lookup is made.
+        if let Some(id) = well_known_folder(from) {
+            return Err(ListError::Usage(format!(
+                "'{}' is one of Microsoft 365's own folders ({id}); K5 renames only folders you made. \
+                 To rename a folder of yours with that name, give its path (e.g. \"Projects/{}\").",
+                from.trim(),
+                from.trim()
+            )));
+        }
         let tree = self.folder_tree()?;
-        let id = tree[match_folder(&tree, from)?].id.clone();
+        let id = tree.folders[match_folder(&tree, from)?].id.clone();
         let url = Self::url(&format!("/me/mailFolders/{}", path_encode(&id)));
         let body = serde_json::json!({ "displayName": to });
         let resp = self.send(GraphMethod::Patch, &url, Some(&body)).map_err(ListError::Engine)?;
-        self.json_ok(resp, "rename folder").map_err(ListError::Engine)?;
+        if self.json_ok(resp, "rename folder").map_err(ListError::Engine)?.is_none() {
+            // Gone since it was looked up: nothing was renamed, and the
+            // rename is not sent again.
+            let now = self.folder_tree()?;
+            return Err(ListError::UnknownFolder {
+                requested: from.trim().to_string(),
+                available: now.folders.into_iter().map(|f| f.path).collect(),
+            });
+        }
         Ok(())
     }
 
@@ -1498,7 +1648,7 @@ impl ManageBackend for GraphBackend {
     fn folder_list(&self, account_id: &str) -> Result<Vec<String>, String> {
         self.check_handle(account_id)?;
         let tree = self.folder_tree().map_err(|e| e.to_string())?;
-        Ok(tree.into_iter().map(|f| f.path).collect())
+        Ok(tree.folders.into_iter().map(|f| f.path).collect())
     }
 }
 
@@ -1663,6 +1813,11 @@ mod tests {
         assert!(!keys.contains(&"$filter"), "no $filter with $search: {keys:?}");
         let search = pairs.iter().find(|(k, _)| *k == "$search").map(|(_, v)| v).unwrap();
         assert_eq!(search, "\"invoice  q1 \"", "quotes neutralized, wrapped: {search}");
+        // A trailing backslash can't escape the closing quote.
+        let f = ListFilter { query: Some("path\\".to_string()), ..Default::default() };
+        let pairs = build_list_query(&f, 10);
+        let search = pairs.iter().find(|(k, _)| *k == "$search").map(|(_, v)| v).unwrap();
+        assert_eq!(search, "\"path \"", "{search}");
     }
 
     #[test]
@@ -2359,7 +2514,8 @@ mod tests {
         let err = be
             .list_inbox("row-1", &ListFilter { folder: MailFolder::Named("Quotes".into()), ..Default::default() }, 5)
             .expect_err("not followed");
-        assert!(matches!(err, ListError::UnknownFolder { .. }), "{err:?}");
+        // The list is short, so it isn't offered as the whole mailbox.
+        assert!(matches!(&err, ListError::Usage(h) if h.contains("not the whole mailbox")), "{err:?}");
         assert_eq!(mock.seen().len(), 1);
     }
 
@@ -2450,5 +2606,183 @@ mod tests {
         let err = be.move_message("row-1", "graph:AAA", &MailFolder::All).expect_err("not a destination");
         assert!(matches!(err, ListError::Usage(_)), "{err:?}");
         assert!(mock.seen().is_empty());
+    }
+
+    // ── review fixes: a write never claims success it didn't have, and
+    //    a short folder list never picks a destination ──
+
+    /// No write request among what the mock saw.
+    fn no_write(mock: &MockGraph) -> bool {
+        mock.seen().iter().all(|s| s.method == GraphMethod::Get)
+    }
+
+    #[test]
+    fn a_move_to_a_folder_gone_since_the_lookup_fails_naming_it_as_typed() {
+        let tree = folder_page(&[("ID-INBOX", "Inbox", 0), ("ID-Q", "Quotes", 0)]);
+        let after = folder_page(&[("ID-INBOX", "Inbox", 0)]);
+        let gone = r#"{"error":{"code":"ErrorItemNotFound","message":"not found"}}"#;
+        let mock = MockGraph::new(vec![(200, None, &tree), (404, None, gone), (200, None, &after)]);
+        let be = backend(mock.clone());
+        let err = be.move_message("row-1", "graph:AAA", &MailFolder::Named("quotes".into())).expect_err("404 is no move");
+        let text = err.to_string();
+        assert!(text.contains("'quotes'") && text.contains("Inbox"), "{text}");
+        let posts = mock.seen().iter().filter(|s| s.method == GraphMethod::Post).count();
+        assert_eq!(posts, 1, "the move is never sent again");
+    }
+
+    #[test]
+    fn a_move_of_a_message_gone_meanwhile_fails() {
+        let tree = folder_page(&[("ID-Q", "Quotes", 0)]);
+        let gone = r#"{"error":{"code":"ErrorItemNotFound","message":"not found"}}"#;
+        let mock = MockGraph::new(vec![(200, None, &tree), (404, None, gone), (200, None, &tree)]);
+        let be = backend(mock.clone());
+        let err = be.move_message("row-1", "graph:AAA", &MailFolder::Named("Quotes".into())).expect_err("404 is no move");
+        assert!(err.to_string().contains("no such message"), "{err}");
+        // A well-known destination: the same, with no folder lookup.
+        let mock = MockGraph::new(vec![(404, None, gone)]);
+        let be = backend(mock.clone());
+        assert!(be.archive_message("row-1", "graph:AAA").is_err());
+        assert_eq!(mock.seen().len(), 1);
+    }
+
+    #[test]
+    fn a_rename_of_a_folder_gone_since_the_lookup_fails() {
+        let tree = folder_page(&[("ID-INBOX", "Inbox", 0), ("ID-Q", "Quotes", 0)]);
+        let after = folder_page(&[("ID-INBOX", "Inbox", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &tree), (404, None, "{}"), (200, None, &after)]);
+        let be = backend(mock.clone());
+        let err = be.folder_rename("row-1", "Quotes", "Offers").expect_err("404 is no rename");
+        let text = err.to_string();
+        assert!(text.contains("'Quotes'") && text.contains("Inbox"), "{text}");
+        let patches = mock.seen().iter().filter(|s| s.method == GraphMethod::Patch).count();
+        assert_eq!(patches, 1, "the rename is never sent again");
+    }
+
+    #[test]
+    fn an_every_folder_search_answered_404_is_a_failed_search() {
+        let mock = MockGraph::new(vec![(404, None, "{}")]);
+        let be = backend(mock);
+        let f = ListFilter { query: Some("quote".into()), folder: MailFolder::All, ..Default::default() };
+        assert!(be.list_inbox("row-1", &f, 10).is_err(), "not zero hits");
+    }
+
+    #[test]
+    fn overflow_hiding_a_second_folder_by_the_name_is_no_rename() {
+        // 1000 folders read (the limit), the last named Quotes; another
+        // Quotes sits on the next page, unread.
+        let mut first: Vec<(String, String, u32)> = (0..999).map(|i| (format!("ID-{i}"), format!("F{i}"), 0)).collect();
+        first.push(("ID-Q1".into(), "Quotes".into(), 0));
+        let value: Vec<serde_json::Value> = first
+            .iter()
+            .map(|(id, n, k)| serde_json::json!({"id": id, "displayName": n, "childFolderCount": k}))
+            .collect();
+        let page1 = serde_json::json!({ "value": value, "@odata.nextLink": format!("{}/me/mailFolders?$skiptoken=P2", graph_base()) }).to_string();
+        let mock = MockGraph::new(vec![(200, None, &page1)]);
+        let be = backend(mock.clone());
+        let err = be.folder_rename("row-1", "Quotes", "Offers").expect_err("not proven unique");
+        assert!(err.to_string().contains("Inbox/Quotes") || err.to_string().contains("whole path"), "{err}");
+        assert!(no_write(&mock), "{:?}", mock.seen());
+        let mock = MockGraph::new(vec![(200, None, &page1)]);
+        let be = backend(mock.clone());
+        assert!(be.move_message("row-1", "graph:AAA", &MailFolder::Named("Quotes".into())).is_err());
+        assert!(no_write(&mock), "{:?}", mock.seen());
+    }
+
+    #[test]
+    fn a_missing_child_page_is_no_move_by_name_but_a_whole_path_still_moves() {
+        let top = folder_page(&[("ID-INBOX", "Inbox", 1), ("ID-ARCH", "Archive", 1)]);
+        let arch = folder_page(&[("ID-QA", "Quotes", 0)]);
+        // Inbox's children answer 404: a Quotes there could be unread.
+        let mock = MockGraph::new(vec![(200, None, &top), (404, None, "{}"), (200, None, &arch)]);
+        let be = backend(mock.clone());
+        assert!(be.move_message("row-1", "graph:AAA", &MailFolder::Named("Quotes".into())).is_err());
+        assert!(no_write(&mock), "{:?}", mock.seen());
+        let mock = MockGraph::new(vec![(200, None, &top), (404, None, "{}"), (200, None, &arch), (200, None, "{}")]);
+        let be = backend(mock.clone());
+        be.move_message("row-1", "graph:AAA", &MailFolder::Named("Archive/Quotes".into())).expect("a whole path is unique");
+        assert_eq!(mock.seen()[3].body.as_ref().unwrap()["destinationId"], "ID-QA");
+    }
+
+    #[test]
+    fn an_empty_page_that_repeats_its_next_link_ends_and_writes_nothing() {
+        let link = format!("{}/me/mailFolders?$skiptoken=SAME", graph_base());
+        let page = serde_json::json!({ "value": [], "@odata.nextLink": link }).to_string();
+        // Two scripted replies: a third request would run the mock dry.
+        let mock = MockGraph::new(vec![(200, None, &page), (200, None, &page)]);
+        let be = backend(mock.clone());
+        assert!(be.folder_rename("row-1", "Quotes", "Offers").is_err());
+        assert!(no_write(&mock));
+        assert_eq!(mock.seen().len(), 2);
+    }
+
+    #[test]
+    fn new_next_links_forever_stop_at_the_page_cap() {
+        let pages: Vec<String> = (0..400)
+            .map(|i| {
+                serde_json::json!({ "value": [], "@odata.nextLink": format!("{}/me/mailFolders?$skiptoken=T{i}", graph_base()) })
+                    .to_string()
+            })
+            .collect();
+        let mock = MockGraph::new(pages.iter().map(|p| (200, None, p.as_str())).collect());
+        let be = backend(mock.clone());
+        assert!(be.folder_rename("row-1", "Quotes", "Offers").is_err());
+        assert!(no_write(&mock));
+        assert!(mock.seen().len() <= 200, "{} requests", mock.seen().len());
+    }
+
+    #[test]
+    fn a_well_known_name_is_never_renamed_even_beside_a_custom_folder_of_that_name() {
+        // "Sent" is Microsoft 365's own Sent Items; a custom Projects/Sent
+        // shares the word. No lookup, no PATCH.
+        let mock = MockGraph::new(vec![]);
+        let be = backend(mock.clone());
+        assert!(be.folder_rename("row-1", "Sent", "Old sent").is_err());
+        assert!(mock.seen().is_empty(), "{:?}", mock.seen());
+        // The custom one by its path is renamed.
+        let top = folder_page(&[("ID-SENT", "Sent Items", 0), ("ID-P", "Projects", 1)]);
+        let kids = folder_page(&[("ID-PS", "Sent", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &top), (200, None, &kids), (200, None, "{}")]);
+        let be = backend(mock.clone());
+        be.folder_rename("row-1", "Projects/Sent", "Shipped").expect("rename");
+        assert!(mock.seen()[2].url.ends_with("/me/mailFolders/ID-PS"), "{}", mock.seen()[2].url);
+    }
+
+    #[test]
+    fn an_every_folder_result_in_a_folder_not_listed_says_so() {
+        let found = r#"{"value":[
+            {"id":"M1","subject":"Quote","receivedDateTime":"2026-12-01T10:00:00Z","isRead":false,
+             "parentFolderId":"ID-HIDDEN","from":{"emailAddress":{"address":"a@example.net"}}}]}"#;
+        let top = folder_page(&[("ID-INBOX", "Inbox", 0)]);
+        let mock = MockGraph::new(vec![(200, None, found), (200, None, &top)]);
+        let be = backend(mock);
+        let f = ListFilter { query: Some("quote".into()), folder: MailFolder::All, ..Default::default() };
+        let out = be.list_inbox("row-1", &f, 10).expect("search");
+        assert_eq!(out[0].folder.as_deref(), Some("(folder not found)"));
+    }
+
+    #[test]
+    fn next_links_are_followed_only_on_the_graph_base() {
+        let base = "https://graph.microsoft.com/v1.0";
+        assert!(on_graph_base("https://graph.microsoft.com/v1.0/me/mailFolders?$skiptoken=1", base));
+        assert!(on_graph_base("https://GRAPH.microsoft.com:443/v1.0/me/mailFolders?x=1", base));
+        assert!(!on_graph_base("https://graph.microsoft.com.evil.example/v1.0/me", base));
+        assert!(!on_graph_base("https://user@graph.microsoft.com/v1.0/me", base));
+        assert!(!on_graph_base("https://graph.microsoft.com/beta/me", base));
+        assert!(!on_graph_base("http://graph.microsoft.com/v1.0/me", base));
+        assert!(!on_graph_base("not a url", base));
+    }
+
+    #[test]
+    fn a_folder_matches_by_id_and_by_a_path_with_spaces_around_its_slash() {
+        let tree = FolderTree {
+            folders: vec![
+                GraphFolder { id: "ID-S".into(), name: "Sales / Quotes".into(), path: "Sales / Quotes".into() },
+                GraphFolder { id: "ID-I".into(), name: "Inbox".into(), path: "Inbox".into() },
+            ],
+            incomplete: None,
+        };
+        assert_eq!(match_folder(&tree, "ID-I").expect("by id"), 1);
+        assert_eq!(match_folder(&tree, "Sales / Quotes").expect("as listed"), 0);
+        assert_eq!(match_folder(&tree, "sales/quotes").expect("tidied"), 0);
     }
 }

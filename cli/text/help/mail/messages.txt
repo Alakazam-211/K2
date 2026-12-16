@@ -21,11 +21,12 @@ FLAGS
                          if the range would be longer.
   --before <date>        Only mail before <date> (same date forms as --since)
   --folder <name>        Read a mailbox OTHER than the Inbox (case-insensitive;
-                         a folder inside another one by its name or its path,
-                         e.g. "Inbox/Quotes"; an unknown name lists the folders
-                         that DO exist; a name two folders share asks for the path)
+                         an unknown name lists the folders that DO exist).
+                         Microsoft 365: a folder inside another one by its name
+                         or its path, e.g. "Inbox/Quotes"; a name two folders
+                         share asks for the path
   --junk                 Read the Junk/Spam folder (shorthand for --folder)
-  --query <text>         Match subject AND body. Searches EVERY folder unless
+  --query <text>         Match the subject or the body. Searches EVERY folder unless
                          --folder/--junk narrows it (linked IMAP: the server's
                          All Mail folder when it has one, else the Inbox); each
                          result names its folder (" · in Inbox/Quotes")

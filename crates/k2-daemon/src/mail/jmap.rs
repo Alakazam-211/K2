@@ -2304,7 +2304,7 @@ impl StalwartClient {
     /// the service account is an ADMIN-role principal (verified
     /// end-to-end on v0.16.10: Mailbox/query, Email/query|get|set,
     /// Identity/get, EmailSubmission/set).
-    fn mail_call(
+    pub(crate) fn mail_call(
         &self,
         account_id: &str,
         method: &str,
@@ -2725,27 +2725,6 @@ impl StalwartClient {
             account_id,
             "Email/get",
             serde_json::json!({ "ids": ids, "properties": SUMMARY_PROPERTIES }),
-        )?;
-        parse_email_summaries(&args)
-    }
-
-    /// [`Self::email_get_summaries`] plus `mailboxIds`, for the every-folder
-    /// search: each summary's `folder` is the id of its first mailbox (by
-    /// id order), which the caller turns into a name.
-    pub fn email_get_summaries_with_mailbox(
-        &self,
-        account_id: &str,
-        ids: &[String],
-    ) -> Result<Vec<EmailSummary>, String> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut props: Vec<&str> = SUMMARY_PROPERTIES.to_vec();
-        props.push("mailboxIds");
-        let args = self.mail_call(
-            account_id,
-            "Email/get",
-            serde_json::json!({ "ids": ids, "properties": props }),
         )?;
         parse_email_summaries(&args)
     }
@@ -3880,7 +3859,7 @@ const REFS_PROP: &str = "header:References:asText";
 /// Envelope-only properties for the summaries list — deliberately no
 /// body/bodyValues entries (summaries never carry untrusted body
 /// content, and never pay body transfer costs).
-const SUMMARY_PROPERTIES: [&str; 8] = [
+pub(crate) const SUMMARY_PROPERTIES: [&str; 8] = [
     "id",
     "threadId",
     "from",
@@ -3935,24 +3914,8 @@ pub struct EmailChanges {
     pub created: Vec<String>,
 }
 
-/// Envelope-level view of one message (the summaries list + the wait
-/// loop's match candidates).
-#[derive(Debug, Clone)]
-pub struct EmailSummary {
-    pub id: String,
-    pub thread_id: Option<String>,
-    pub from: Vec<MailAddr>,
-    pub to: Vec<MailAddr>,
-    pub subject: String,
-    /// RFC 8621 `receivedAt` (UTCDate, always `Z`).
-    pub received_at: String,
-    pub unread: bool,
-    pub has_attachment: bool,
-    /// The folder it was found in, set only by the every-folder search
-    /// (`MailFolder::All`, 0.47.6): a path (`Inbox/Quotes`) or a mailbox
-    /// name. `None` in a one-folder read.
-    pub folder: Option<String>,
-}
+/// Envelope-level view of one message: in its own file (0.47.6).
+pub use super::email_summary::EmailSummary;
 
 /// Attachment metadata (§8.1 — bytes only move on explicit
 /// `attachments --get`, via [`StalwartClient::blob_download`]).
@@ -4066,17 +4029,12 @@ fn parse_email_summary_entry(entry: &serde_json::Value) -> Result<EmailSummary, 
             .get("hasAttachment")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
-        // Only when `mailboxIds` was asked for (the every-folder search):
-        // the first mailbox id; the caller names it.
-        folder: entry
-            .get("mailboxIds")
-            .and_then(|m| m.as_object())
-            .and_then(|m| m.iter().filter(|(_, on)| on.as_bool() == Some(true)).map(|(id, _)| id.clone()).min()),
+        folder: None,
     })
 }
 
 /// Pure `Email/get` (summaries) reply parser.
-fn parse_email_summaries(args: &serde_json::Value) -> Result<Vec<EmailSummary>, String> {
+pub(crate) fn parse_email_summaries(args: &serde_json::Value) -> Result<Vec<EmailSummary>, String> {
     args.get("list")
         .and_then(|v| v.as_array())
         .map(|a| a.iter().map(parse_email_summary_entry).collect())

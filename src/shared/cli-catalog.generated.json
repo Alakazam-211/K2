@@ -891,7 +891,7 @@
    {
     "name": "mail messages",
     "usage": "k2 mail messages [<address>] [--unread] [--limit N] [--offset N] [--since <date>] [--before <date>] [--folder <name>] [--junk] [--query <text>] [--from <substr>] [--json]",
-    "description": "Linked inboxes are live IMAP, not a local store; large folders stall; searches use a ≤30-day window. Newest-first summaries of mail at your addresses: id, from, subject, age, unread marker. --query matches subject AND body; --from matches the From header (address + display name). --since/--before window by date; --folder/--junk read a mailbox other than the Inbox; --offset walks pages (response carries nextOffset when more remain)."
+    "description": "Linked inboxes are live IMAP, not a local store; large folders stall; searches use a ≤30-day window. Newest-first summaries of mail at your addresses: id, from, subject, age, unread marker. --query matches the subject or the body, in every folder unless --folder/--junk narrows it (each result names its folder); --from matches the From header (address + display name). --since/--before window by date; --folder/--junk read a mailbox other than the Inbox (Microsoft 365: a folder inside another by its name or its path, e.g. Inbox/Quotes); --offset walks pages (response carries nextOffset when more remain)."
    },
    {
     "name": "mail read",

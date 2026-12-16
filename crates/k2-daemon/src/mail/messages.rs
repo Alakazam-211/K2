@@ -243,26 +243,22 @@ impl ReadBackend for StalwartReadBackend {
         limit: usize,
     ) -> Result<Vec<EmailSummary>, ListError> {
         if filter.folder == MailFolder::All {
-            // Every mailbox: no `inMailbox`, and each summary names its
-            // mailbox (the first, when a message is in several).
+            // Every mailbox: no `inMailbox`, and each result is named by
+            // the first of its mailboxes the list knows (else "folder not
+            // found", never left out).
             let ids = self
                 .client
                 .email_query_ids(account_id, jmap_filter_json(None, filter), limit, filter.offset)
                 .map_err(ListError::Engine)?;
-            let mut out = self
+            let rows = self
                 .client
-                .email_get_summaries_with_mailbox(account_id, &ids)
+                .email_get_summaries_in_mailboxes(account_id, &ids)
                 .map_err(ListError::Engine)?;
-            if out.iter().any(|s| s.folder.is_some()) {
-                let boxes = self.client.mailbox_list(account_id).map_err(ListError::Engine)?;
-                for s in &mut out {
-                    s.folder = s
-                        .folder
-                        .take()
-                        .and_then(|id| boxes.iter().find(|m| m.id == id).map(|m| m.name.clone()));
-                }
+            if rows.is_empty() {
+                return Ok(Vec::new());
             }
-            return Ok(out);
+            let boxes = self.client.mailbox_list(account_id).map_err(ListError::Engine)?;
+            return Ok(crate::mail::email_summary::name_found_in(rows, &boxes));
         }
         let mailbox_id = self.resolve_mailbox_id(account_id, &filter.folder)?;
         let ids = self
@@ -551,12 +547,15 @@ pub enum ListError {
     /// explicitly so transport faults cannot be mis-tagged.
     Usage(String),
     UnknownFolder { requested: String, available: Vec<String> },
+    /// The message a manage verb named isn't there any more (moved or
+    /// deleted meanwhile). Wire: HTTP 404 `not_found`; nothing changed.
+    NotFound(String),
 }
 
 impl std::fmt::Display for ListError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ListError::Engine(s) | ListError::Usage(s) => write!(f, "{s}"),
+            ListError::Engine(s) | ListError::Usage(s) | ListError::NotFound(s) => write!(f, "{s}"),
             ListError::UnknownFolder { requested, available } => write!(
                 f,
                 "no folder '{requested}' here — available: {}",
@@ -605,6 +604,12 @@ pub fn jmap_filter_json(mailbox_id: Option<&str>, f: &ListFilter) -> serde_json:
     let Some(q) = f.query.as_deref().filter(|s| !s.is_empty()) else {
         return cond;
     };
+    let either = serde_json::json!({ "operator": "OR", "conditions": [{ "subject": q }, { "body": q }] });
+    if cond.as_object().is_some_and(|c| c.is_empty()) {
+        // Nothing else to AND with (the every-folder search with no other
+        // filter): the OR alone, never an empty condition beside it.
+        return either;
+    }
     serde_json::json!({
         "operator": "AND",
         "conditions": [
@@ -1879,12 +1884,55 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_hosted_every_folder_search_queries_without_a_mailbox_and_names_each_result() {
+        // Query → get (with mailboxIds) → Mailbox/get, through the backend.
+        use crate::mail::jmap::tests::spawn_mock_server;
+        use crate::mail::jmap::StalwartClient;
+        let session = r#"{"apiUrl": "/jmap/", "accounts": {"d": {}}}"#.to_string();
+        let reply = |method: &str, args: serde_json::Value| {
+            serde_json::json!({ "methodResponses": [[method, args, "0"]] }).to_string()
+        };
+        let query = reply("Email/query", serde_json::json!({ "ids": ["M1", "M2"] }));
+        let get = reply(
+            "Email/get",
+            serde_json::json!({ "list": [
+                { "id": "M1", "receivedAt": "2026-12-01T10:00:00Z", "keywords": {},
+                  "mailboxIds": { "mb-a-gone": true, "mb-quotes": true } },
+                { "id": "M2", "receivedAt": "2026-12-01T09:00:00Z", "keywords": {},
+                  "mailboxIds": { "mb-gone": true } }
+            ]}),
+        );
+        let boxes = reply(
+            "Mailbox/get",
+            serde_json::json!({ "list": [
+                { "id": "mb-inbox", "name": "Inbox", "role": "inbox" },
+                { "id": "mb-quotes", "name": "Quotes", "role": null }
+            ]}),
+        );
+        let (port, rx) = spawn_mock_server(vec![session, query, get, boxes]);
+        let be = StalwartReadBackend::new(StalwartClient::new(format!("http://127.0.0.1:{port}"), "k"), None);
+        let f = ListFilter { query: Some("quote".to_string()), folder: MailFolder::All, ..Default::default() };
+        let out = be.list_inbox("acc-7", &f, 20).expect("search");
+        assert_eq!(out.len(), 2);
+        // The lowest mailbox id is gone; the next one names it.
+        assert_eq!(out[0].folder.as_deref(), Some("Quotes"));
+        // None of its mailboxes is known: said, never left out.
+        assert_eq!(out[1].folder.as_deref(), Some("(folder not found)"));
+        let seen: Vec<String> = rx.try_iter().collect();
+        let query_req = seen.iter().find(|r| r.contains("Email/query")).expect("a query was sent");
+        assert!(!query_req.contains("inMailbox"), "every folder: {query_req}");
+        let get_req = seen.iter().find(|r| r.contains("Email/get")).expect("a get was sent");
+        assert!(get_req.contains("mailboxIds"), "{get_req}");
+    }
+
+    #[test]
     fn an_every_folder_filter_has_no_mailbox_and_a_summary_names_its_folder() {
         // 0.47.6: the every-folder search has no `inMailbox` anywhere.
         let f = ListFilter { query: Some("quote".to_string()), folder: MailFolder::All, ..Default::default() };
         let v = jmap_filter_json(None, &f);
         assert!(!v.to_string().contains("inMailbox"), "{v}");
-        assert_eq!(v["conditions"][1]["conditions"][0]["subject"], "quote");
+        assert_eq!(v["operator"], "OR", "no empty condition ANDed in: {v}");
+        assert_eq!(v["conditions"][0]["subject"], "quote");
         // A summary from it carries `folder`; a one-folder one doesn't.
         let mut s = summary("M1", ("", "a@b.c"), "Quote", "2026-12-01T10:00:00Z");
         assert!(shape_summary_json("me@acme.dev", &s).get("folder").is_none());

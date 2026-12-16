@@ -168,6 +168,7 @@ pub mod imap_listeners;
 pub mod imap_tls;
 pub mod import;
 pub mod jmap;
+pub mod email_summary;
 pub mod lists;
 /// OA0 (0.46.11): people's mailboxes through a named workspace, and the
 /// mailbox access log (`mail_reader_audit`, 0284).

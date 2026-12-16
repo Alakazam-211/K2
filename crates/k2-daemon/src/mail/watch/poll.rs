@@ -232,7 +232,7 @@ impl Poller for GraphPoller {
             .unwrap_or_else(|_| chrono::Utc::now().timestamp());
         let filter = ListFilter { since_unix: Some(since_unix), ..Default::default() };
         let listed = self.backend.list_inbox(&self.account_id, &filter, 100).map_err(|e| match e {
-            ListError::Usage(m) | ListError::Engine(m) => classify_failure(m),
+            ListError::Usage(m) | ListError::Engine(m) | ListError::NotFound(m) => classify_failure(m),
             ListError::UnknownFolder { requested, .. } => PollError::Transient(format!("unknown folder {requested}")),
         })?;
         let mut out = Vec::new();

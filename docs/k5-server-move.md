@@ -110,14 +110,18 @@ In order, with nothing changed until every check passes:
    root helper (left alone when it is a package's link), the `k5` program,
    the daemon (the last two at the unit's ExecStart path), then the
    commands:
-   - `/usr/local/bin/k5`: K5's CLI, `0755`, owned as K2's `/usr/local/bin/k2`
-     was (the daemon user's on a provisioned server, so K5's daemon keeps it
-     current at each start, as K2's did; root's otherwise, and the root
-     helper keeps it current);
+   - `/usr/local/bin/k5`: K5's CLI, `0755`, written under a fresh name with
+     its owner and mode set before it is renamed into place. Root's whenever
+     a root helper is installed (its cli-refresh keeps a root-owned command
+     current and tends the `k2` link, and the daemon user can't write what
+     root runs); with no root helper, owned as K2's `/usr/local/bin/k2` was
+     (the daemon user's on a provisioned server, so K5's daemon keeps it
+     current at each start, as K2's did);
    - `/usr/local/bin/k2`: a link to `k5` (another program or link named `k2`
      there is left as it is, and the move says so);
-   - `~/.local/bin/k2` or `~/.local/bin/k5`, when one is a copy of the CLI
-     (K2's daemon puts one there when it can't write `/usr/local/bin`): a
+   - `~/.local/bin/k2` or `~/.local/bin/k5`, when one is a copy of the CLI the
+     daemon user owns (K2's daemon puts one there when it can't write
+     `/usr/local/bin`; another owner's copy is left, and said): a
      link to `/usr/local/bin/k5`, written as the daemon user, so a login
      shell (which puts `~/.local/bin` first) runs K5's CLI too.
 
@@ -153,7 +157,10 @@ It works from any point a move stopped at. It checks every saved file
 against `move.json` and that the unit still runs the recorded binary as the
 recorded user, then puts back every saved file that differs, saying which:
 the unit and its drop-ins, `daemon.toml`, the move's exit-77 drop-in removed
-(then a reload), the root helper, the `k5` program, the daemon, and the
+(then a reload), the root helper (when the one going back is from before the
+kernel checks for agents, the installed helper's
+`badge-unload` runs first, as root; after a later move the checks stay off
+until the owner turns them on), the `k5` program, the daemon, and the
 commands (`/usr/local/bin/k2` and `~/.local/bin/k2` as they were, with their
 owner and mode; `/usr/local/bin/k5` removed when there was none). It restarts,
 waits for K2's version, and checks that every saved file is as the backup has
@@ -165,7 +172,7 @@ stays, so a later move finds the decision made) and runs on a database K5
 changed. K5's migrations add tables, nullable or defaulted columns,
 indexes, triggers on its own new tables and a seed row; they remove or
 rename nothing an older K2 reads, and K2's migration runner skips names it
-doesn't know (0.46.20 and later also log them; 0.46.18 and 0.46.19 don't).
+doesn't know (newer K2s also log them).
 A command the move changed (`/usr/local/bin/k2`, `/usr/local/bin/k5`,
 `~/.local/bin/k2`) that someone changed again after the move is left as it
 is, and the move back says so. The database copies stay in `<backup>/db/` (root's); restoring them (daemon

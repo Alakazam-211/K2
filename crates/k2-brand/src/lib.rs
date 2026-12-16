@@ -421,7 +421,60 @@ pub mod bridge {
         if product == "K2" && cli == "k2" {
             return text.to_string();
         }
-        text.split('\n').map(|l| words_line(l, product, cli)).collect::<Vec<_>>().join("\n")
+        // The move page (`k2 study server-move`) names K2 and K5 as two
+        // products on purpose (crate::move_page): its lines keep the
+        // product's name as written and say only the command in the
+        // brand's words. (A brand with no move carries no shell.)
+        let mut page = MovePage::Out;
+        text.split('\n')
+            .map(|l| {
+                let keep = page == MovePage::In && l != MOVE_PAGE_END;
+                page = page.next(l);
+                if keep {
+                    words_line_keeping_product(l, product, cli)
+                } else {
+                    words_line(l, product, cli)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The move page's function in the shell CLI, its heredoc's first line
+    /// and its last (`cli/src/study-desktop-ci.sh`).
+    pub const MOVE_PAGE_FN: &str = "_study_page_server_move() {";
+    const MOVE_PAGE_START: &str = "    cat <<'EOF'";
+    const MOVE_PAGE_END: &str = "EOF";
+
+    /// Where [`shell_words`] is: before the move page's function, at its
+    /// heredoc's first line, inside the page.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum MovePage {
+        Out,
+        Opening,
+        In,
+    }
+
+    impl MovePage {
+        fn next(self, line: &str) -> MovePage {
+            match self {
+                MovePage::Out if line == MOVE_PAGE_FN => MovePage::Opening,
+                MovePage::Opening if line == MOVE_PAGE_START => MovePage::In,
+                MovePage::Opening => MovePage::Out,
+                MovePage::In if line == MOVE_PAGE_END => MovePage::Out,
+                other => other,
+            }
+        }
+    }
+
+    /// One move-page line: the command in the brand's words, `K2` (the
+    /// product moved from) as written; the sign-in service (`K2 Connect`,
+    /// the filled `{login}` slot) is the brand's, as on every page.
+    fn words_line_keeping_product(line: &str, product: &str, cli: &str) -> String {
+        const KEEP: char = '\u{E003}';
+        const LOGIN: char = '\u{E004}';
+        let held = line.replace("K2 Connect", &LOGIN.to_string()).replace("K2", &KEEP.to_string());
+        words_line(&held, "K2", cli).replace(KEEP, "K2").replace(LOGIN, &format!("{product} Connect"))
     }
 
     fn standalone(line: &str, s: usize, e: usize) -> bool {

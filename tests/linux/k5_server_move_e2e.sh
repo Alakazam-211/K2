@@ -632,6 +632,14 @@ check_commands() { # check_commands <name>: k5 and k2 run K5's CLI, in the unit'
     done
 }
 check_commands "the move"
+# The installed shell CLI's move page names K2 and K5 as two products
+# (k2_brand::bridge::shell_words): never "from K5 to K5".
+v="$(env -i PATH="$ROOT/usr/local/bin:/usr/bin:/bin" HOME="$WORK/callerhome" "$ROOT/usr/local/bin/k5" study server-move 2>&1)" || fail "/usr/local/bin/k5 study server-move: $v"
+for want in "k5 study server-move — moving a headless Linux server from K2 to K5, in place" "K5 keeps K2's ~/.k2 as its home" "A K2 RUN BY A USER UNIT" "Keep the server on K2 (K2's own" "remove nothing K2 reads" "Full flags: k5 daemon install --from-k2 --help"; do
+    printf '%s' "$v" | grep -qF -- "$want" || fail "/usr/local/bin/k5 study server-move lacks '$want':
+$v"
+done
+ok "/usr/local/bin/k5 study server-move (the installed shell CLI) names K2 and K5 as two products, the command as k5"
 ok "commands: /usr/local/bin/k5 is K5 $VER's CLI (0755, the daemon user's, as K2's k2 was); /usr/local/bin/k2 -> k5; ~/.local/bin/k2 -> /usr/local/bin/k5; k2 and k5 resolve to it and k2 --version says $VER in the unit's PATH and a login shell's"
 B="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
 [ "$(printf '%s\n' "$B" | wc -l)" = 1 ] || fail "backups: $B"
@@ -676,6 +684,11 @@ k5 daemon install --back-to-k2 "$B" --wait 60
 printf '%s\n' "$out" | sed 's/^/    | /'
 [ "$rc" = 0 ] || { tail -20 "$SD/daemon.log" >&2; fail "back: exit $rc
 $err"; }
+# The root helper going back (K2's stand-in: no marker) doesn't know the
+# kernel checks: K5's helper's badge-unload runs first (here, not root, it
+# refuses, and the move back says so and goes on).
+printf '%s' "$out" | grep -qF "kernel checks for agents off first" || fail "back: no kernel-checks line before the older root helper: $out"
+ok "back: the kernel checks come off (or the move back says why not) before an older root helper goes in"
 [ "$(bs productName)" = K2 ] && [ "$(bs version)" = $K2V ] || fail "boot-status after going back: $(bs productName) $(bs version)"
 [ "$(rootside)" = "$ORIG" ] || fail "a root-side file isn't as the backup has it"
 [ "$(stat -c '%d:%i' "$H/.k2")" = "$k2_ino" ] && [ -f "$H/.local/state/dev.k5.app/keep-k2-home.json" ] || fail "home after going back"

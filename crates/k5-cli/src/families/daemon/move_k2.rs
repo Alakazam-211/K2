@@ -144,6 +144,8 @@ pub const SERVER_FROM: &str = "0.46.18";
 mod commands;
 /// A K2 run by a systemd user unit: refused, with the next step.
 mod user_units;
+/// `--back-to-k2`: the kernel checks unloaded before an older root helper.
+mod kernel_checks;
 
 /// The refusal while `--from-k2` is held ([`FROM_K2_OPEN`]).
 pub fn held_lines() -> Vec<String> {
@@ -227,8 +229,9 @@ pub fn help() -> String {
        replaces the root helper, then the {CLI} program and the daemon at the
        unit's ExecStart path (as the daemon user under its home). The unit
        keeps its name and User=. No user unit is written.
-       Then the commands: /usr/local/bin/{CLI} becomes {PRODUCT}'s CLI (owned as
-       the old k2 was), /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI
+       Then the commands: /usr/local/bin/{CLI} becomes {PRODUCT}'s CLI (root's
+       when a root helper is installed, else owned as the old k2 was),
+       /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI the daemon user owns
        at ~/.local/bin/k2 or ~/.local/bin/{CLI} a link to /usr/local/bin/{CLI}
        (as the daemon user). Each is saved in the backup first.
     5. Restarts the unit (never stops it) and waits for /boot-status: ready,
@@ -562,7 +565,7 @@ pub fn check_old_daemon(exec: &str, at: &AtTarget, back: &str) -> Step<()> {
         AtTarget::Foreign(found) => Err(vec![format!("{exec} is another product's daemon (brand mark: {found}), not K2's. The move replaces only K2's. Nothing was changed.")]),
         AtTarget::Own => Err(vec![
             format!("{exec} is already {PRODUCT}'s daemon, but the unit still runs K2's."),
-            format!("A move stopped before its restart. Finish it (systemctl restart <unit>) or go back ({back}). Nothing was changed."),
+            format!("A move stopped before its restart. Go back first ({back}), then run the move again. Nothing was changed."),
         ]),
         AtTarget::Absent => Err(vec![format!("There is no daemon at the unit's ExecStart ({exec}). Nothing was changed.")]),
         AtTarget::Unreadable(e) => Err(vec![format!("Couldn't read {exec} to check whose daemon it is: {e}. Nothing was changed.")]),
@@ -1621,7 +1624,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let k5_home = k2_client::paths::k5_home_in(&user.home);
     let k5_there = std::fs::symlink_metadata(&k5_home).is_ok();
     check_homes(&k2_home, home_choice::k2_home_to_keep(&user.home), home_choice::decide(&user.home), k5_there, &k5_home)?;
-    let cmds = commands::plan(&ctx, &user, &rel.version, &k5cli_path)?;
+    let cmds = commands::plan(&ctx, &user, &rel.version, &k5cli_path, helper_now.is_ok())?;
     let k2_id = dev_ino(&k2_home);
     let helper_action = match &helper_now {
         Ok(m) if m.file_type().is_symlink() => "left alone (a link: your package manager owns it)",
@@ -2038,7 +2041,14 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         }
         match s.what.as_str() {
             "k2-daemon" | "k5-cli" => put_binary(&ctx, &user, *w, &scratch.0, &s.bytes, &dst).map_err(|e| vec![e])?,
-            "k2-root-helper" => root_replace(&dst, &s.bytes, 0o755).map_err(|e| vec![e])?,
+            "k2-root-helper" => {
+                // The kernel checks first, when the helper going back
+                // doesn't know them (kernel_checks).
+                if kernel_checks::unload_first(read_plain(&dst).ok().as_deref(), &s.bytes) {
+                    say(&kernel_checks::unload(&ctx, &dst));
+                }
+                root_replace(&dst, &s.bytes, 0o755).map_err(|e| vec![e])?
+            }
             _ => {
                 root_replace(&dst, &s.bytes, 0o644).map_err(|e| vec![e])?;
                 unit_changed = true;
@@ -2056,6 +2066,13 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         say(&line);
         if !back {
             cmd_left.push(&b.path);
+        }
+    }
+    // Every command put back is as the backup has it, checked now: K2's
+    // own boot may refresh its CLI after the restart.
+    for b in &backs {
+        if !cmd_left.contains(&b.path.as_path()) && !commands::is_back(&ctx, &user, b) {
+            return Err(vec![format!("The command {} isn't as the backup has it after putting it back. Run the move back again.", b.path.display())]);
         }
     }
     if !reloaded {
@@ -2090,11 +2107,6 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     }
     if stray_k5.is_some() && std::fs::symlink_metadata(&k5_path).is_ok() {
         return Err(vec![format!("K2 {k2v} runs, but {} is still there. Run the move back again.", k5_path.display())]);
-    }
-    for b in &backs {
-        if !cmd_left.contains(&b.path.as_path()) && !commands::is_back(&ctx, &user, b) {
-            return Err(vec![format!("{unit_name} runs {k2v} again, but the command {} isn't as the backup has it. Run the move back again.", b.path.display())]);
-        }
     }
     say("");
     say(&format!("Back on K2 {k2v}: {unit_name} runs {exec_s}; every file the backup saved is as it has it."));
@@ -2303,7 +2315,7 @@ mod tests {
         assert!(check_old_daemon(x, &AtTarget::Foreign("k2".into()), "sudo k5-cli daemon install --back-to-k2 /b").is_ok());
         assert!(check_old_daemon(x, &AtTarget::Foreign("none".into()), "sudo k5-cli daemon install --back-to-k2 /b").is_ok());
         assert!(check_old_daemon(x, &AtTarget::Foreign("xy".into()), "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[0].contains("brand mark: xy"));
-        assert!(check_old_daemon(x, &AtTarget::Own, "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[1].contains("go back (sudo k5-cli daemon install --back-to-k2 /b)"));
+        assert!(check_old_daemon(x, &AtTarget::Own, "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[1].contains("Go back first (sudo k5-cli daemon install --back-to-k2 /b), then run the move again"));
         assert!(check_old_daemon(x, &AtTarget::Absent, "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[0].contains("no daemon"));
         assert!(check_old_daemon(x, &AtTarget::Unreadable("denied".into()), "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[0].contains("denied"));
     }
@@ -2523,5 +2535,11 @@ mod tests {
             assert!(record < at(change), "{change} before move.json");
         }
         assert!(!body.contains("\"stop\""), "the move never stops the unit");
+        // The move back: the kernel checks come off before an older root
+        // helper goes in, and the commands are checked before the restart.
+        let back = &src[src.find("fn back_to_k2(").expect("back")..src.find("#[cfg(test)]\nmod tests").expect("tests")];
+        let at = |n: &str| back.find(n).unwrap_or_else(|| panic!("no {n:?} in back_to_k2"));
+        assert!(at("kernel_checks::unload(") < at("root_replace(&dst, &s.bytes, 0o755)"), "unload after the helper is replaced");
+        assert!(at("commands::is_back(&ctx, &user, b)") < at("systemctl(&ctx, &[\"restart\", unit_name.as_str()])"), "the commands checked after the restart");
     }
 }

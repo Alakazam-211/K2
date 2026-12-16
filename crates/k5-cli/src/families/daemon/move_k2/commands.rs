@@ -37,7 +37,7 @@
 //! written only through `runuser`; root only looks at names there
 //! (`lstat`, `readlink`) and reads a file's bytes as the daemon user.
 
-use super::{as_user, jstr, root_place, root_replace, sha_hex, write_new, Ctx, Step, User, Writer, CLI, PRODUCT};
+use super::{as_user, jstr, root_place, sha_hex, write_new, Ctx, Step, User, Writer, CLI, PRODUCT};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -225,6 +225,26 @@ fn read_capped(p: &Path) -> std::io::Result<Vec<u8>> {
     Ok(v)
 }
 
+/// The daemon user reads a file in its own folder, bounded: at most one
+/// byte over [`MAX_CLI_BYTES`] (`head -c`), and within [`USER_READ_SECS`]
+/// (`timeout`), so a file swapped for a FIFO or a device after root looked
+/// at it can neither hang nor fill the move.
+fn read_as_user(ctx: &Ctx, user: &User, p: &Path) -> Result<Vec<u8>, String> {
+    let ps = p.to_string_lossy().into_owned();
+    let (secs, max) = (USER_READ_SECS.to_string(), (MAX_CLI_BYTES + 1).to_string());
+    let Ok(head) = ctx.tool("head") else { return Err("head isn't installed".to_string()) };
+    let head_s = head.to_string_lossy().into_owned();
+    let r = as_user(ctx, user, "timeout", &["-s", "KILL", secs.as_str(), head_s.as_str(), "-c", max.as_str(), "--", ps.as_str()]);
+    if r.ok {
+        Ok(r.out)
+    } else {
+        Err(format!("read {ps} as {}: {}", user.name, r.why()))
+    }
+}
+
+/// How long the daemon user's read of one command file may take.
+pub(super) const USER_READ_SECS: u64 = 10;
+
 /// What is at `p` and what would go back there. `by`: who reads a file's
 /// bytes (root in its own folder; the daemon user in its home).
 fn look(ctx: &Ctx, user: &User, by: Writer, p: &Path) -> Result<(At, Option<Was>), String> {
@@ -240,10 +260,16 @@ fn look(ctx: &Ctx, user: &User, by: Writer, p: &Path) -> Result<(At, Option<Was>
     if !m.is_file() {
         return Ok((At::Other("not a regular file".to_string()), None));
     }
+    if m.len() > MAX_CLI_BYTES {
+        return Ok((At::Other(format!("{} is over {MAX_CLI_BYTES} bytes, not a copy of the CLI", p.display())), None));
+    }
     let bytes = match by {
         Writer::Root => read_capped(p).map_err(|e| format!("{}: {e}", p.display()))?,
-        Writer::User => super::read_place(ctx, user, Writer::User, p)?.unwrap_or_default(),
+        Writer::User => read_as_user(ctx, user, p)?,
     };
+    if bytes.len() as u64 > MAX_CLI_BYTES {
+        return Ok((At::Other(format!("{} is over {MAX_CLI_BYTES} bytes, not a copy of the CLI", p.display())), None));
+    }
     let at = match script_version(&bytes) {
         Some(_) => At::Script,
         None => At::Other(format!("{} isn't a copy of the CLI", p.display())),
@@ -255,7 +281,7 @@ fn look(ctx: &Ctx, user: &User, by: Writer, p: &Path) -> Result<(At, Option<Was>
 /// /usr/local/bin isn't root's alone, when this program's CLI isn't the
 /// release's, or when something other than the CLI holds the command's
 /// name there.
-pub(super) fn plan(ctx: &Ctx, user: &User, version: &str, program: &Path) -> Step<Plan> {
+pub(super) fn plan(ctx: &Ctx, user: &User, version: &str, program: &Path, helper_present: bool) -> Step<Plan> {
     let script = own_script(version)?;
     let sys = ctx.at(SYS_BIN_REL);
     let cmd = sys.join(CLI);
@@ -272,11 +298,13 @@ pub(super) fn plan(ctx: &Ctx, user: &User, version: &str, program: &Path) -> Ste
         let p = sys.join(K2_NAME);
         alias = Some((look(ctx, user, Writer::Root, &p).map_err(fail)?, p));
     }
-    // The command is owned as K2's was: the daemon user's (provisioning's
-    // layout: K5's daemon refreshes it at boot) or root's (the root helper
-    // refreshes it).
+    // Who owns the command: root whenever a root helper is installed (its
+    // cli-refresh keeps a root-owned command current and tends the k2 link;
+    // a command the daemon user could write is a way into what root runs).
+    // With no root helper, as K2's was: the daemon user's in provisioning's
+    // layout (K5's daemon refreshes it at boot), else root's.
     let users = |w: &Option<Was>| matches!(w, Some(Was::File { bytes, uid, .. }) if *uid == user.uid && script_version(bytes).is_some());
-    let (uid, gid) = if users(&cmd_was) || alias.as_ref().is_some_and(|((_, w), _)| users(w)) { (user.uid, user.gid) } else { (ctx.me, egid()) };
+    let (uid, gid) = command_owner(helper_present, users(&cmd_was) || alias.as_ref().is_some_and(|((_, w), _)| users(w)), (user.uid, user.gid), (ctx.me, egid()));
     let mut places = Vec::new();
     let mut notes = Vec::new();
     match (cmd_act(&cmd_at, &sys, program), cmd_was) {
@@ -315,6 +343,16 @@ pub(super) fn plan(ctx: &Ctx, user: &User, version: &str, program: &Path) -> Ste
         }
     }
     Ok(Plan { script, places, notes })
+}
+
+/// The command's owner: `root` when a root helper is present, else the
+/// daemon user's when K2's command was the daemon user's, else `root`.
+pub(super) fn command_owner(helper_present: bool, k2_was_users: bool, user: (u32, u32), root: (u32, u32)) -> (u32, u32) {
+    if !helper_present && k2_was_users {
+        user
+    } else {
+        root
+    }
 }
 
 impl Plan {
@@ -380,11 +418,28 @@ fn user_link(ctx: &Ctx, user: &User, dst: &Path, target: &Path) -> Result<(), St
     user_steps(ctx, user, &tmp, &[("ln", vec!["-s", "--", t.as_str(), tmp.as_str()]), ("mv", vec!["-f", "-T", "--", tmp.as_str(), d.as_str()])])
 }
 
-/// Root writes `bytes` at `dst` in its own folder, `mode`, owned uid:gid.
+/// Root writes `bytes` at `dst` in its own folder, `mode`, owned uid:gid:
+/// a new file under a fresh name beside it (never through a link, never
+/// over one), its owner and mode set on the open file, synced, then
+/// renamed over `dst`. `dst` is never seen with another owner or mode.
 fn root_file(ctx: &Ctx, dst: &Path, bytes: &[u8], mode: u32, uid: u32, gid: u32) -> Result<(), String> {
-    root_replace(dst, bytes, mode)?;
-    if (uid, gid) != (ctx.me, egid()) {
-        std::os::unix::fs::chown(dst, Some(uid), Some(gid)).map_err(|e| format!("chown {}: {e}", dst.display()))?;
+    use std::io::Write;
+    let (Some(dir), Some(name)) = (dst.parent(), dst.file_name()) else {
+        return Err(format!("{}: no folder", dst.display()));
+    };
+    let tmp = dir.join(format!(".{}{}", name.to_string_lossy(), fresh_suffix()));
+    let staged = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&tmp)?;
+        f.write_all(bytes)?;
+        if (uid, gid) != (ctx.me, egid()) {
+            std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?;
+        }
+        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        f.sync_all()
+    })();
+    if let Err(e) = staged.and_then(|()| std::fs::rename(&tmp, dst)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("write {}: {e}", dst.display()));
     }
     Ok(())
 }
@@ -459,8 +514,12 @@ pub(super) struct Back {
 /// saved file read and checked against its sha256.
 pub(super) fn read_back(v: Option<&crate::out::json::Value>, sys: &Path) -> Step<Vec<Back>> {
     use crate::out::json::Value;
-    let Some(Value::Array(items)) = v else { return Ok(Vec::new()) };
     let bad = |why: &str| vec![format!("move.json: a bad commands entry ({why}). Nothing was changed.")];
+    let items = match v {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err(vec!["move.json: commands isn't a list. Nothing was changed.".to_string()]),
+    };
     let mut out = Vec::new();
     for it in items {
         let Value::Object(f) = it else { return Err(bad("not an object")) };

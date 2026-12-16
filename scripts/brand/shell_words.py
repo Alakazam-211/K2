@@ -210,12 +210,41 @@ def words_line(line, product, cli):
     return "".join(out).replace(_HELD, "K2")
 
 
+# The move page's function in the shell CLI, its heredoc's first line and its
+# last (cli/src/study-desktop-ci.sh; k2_brand::bridge::MOVE_PAGE_FN).
+MOVE_PAGE_FN = "_study_page_server_move() {"
+_MOVE_PAGE_START = "    cat <<'EOF'"
+_MOVE_PAGE_END = "EOF"
+_KEEP = "\ue003"
+_LOGIN = "\ue004"
+
+
+def _words_line_keeping_product(line, product, cli):
+    """One move-page line: the command in the brand's words, K2 (the product
+    moved from) as written; the sign-in service (K2 Connect, the filled
+    {login} slot) is the brand's, as on every page."""
+    held = line.replace("K2 Connect", _LOGIN).replace("K2", _KEEP)
+    return words_line(held, "K2", cli).replace(_KEEP, "K2").replace(_LOGIN, product + " Connect")
+
+
 def shell_words(text, product, cli):
     """`text` (cli/k2, or a part of it) in the brand's words, line by line.
-    The default brand's names (K2, k2) give the text itself."""
+    The default brand's names (K2, k2) give the text itself. The move page
+    (`k2 study server-move`) names K2 and K5 as two products on purpose: its
+    lines keep the product's name as written (k2_brand::bridge::shell_words)."""
     if product == "K2" and cli == "k2":
         return text
-    return "\n".join(words_line(l, product, cli) for l in text.split("\n"))
+    out, page = [], "out"
+    for l in text.split("\n"):
+        keep = page == "in" and l != _MOVE_PAGE_END
+        if page == "out" and l == MOVE_PAGE_FN:
+            page = "opening"
+        elif page == "opening":
+            page = "in" if l == _MOVE_PAGE_START else "out"
+        elif page == "in" and l == _MOVE_PAGE_END:
+            page = "out"
+        out.append(_words_line_keeping_product(l, product, cli) if keep else words_line(l, product, cli))
+    return "\n".join(out)
 
 
 # The launchd jobs' and the keychain services' parts (`<prefix>.<part>`):

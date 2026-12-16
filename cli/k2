@@ -73909,13 +73909,14 @@ THE MOVE
     backup and the exact command that goes back.
 
   THE COMMANDS (after it, k5 and k2: K5's CLI, in the unit and a login shell):
-    /usr/local/bin/k5       K5's CLI, 0755, owned as K2's /usr/local/bin/k2
-                            was (the daemon user's on a provisioned server:
-                            K5's daemon keeps it current at each start)
+    /usr/local/bin/k5       K5's CLI, 0755: root's when a root helper is
+                            installed (it keeps the command current); with
+                            none, owned as K2's /usr/local/bin/k2 was (the
+                            daemon user's: K5's daemon keeps it current)
     /usr/local/bin/k2       a link to k5 (another program by that name is
                             left as it is, and the move says so)
-    ~/.local/bin/k2 or k5   a copy of the CLI there becomes a link to
-                            /usr/local/bin/k5 (written as the daemon user)
+    ~/.local/bin/k2 or k5   a copy of the CLI the daemon user owns becomes a
+                            link to /usr/local/bin/k5 (written as that user)
 
   REFUSED, NOTHING CHANGED (the line says which):
     not root; the program not in a root-only folder; a file missing,
@@ -73955,6 +73956,9 @@ GOING BACK
     remove nothing K2 reads). The database copies stay in <backup>/db/:
     they don't hold what K5 wrote after the move.
     A command someone changed after the move is left as it is, and said.
+    Before a root helper that doesn't know the kernel checks for agents
+    goes back in, the installed one takes them off (badge-unload); after a
+    later move they stay off until the owner turns them on.
 
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the

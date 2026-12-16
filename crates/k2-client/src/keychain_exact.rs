@@ -502,6 +502,8 @@ pub mod fake {
         /// Each item's label, as the last add gave it (an item put in
         /// with [`FakeItems::put`] has none: `""`).
         pub labels: Mutex<HashMap<(String, String), String>>,
+        /// Accounts whose label can't be read (some macOS paths refuse it).
+        pub fail_label: Mutex<Vec<String>>,
     }
 
     /// The access list a fresh item made for `trusted` has.
@@ -613,6 +615,9 @@ pub mod fake {
 
         fn label(&self, service: &str, account: &str) -> Result<Option<String>, ExactError> {
             let key = (service.to_string(), account.to_string());
+            if self.fail_label.lock().expect("fake").iter().any(|a| a == account) {
+                return Err(ExactError::Status { op: "label", status: -25300 });
+            }
             if !self.items.lock().expect("fake").contains_key(&key) {
                 return Ok(None);
             }
@@ -838,12 +843,36 @@ mod tests {
         assert_eq!(it.data, b"blob");
         check_exact(&it.acl, &trusted()).expect("narrow");
         assert!(items.get(SVC, &backup_account("session")).is_none(), "the backup goes once the new item checks out");
-        assert!(items.calls.lock().expect("calls").contains(&"add session".to_string()));
-        // Under the right label now: nothing more is written.
+        // Backed up first, then rewritten.
+        let calls = items.calls.lock().expect("calls").clone();
+        let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("no {c} in {calls:?}"));
+        assert!(at("add session.backup") < at("delete session"), "{calls:?}");
+        assert!(at("delete session") < at("add session"), "{calls:?}");
+    }
+
+    /// Under the right label already: nothing is written or deleted.
+    #[test]
+    fn guard_an_exact_item_under_the_right_label_is_left_alone() {
+        let items = FakeItems::new();
+        write_exact(&items, SVC, "session", Some("Acme Account sign-in"), b"blob", &paths()).expect("write");
         items.calls.lock().expect("calls").clear();
-        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("no old read")).expect("again");
+        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("no old read")).expect("move");
         assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
-        assert!(!items.calls.lock().expect("calls").iter().any(|c| c.starts_with("add") || c.starts_with("delete")));
+        assert!(!items.calls.lock().expect("calls").iter().any(|c| c.starts_with("add") || c.starts_with("delete")), "nothing rewritten");
+    }
+
+    /// A label that can't be read (some macOS paths refuse it): the item is
+    /// left as it is and the sign-in reads on, with no error to the person.
+    #[test]
+    fn guard_an_unreadable_label_leaves_the_item_alone_and_says_nothing() {
+        let items = FakeItems::new();
+        write_exact(&items, SVC, "session", Some("Old Connect sign-in"), b"blob", &paths()).expect("write");
+        items.fail_label.lock().expect("hook").push("session".into());
+        items.calls.lock().expect("calls").clear();
+        let m = move_to_exact(&items, SVC, "session", Some("Acme Account sign-in"), &paths(), &|| panic!("no old read")).expect("no error");
+        assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
+        assert!(!items.calls.lock().expect("calls").iter().any(|c| c.starts_with("add") || c.starts_with("delete")), "nothing touched");
+        assert_eq!(items.labels.lock().expect("fake").get(&(SVC.to_string(), "session".to_string())).map(String::as_str), Some("Old Connect sign-in"));
     }
 
     #[test]

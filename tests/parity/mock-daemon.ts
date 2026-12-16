@@ -266,8 +266,29 @@ export async function installTauriShim(page: Page): Promise<void> {
  * Steer the booted gate onto the mocked remote host. Runs INSIDE the page:
  * vite dev resolves '/stores/connect-host.ts' to the same live module
  * instance the app imported, so this drives the real store.
+ *
+ * Specs go to the page at `domcontentloaded`. In Chromium, steering the gate
+ * that early sometimes lost the page's context under it ("Execution context
+ * was destroyed") before the test began: about 1 boot in 10. So it waits for
+ * the page to finish loading first, and if the context still goes, waits for
+ * it to load again and steers once more (twice at most). The store calls are
+ * the same each time.
  */
 export async function connectToMockDaemon(page: Page): Promise<void> {
+  await page.waitForLoadState('load')
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await steerToMockHost(page)
+      return
+    } catch (e) {
+      if (attempt > 2 || !/Execution context was destroyed/.test(String(e))) throw e
+      console.log(`connectToMockDaemon: the page's context went before it was steered (attempt ${attempt}); again once it has loaded`)
+      await page.waitForLoadState('load')
+    }
+  }
+}
+
+async function steerToMockHost(page: Page): Promise<void> {
   await page.evaluate(
     async ({ hostname, port }) => {
       const m = await import('/stores/connect-host.ts')

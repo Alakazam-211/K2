@@ -612,13 +612,13 @@ fn tidy_path(want: &str) -> String {
 
 /// Resolve a typed folder name against the tree. Pure.
 ///
-/// A folder id as is; else a path with a `/` (`Inbox/Quotes`) matches
-/// whole paths (exact, or with the spaces around each `/` tidied on both
-/// sides), and a name without one (`Quotes`) matches display names at
-/// any level (a top-level folder's name is its path), any case. One
-/// match → its index; two or more → [`ListError::Usage`] naming each by
-/// path (the person picks one); none → [`ListError::UnknownFolder`]
-/// listing every path.
+/// A folder id as is; else a path with a `/` matches whole paths (exact,
+/// or with the spaces around each `/` tidied on both sides): `Inbox/Quotes`,
+/// or `/Quotes` for the top-level folder (a leading `/` anchors at the
+/// top). A name without a `/` (`Quotes`) matches display names at any
+/// level, any case. One match → its index; two or more →
+/// [`ListError::Usage`] naming each by path (the person picks one); none →
+/// [`ListError::UnknownFolder`] listing every path.
 ///
 /// When the tree is short ([`FolderTree::incomplete`]) a name alone is
 /// never trusted: a folder by that name may be among the ones not read,
@@ -631,8 +631,9 @@ fn match_folder(tree: &FolderTree, want: &str) -> Result<usize, ListError> {
         return Ok(i);
     }
     let wanted = tidy_path(want);
-    // A path names one folder; a bare name may name several.
-    let by_path_found = wanted.contains('/');
+    // A path names one folder (a leading `/` anchors at the top: `/Quotes`
+    // is the top-level Quotes); a bare name may name several.
+    let by_path_found = typed.contains('/');
     let hits: Vec<usize> = if by_path_found {
         (0..f.len())
             .filter(|&i| same_name(&f[i].path, typed) || same_name(&tidy_path(&f[i].path), &wanted))
@@ -641,6 +642,8 @@ fn match_folder(tree: &FolderTree, want: &str) -> Result<usize, ListError> {
         (0..f.len()).filter(|&i| same_name(&f[i].name, typed) || same_name(&f[i].name, &wanted)).collect()
     };
     let paths = |hits: &[usize]| hits.iter().map(|&i| f[i].path.as_str()).collect::<Vec<_>>();
+    // How to type a path back: a top-level folder anchored, `/Quotes`.
+    let typeable = |p: &str| if p.contains('/') { p.to_string() } else { format!("/{p}") };
     match (hits.as_slice(), &tree.incomplete) {
         ([one], _) if by_path_found => Ok(*one),
         ([one], None) => Ok(*one),
@@ -649,20 +652,24 @@ fn match_folder(tree: &FolderTree, want: &str) -> Result<usize, ListError> {
             available: f.iter().map(|x| x.path.clone()).collect(),
         }),
         ([], Some(why)) => Err(ListError::Usage(format!(
-            "no folder '{typed}' among the {} folders K5 could read, and that list is not the whole mailbox ({why}). \
-             Name the folder by its whole path, e.g. \"Inbox/{typed}\".",
-            f.len()
+            "no folder '{typed}' among the {} folders {PRODUCT_NAME} could read, and that list is not the whole mailbox ({why}). {}",
+            f.len(),
+            if by_path_found {
+                "Check the path (folder list shows the folders that could be read).".to_string()
+            } else {
+                format!("Name the folder by its whole path, e.g. \"/{typed}\" or \"Inbox/{typed}\".")
+            }
         ))),
         (some, Some(why)) if !by_path_found => Err(ListError::Usage(format!(
-            "K5 couldn't read every folder of this mailbox ({why}), so it can't tell that '{typed}' is the only \
+            "{PRODUCT_NAME} couldn't read every folder of this mailbox ({why}), so it can't tell that '{typed}' is the only \
              folder by that name (found: {}). Name it by its whole path, e.g. \"{}\".",
             paths(some).join(", "),
-            paths(some)[0]
+            typeable(paths(some)[0])
         ))),
         (many, _) => Err(ListError::Usage(format!(
             "more than one folder is named '{typed}': {} — name one by its path, e.g. \"{}\"",
             paths(many).join(", "),
-            paths(many)[0]
+            typeable(paths(many)[0])
         ))),
     }
 }
@@ -1622,7 +1629,7 @@ impl ManageBackend for GraphBackend {
         // word: those aren't renamed, and no lookup is made.
         if let Some(id) = well_known_folder(from) {
             return Err(ListError::Usage(format!(
-                "'{}' is one of Microsoft 365's own folders ({id}); K5 renames only folders you made. \
+                "'{}' is one of Microsoft 365's own folders ({id}); {PRODUCT_NAME} renames only folders you made. \
                  To rename a folder of yours with that name, give its path (e.g. \"Projects/{}\").",
                 from.trim(),
                 from.trim()
@@ -2793,8 +2800,17 @@ mod tests {
             ],
             incomplete: None,
         };
-        assert!(matches!(match_folder(&both, "Quotes"), Err(ListError::Usage(_))));
+        assert!(matches!(match_folder(&both, "Quotes"), Err(ListError::Usage(ref h)) if h.contains("\"/Quotes\"")));
         assert_eq!(match_folder(&both, "Archive/Quotes").expect("by path"), 1);
+        // A leading slash anchors at the top: the top-level Quotes, also
+        // on a short list.
+        assert_eq!(match_folder(&both, "/Quotes").expect("anchored"), 0);
+        let short = FolderTree { incomplete: Some("a child page answered not found".into()), ..both };
+        assert_eq!(match_folder(&short, "/Quotes").expect("anchored on a short list"), 0);
+        assert!(match_folder(&short, "Quotes").is_err());
+        // A typed path that isn't on a short list: no "Inbox/Inbox/..." hint.
+        let err = match_folder(&short, "Inbox/Missing").expect_err("not read");
+        assert!(!err.to_string().contains("Inbox/Inbox"), "{err}");
         assert_eq!(match_folder(&tree, "Sales / Quotes").expect("as listed"), 0);
         assert_eq!(match_folder(&tree, "sales/quotes").expect("tidied"), 0);
     }

@@ -107967,8 +107967,9 @@ FLAGS
   --folder <name>        Read a mailbox OTHER than the Inbox (case-insensitive;
                          an unknown name lists the folders that DO exist).
                          Microsoft 365: a folder inside another one by its name
-                         or its path, e.g. "Inbox/Quotes"; a name two folders
-                         share asks for the path
+                         or its path, e.g. "Inbox/Quotes" ("/Quotes" is the
+                         top-level one); a name two folders share asks for
+                         the path
   --junk                 Read the Junk/Spam folder (shorthand for --folder)
   --query <text>         Match the subject or the body. Searches EVERY folder unless
                          --folder/--junk narrows it (linked IMAP: the server's

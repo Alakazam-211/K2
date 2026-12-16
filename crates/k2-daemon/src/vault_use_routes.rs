@@ -604,6 +604,13 @@ pub(crate) fn hold_wait_slots_for_tests(session_id: &str, n: usize) -> Vec<impl 
     (0..n).map(|_| wait_slot(session_id).expect("slot")).collect()
 }
 
+/// Tests: how many of a session's `--wait` calls are waiting on a card now
+/// (a call takes its slot once it has found the pending card).
+#[cfg(test)]
+pub(crate) fn waits_for_tests(session_id: &str) -> usize {
+    WAITERS.lock().get(session_id).copied().unwrap_or(0)
+}
+
 /// A refusal a pending card could still end: the secret isn't there yet,
 /// isn't granted yet, or an earlier one of that name ran out.
 fn waitable(e: &VaultError) -> bool {

@@ -2,9 +2,10 @@
 # Tests for scripts/ci/mac-tests.sh with stand-ins for cargo and uname: no
 # cargo runs here. Run: bash tests/garden/mac-tests.sh
 set -euo pipefail
-# The script reads CARGO_BUILD_JOBS from its caller; a host that sets it
-# (some compute nodes do) would change what these tests expect. Start clean.
-unset CARGO_BUILD_JOBS
+# The script reads MAC_TESTS_BUILD_JOBS from its caller; start clean so a
+# caller's override does not change what these tests expect. Ambient
+# CARGO_BUILD_JOBS (as injected by compute nodes) is ignored by mac-tests.sh.
+unset MAC_TESTS_BUILD_JOBS
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"; rm -f "$HERE"/mac-tests-core.log "$HERE"/mac-tests-daemon.log "$HERE"/mac-tests-daemon.part.log' EXIT
@@ -192,8 +193,11 @@ printf '     Summary [ 1.0s] 10 tests run: 9 passed, 1 failed, 0 skipped\n' > "$
 run 1 "mac-tests: daemon: 400 run, 400 passed, 0 failed, 8 skipped" env K2_JOB_CPUS=7 bash "$M"
 [ "$(calls)" = 5 ] || no "both stages made $(calls) cargo calls, wanted 5"; ok
 fresh
-run 0 "mac-tests: ok" env K2_JOB_CPUS=7 CARGO_BUILD_JOBS=3 bash "$M"
-grep -qx 'CARGO_BUILD_JOBS=3' "$T/calls/1.env" && grep -qx 'CARGO_BUILD_JOBS=3' "$T/calls/5.env" || no "CARGO_BUILD_JOBS from the caller was not kept"; ok
+run 0 "mac-tests: ok" env K2_JOB_CPUS=7 CARGO_BUILD_JOBS=7 bash "$M"
+grep -qx 'CARGO_BUILD_JOBS=2' "$T/calls/1.env" && grep -qx 'CARGO_BUILD_JOBS=1' "$T/calls/5.env" || no "ambient CARGO_BUILD_JOBS was not ignored"; ok
+fresh
+run 0 "mac-tests: ok" env K2_JOB_CPUS=7 CARGO_BUILD_JOBS=7 MAC_TESTS_BUILD_JOBS=3 bash "$M"
+grep -qx 'CARGO_BUILD_JOBS=3' "$T/calls/1.env" && grep -qx 'CARGO_BUILD_JOBS=3' "$T/calls/5.env" || no "MAC_TESTS_BUILD_JOBS from the caller was not kept"; ok
 
 # The leftover k2-ptyd check, after the stages.
 printf '        PASS [   0.010s] (1/5473) k2-core a::b\n------------\n     Summary [ 365.974s] 5473 tests run: 5473 passed (1 slow), 3 skipped\n' > "$FAKE_OUT"

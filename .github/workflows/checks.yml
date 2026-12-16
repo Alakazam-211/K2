@@ -146,6 +146,8 @@ jobs:
       # node): its counting and failing, with stand-ins for cargo. No cargo.
       - name: macOS test run script (stubbed)
         run: bash tests/garden/mac-tests.sh
+      - name: macOS test run build-jobs isolation (stubbed)
+        run: bash tests/packaging/mac-tests-build-jobs.sh
 
       # The Python blocks embedded in cli/k2 and the shell tests/scripts
       # compile under Python 3.12+ (a broken block fails only when its verb

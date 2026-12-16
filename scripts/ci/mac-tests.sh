@@ -40,9 +40,12 @@
 # It refuses to run outside a compute job: cargo never runs on a person's
 # Mac (the full k2-core tests ask for Touch ID and the keychain there).
 #
-# The Mac nodes have 8 GB: debug info is off, and cargo builds two crates
-# at a time in `core` and one in `daemon`, unless CARGO_BUILD_JOBS says
-# otherwise.
+# The Mac nodes have limited RAM: debug info is off, and cargo builds two
+# crates at a time in `core` and one in `daemon`. Ambient CARGO_BUILD_JOBS
+# from the compute node (set to the job's CPU count as a CPU hint) is
+# intentionally ignored so it cannot defeat these per-stage caps and push
+# k2-daemon compilation over the memory limit. Set MAC_TESTS_BUILD_JOBS to a
+# positive integer to override both stages explicitly.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -58,7 +61,18 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 # Packages whose binaries k2-daemon's tests look for beside the test
 # binary (each test names its own with "cargo build -p …" when missing).
 DAEMON_HELPERS="k2-ptyd k2-deckrender k2-scenerender"
-JOBS_SET="${CARGO_BUILD_JOBS:-}"
+# Do not inherit ambient CARGO_BUILD_JOBS injected by k2-node's CPU hints.
+# Only an explicit MAC_TESTS_BUILD_JOBS override may change the per-stage caps.
+JOBS_SET="${MAC_TESTS_BUILD_JOBS:-}"
+unset CARGO_BUILD_JOBS
+if [ -n "$JOBS_SET" ]; then
+    case "$JOBS_SET" in
+        *[!0-9]*|0|0*)
+            echo "mac-tests: MAC_TESTS_BUILD_JOBS must be a positive integer (got '$JOBS_SET')" >&2
+            exit 2
+            ;;
+    esac
+fi
 
 # One number out of a nextest summary line: `count "<line>" passed`.
 count() { echo "$1" | sed -nE "s/.*[^0-9]([0-9]+) $2.*/\1/p"; }
@@ -118,6 +132,7 @@ stage_core() {
     local log="$ROOT/mac-tests-core.log" listed filter
     : > "$log"
     export CARGO_BUILD_JOBS="${JOBS_SET:-2}"
+    echo "mac-tests: core: CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
     echo "mac-tests: checking the k2-node Mac wall list"
     bash scripts/ci/k2-node-mac-tests.sh check || return 1
     listed="$(bash scripts/ci/k2-node-mac-tests.sh filter unwalled)" || return 1
@@ -131,6 +146,7 @@ stage_core() {
 stage_daemon() {
     local log bad=0 targets has helper kind name need filter
     export CARGO_BUILD_JOBS="${JOBS_SET:-1}"
+    echo "mac-tests: daemon: CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS"
     : > "$ROOT/mac-tests-daemon.log"
     # The tests that start a login shell wait for the node with no wall.
     echo "mac-tests: checking the k2-daemon Mac list"

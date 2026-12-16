@@ -194,6 +194,7 @@ part_web() {
     step "k2-daemon Mac login-shell test list (no cargo)"; bash scripts/ci/k2-daemon-mac-tests.sh check
     step "Mac login-shell test list check on broken lists"; bash tests/garden/k2-daemon-mac-tests.sh
     step "macOS test run script (stubbed)";        bash tests/garden/mac-tests.sh
+    step "macOS test run build-jobs isolation (stubbed)"; bash tests/packaging/mac-tests-build-jobs.sh
     step "Embedded Python compiles (cli/k2, tests, scripts)"; bash tests/check-embedded-python.sh
     step "Rust pin (rust-toolchain.toml)";         bash tests/packaging/rust-pin.sh
     step "bundled libraries check on made-up trees (offline)"; bash tests/packaging/bundled-libs.sh

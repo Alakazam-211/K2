@@ -3,6 +3,11 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.6 — Tunnel is now Server handle
+
+### Settings
+- **Tunnel is now Server handle.** Settings → Network → Server handle is your server's name on the internet, where your phone, other people and agents reach it. Its Policies are on the same page, under Server handle → Policies. An agent's own field is now Agent handle, so an agent's address reads agent handle::server handle.
+
 ## 0.47.5 — A smoother switch, and Home across your servers
 
 ### Switching from K2

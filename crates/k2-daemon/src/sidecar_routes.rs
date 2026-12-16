@@ -719,9 +719,9 @@ fn handle_new(
         let conn = db.lock();
         core::resolve_preset(&conn, &harness)?
     };
-    if let Caller::Agent(a) = caller {
-        // §7.3 rule 5: every preset's declared skip-approval flags count.
-        let all_danger: Vec<String> = {
+    // §7.3 rule 5: every preset's declared skip-approval flags count.
+    let all_danger: Vec<String> = match caller {
+        Caller::Agent(_) => {
             let db = k2_core::db::shared();
             let conn = db.lock();
             k2_core::db::schema::AgentPreset::list(&conn)
@@ -731,20 +731,28 @@ fn handle_new(
                 .filter_map(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
                 .flatten()
                 .collect()
-        };
-        if core::carries_skip_approvals(&preset.args, &all_danger)
-            && !core::carries_skip_approvals(&a.args, &all_danger)
-        {
-            return Err(err(
-                "forbidden",
-                403,
-                format!(
-                    "preset '{}' skips approvals and your session does not; an agent may not open a sidecar with more power than itself",
-                    preset.label
-                ),
-            ));
         }
-    }
+        _ => Vec::new(),
+    };
+    // An agent may not open a sidecar with more power than itself: checked
+    // on the preset here, and again on the argv that really launches (a
+    // sleeping sidecar resumes with its own saved arguments).
+    let more_power_than = |launch: &[String]| -> Result<(), SidecarError> {
+        if let Caller::Agent(a) = caller {
+            if core::carries_skip_approvals(launch, &all_danger) && !core::carries_skip_approvals(&a.args, &all_danger) {
+                return Err(err(
+                    "forbidden",
+                    403,
+                    format!(
+                        "preset '{}' skips approvals and your session does not; an agent may not open a sidecar with more power than itself",
+                        preset.label
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    };
+    more_power_than(&preset.args)?;
 
     let slug = core::validate_name(&name, &ws.handle)?;
     let address = k2_core::workspace_session_handles::format_address(&ws.handle, Some(&slug));
@@ -1082,21 +1090,24 @@ fn handle_new(
         )
         .args;
     }
+    // The argv that really launches (a sleeping sidecar's saved arguments).
+    more_power_than(&args)?;
 
     // Name binding (SC32): new sidecars only; a resume keeps its name.
     if matches!(plan, Plan::New) {
         let key = cid.clone().unwrap_or_else(|| pg.clone());
+        // A stale pane-keyed name for a never-adopted (never-paired), closed
+        // sidecar. Looked up before the lock below is taken.
+        let stale = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            k2_core::workspace_session_handles::resolve_handle(&conn, &ws.id, &slug).ok()
+        }
+        .filter(|stale| *stale != key && tab_row_for_key(&ws.id, stale).is_none());
         let db = k2_core::db::shared();
         let conn = db.lock();
-        // A stale pane-keyed name for a never-adopted, closed sidecar.
-        if let Ok(stale) = k2_core::workspace_session_handles::resolve_handle(&conn, &ws.id, &slug)
-        {
-            if stale != key && tab_row_for_key(&ws.id, &stale).is_none() {
-                let _ = conn.execute(
-                    "DELETE FROM chat_session_names WHERE session_id = ?1",
-                    rusqlite::params![stale],
-                );
-            }
+        if let Some(stale) = stale {
+            let _ = conn.execute("DELETE FROM chat_session_names WHERE session_id = ?1", rusqlite::params![stale]);
         }
         core::bind_name(&conn, &ws.id, preset.provider, &key, &slug, &name)?;
         if let Some(w) = new_wt.as_mut() {

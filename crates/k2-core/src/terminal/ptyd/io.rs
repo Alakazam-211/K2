@@ -89,7 +89,13 @@ impl InputBudget {
 
     /// Give back credit for bytes written to the socket or discarded.
     fn release(&self, n: usize) {
-        let _ = self.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| Some(v.saturating_sub(n)));
+        let mut cur = self.used.load(Ordering::Acquire);
+        loop {
+            match self.used.compare_exchange_weak(cur, cur.saturating_sub(n), Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return,
+                Err(now) => cur = now,
+            }
+        }
     }
 
     /// Credit in use (bytes queued plus message overhead).

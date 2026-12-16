@@ -55,6 +55,8 @@ vi.mock('@/lib/git-tools', async (importOriginal) => {
 vi.mock('./useNotifyPrefs', () => ({ threadPushAvailable: () => false }))
 
 import { cliInstalledLine, GeneralSection } from './GeneralSection'
+import { K5_CLI_IS_DEFAULT } from './K5CliBetaRow'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { useSettingsStore } from '@/stores/settings'
 import { useUpdateStore } from '@/stores/update'
 import { UPDATE_LABELS } from './update-host'
@@ -90,6 +92,10 @@ function row(id: string): HTMLElement {
   return el
 }
 
+// The command card (version, install, PATH extras) is brand k2's; brand k5
+// shows only an "Add to PATH" row when the command is missing (CliPathRow).
+const cardIt = K5_CLI_IS_DEFAULT ? it.skip : it
+
 describe('Settings → General', () => {
   it('is card groups under one title and tab strip, with no bare section heading', async () => {
     render(<GeneralSection />)
@@ -98,13 +104,19 @@ describe('Settings → General', () => {
     const groups = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     // "You" always has Your timezone, so it is never a bare heading even
     // when Your account is hidden (a Member, or no owner-linked accounts).
-    expect(groups).toEqual(['K2', 'Text', 'This computer', 'You', 'Send feedback', 'Saved settings'])
+    expect(groups).toEqual([PRODUCT_NAME, 'Text', 'This computer', 'You', 'Send feedback', 'Saved settings'])
     expect(within(row('general.owner-timezone')).getByLabelText('Your timezone')).toBeTruthy()
     await waitFor(() => expect(row('general.app-version').textContent).toContain('Version 0.46.11.'))
-    expect(row('general.cli-version').textContent).toContain('Version 0.46.11 installed.')
+    if (K5_CLI_IS_DEFAULT) {
+      // Brand k5: no command card, no version; the command is on PATH here.
+      expect(document.querySelector('[data-settings-id="general.cli-version"]')).toBeNull()
+      expect(document.querySelector('[data-settings-id="general.cli-path"]')).toBeNull()
+    } else {
+      expect(row('general.cli-version').textContent).toContain('Version 0.46.11 installed.')
+    }
   })
 
-  it('an update on offer is the one accent button; the k2 command Install steps back', async () => {
+  cardIt('an update on offer is the one accent button; the k2 command Install steps back', async () => {
     tauri.cli = { installed: false, installedVersion: null, bundledVersion: '0.46.11', updateAvailable: false }
     useUpdateStore.setState({ status: 'available', version: '0.47.0' })
     render(<GeneralSection />)
@@ -172,7 +184,7 @@ describe('Settings → General', () => {
     ...over,
   })
 
-  it('Install puts k2 in ~/.local/bin with no admin and says new Terminal windows will find it', async () => {
+  cardIt('Install puts k2 in ~/.local/bin with no admin and says new Terminal windows will find it', async () => {
     tauri.cli = { installed: false, installedVersion: null, bundledVersion: '0.46.11', updateAvailable: false, systemLink: { state: 'missing' }, path: pathStatus({}) }
     tauri.cliActions = { cli_install: [`${home}/.local/bin/k2`, installedMac()] }
     render(<GeneralSection />)
@@ -192,7 +204,7 @@ describe('Settings → General', () => {
     )
   })
 
-  it('the admin install in /usr/local/bin is an optional extra, never the Install button', async () => {
+  cardIt('the admin install in /usr/local/bin is an optional extra, never the Install button', async () => {
     tauri.cli = installedMac()
     tauri.cliActions = { cli_install_system: ['/usr/local/bin/k2', installedMac({ systemLink: { state: 'current' } })] }
     render(<GeneralSection />)
@@ -210,7 +222,7 @@ describe('Settings → General', () => {
 
   // 0.47.5: after the switch, a root-owned /usr/local/bin/k2 left running
   // K2's command (no admin prompt) is shown, with what new windows run.
-  it("a system link still running another app's command is shown, with no button that changes it", async () => {
+  cardIt("a system link still running another app's command is shown, with no button that changes it", async () => {
     const k2Cli = '/Applications/K2.app/Contents/Resources/_up_/cli/k2'
     tauri.cli = installedMac({ otherSystemLinks: [{ link: '/usr/local/bin/k2', runs: k2Cli }], systemLink: { state: 'current' } })
     render(<GeneralSection />)
@@ -219,14 +231,14 @@ describe('Settings → General', () => {
     expect(within(row('general.cli-version')).queryByRole('button', { name: 'Also install in /usr/local/bin' })).toBeNull()
   })
 
-  it("no line when no system link runs another app's command", async () => {
+  cardIt("no line when no system link runs another app's command", async () => {
     tauri.cli = installedMac({ otherSystemLinks: [], systemLink: { state: 'current' } })
     render(<GeneralSection />)
     await waitFor(() => expect(row('general.cli-version').textContent).toContain("It's at ~/.local/bin/k2."))
     expect(within(row('general.cli-version')).queryByTestId('cli-other-system-links')).toBeNull()
   })
 
-  it('Remove the PATH line undoes only the block, then offers to add it back', async () => {
+  cardIt('Remove the PATH line undoes only the block, then offers to add it back', async () => {
     tauri.cli = installedMac()
     tauri.cliActions = {
       cli_remove_path_block: [
@@ -248,7 +260,7 @@ describe('Settings → General', () => {
     expect(within(row('general.cli-version')).getByRole('button', { name: 'Add the PATH line' })).toBeTruthy()
   })
 
-  it('a k2 that was already on PATH needs no PATH line', async () => {
+  cardIt('a k2 that was already on PATH needs no PATH line', async () => {
     tauri.cli = installedMac({
       symlinkPath: '/usr/local/bin/k2',
       systemLink: { state: 'current' },
@@ -264,7 +276,7 @@ describe('Settings → General', () => {
   // link to the k5 program. The row shows the program and its version, and
   // the link reads current (the status judges it against what the links
   // run), so no "Also install" or update is offered.
-  it('a link to the k5 program shows as the program with its version, not stale', async () => {
+  cardIt('a link to the k5 program shows as the program with its version, not stale', async () => {
     tauri.cli = installedMac({ installedRuns: 'binary', systemLink: { state: 'current' } })
     render(<GeneralSection />)
     await waitFor(() =>
@@ -276,7 +288,7 @@ describe('Settings → General', () => {
     expect(within(row('general.cli-version')).queryByRole('button', { name: /Update to/ })).toBeNull()
   })
 
-  it('the installed line names the k5 program only when that is what runs', () => {
+  cardIt('the installed line names the k5 program only when that is what runs', () => {
     expect(cliInstalledLine({ installedVersion: '0.46.15', installedRuns: 'binary' })).toBe(
       'Version 0.46.15 installed: the k5 program (New k5 command (Beta)).',
     )
@@ -291,7 +303,7 @@ describe('Settings → General', () => {
     useUpdateStore.setState({ status: 'error', error: 'signature did not verify' })
     render(<GeneralSection />)
     const alert = within(row('general.app-version')).getByRole('alert')
-    expect(alert.textContent).toContain("K2 couldn't finish the update")
+    expect(alert.textContent).toContain(`${PRODUCT_NAME} couldn't finish the update`)
     expect(alert.textContent).toContain('signature did not verify')
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(within(alert).getByRole('button', { name: 'Open release page' })).toBeTruthy()
@@ -302,7 +314,7 @@ describe('Settings → General', () => {
     render(<GeneralSection />)
     const bar = within(row('general.app-version')).getByRole('progressbar')
     expect(bar.getAttribute('aria-valuenow')).toBe('40')
-    expect(row('general.app-version').textContent).toContain('Downloading K2 0.47.0…')
+    expect(row('general.app-version').textContent).toContain(`Downloading ${PRODUCT_NAME} 0.47.0…`)
   })
 
   it('Reset is quiet at rest, asks first (destructive, owner only), then says so on the row and in a toast', async () => {
@@ -346,7 +358,7 @@ describe('Settings → General', () => {
     expect(useUpdateStore.getState().error).toBeNull()
     expect(within(row('general.app-version')).queryByRole('alert')).toBeNull()
     expect(row('general.app-version').textContent).not.toContain("couldn't finish the update")
-    expect(useToastStore.getState().toasts.map((t) => t.message)).toContain('K2 is up to date')
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toContain(`${PRODUCT_NAME} is up to date`)
   })
 
   it('the tabs show keyboard focus in the theme\'s shape', () => {
@@ -417,10 +429,10 @@ describe('Settings → General', () => {
     await act(async () => {
       fireEvent.click(within(row('general.daemon')).getByRole('button', { name: 'Restart' }))
     })
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Restart the K2 server?' }))
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: `Restart the ${PRODUCT_NAME} server?` }))
     await waitFor(() => expect(tauri.calls).toContain('daemon_restart'), { timeout: 3000 })
     await waitFor(
-      () => expect(useToastStore.getState().toasts.map((t) => t.message)).toContain('The K2 server restarted.'),
+      () => expect(useToastStore.getState().toasts.map((t) => t.message)).toContain(`The ${PRODUCT_NAME} server restarted.`),
       { timeout: 3000 },
     )
   })
@@ -443,7 +455,7 @@ describe('Settings → General, connected to another server', () => {
     useConnectHostStore.setState({ activeHost: OLD, hosts: [OLD], serverVersion: '0.30.0', serverProtocol: 1 })
     render(<GeneralSection />)
     expect(screen.getByRole('heading', { name: 'Connected server' })).toBeTruthy()
-    expect(screen.getByTestId('remote-host-unsupported').textContent).toContain('Lab Mac runs a K2 too old to restart or update from here')
+    expect(screen.getByTestId('remote-host-unsupported').textContent).toContain(`Lab Mac runs a ${PRODUCT_NAME} too old to restart or update from here`)
     // The status is a tag, like other rows' states, not bare text.
     expect(within(screen.getByTestId('remote-host-unsupported')).getByText('Not available').className).toContain('k2-tag')
     // This computer's version is marked so it isn't taken for the server's.

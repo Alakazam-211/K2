@@ -16,11 +16,16 @@ vi.mock('@tauri-apps/api/core', () => ({
   }),
 }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
+// What `GET /cli/<route>` answers, by route (else the owner's whoami).
+const routes = vi.hoisted(() => ({ answers: {} as Record<string, unknown> }))
+
 vi.mock('@/lib/daemon-cli', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/daemon-cli')>()
   return {
     ...actual,
-    daemonCliGet: vi.fn(async () => ({ owner: true, role: 'owner' })),
+    daemonCliGet: vi.fn(async (_scope: unknown, route: string) =>
+      route in routes.answers ? routes.answers[route] : { owner: true, role: 'owner' },
+    ),
     daemonCliPost: vi.fn(async () => ({})),
   }
 })
@@ -42,6 +47,7 @@ import { searchPickPage } from '../searchManifest'
 import { useSettingsStore } from '@/stores/settings'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { K5_CLI_IS_DEFAULT, K5_CLI_LABEL, SHELL_SCRIPT_LABEL } from './K5CliBetaRow'
 
 const as = (role: 'member' | 'admin' | 'owner'): CogRole => ({ on: true, role, settled: true })
 
@@ -57,11 +63,14 @@ const has = (id: string): boolean => document.querySelector(`[data-settings-id="
 
 // Versions and updates: this computer's app and command, and the connected
 // server's restart and update.
-const VERSION_ROWS = ['general.app-version', 'general.cli-version', 'general.release-notes']
+// Brand k5 has no command card (its "Add to PATH" row shows only when the
+// command is missing), so no cli-version row or search entry.
+const CLI_ROW: string[] = K5_CLI_IS_DEFAULT ? [] : ['general.cli-version']
+const VERSION_ROWS = ['general.app-version', ...CLI_ROW, 'general.release-notes']
 const UPDATE_SEARCH = [
   'general.app-version',
   'general.auto-update-checks',
-  'general.cli-version',
+  ...CLI_ROW,
   'general.git-tools',
   'general.release-notes',
   'general.restart-host',
@@ -77,6 +86,7 @@ const settle = async (): Promise<void> => {
 }
 
 beforeEach(() => {
+  routes.answers = {}
   useSettingsStore.setState({ generalSubTab: null })
   useConnectHostStore.setState({ activeHost: 'local' })
 })
@@ -144,7 +154,7 @@ describe('Settings → General tabs', () => {
     for (const id of ADVANCED_ROWS) expect(has(id), id).toBe(false)
     // Search follows: a Member finds no Advanced row, but does find updates.
     const found = entriesForRole([...GENERAL_MANIFEST, ...POSTAL_SERVER_MANIFEST], as('member')).map((e) => e.id)
-    for (const id of [...ADVANCED_ROWS, 'general.k5-cli-beta', 'general.postal']) expect(found, id).not.toContain(id)
+    for (const id of [...ADVANCED_ROWS, 'general.k5-cli-beta', 'general.shell-script', 'general.postal']) expect(found, id).not.toContain(id)
     for (const id of UPDATE_SEARCH) expect(found, id).toContain(id)
   })
 
@@ -164,5 +174,40 @@ describe('Settings → General tabs', () => {
       expect(has('general.daemon'), entry.id).toBe(true)
       cleanup()
     }
+  })
+
+  it.runIf(K5_CLI_IS_DEFAULT)('brand k5: Advanced has "Use the old k2 shell script" for the owner, inverted, with no Beta and no Early features card', async () => {
+    routes.answers['k5-cli'] = { on: true, runs: 'binary', note: null }
+    mount(as('owner'))
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+    await settle()
+    const sw = await screen.findByRole('switch', { name: SHELL_SCRIPT_LABEL })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    expect(has('general.shell-script')).toBe(true)
+    expect(has('general.k5-cli-beta')).toBe(false)
+    expect(screen.queryByTestId('k5-cli-card')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Early features' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: K5_CLI_LABEL })).toBeNull()
+    expect(screen.getByTestId('shell-script-row').textContent).not.toMatch(/beta/i)
+    // And the first tab has no command card or version.
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Server' })))
+    await settle()
+    expect(has('general.cli-version')).toBe(false)
+    expect(has('general.cli-path')).toBe(false)
+  })
+
+  it.runIf(!K5_CLI_IS_DEFAULT)('brand k2: unchanged, the "New k5 command (Beta)" Early features card and the command card', async () => {
+    routes.answers['k5-cli'] = { on: false, runs: 'script', note: null }
+    mount(as('owner'))
+    await settle()
+    expect(has('general.cli-version')).toBe(true)
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+    await settle()
+    const sw = await screen.findByRole('switch', { name: K5_CLI_LABEL })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByTestId('k5-cli-card').textContent).toContain('Early features')
+    expect(screen.getByTestId('k5-cli-card').textContent).toContain('Off by default')
+    expect(has('general.shell-script')).toBe(false)
+    expect(screen.queryByRole('switch', { name: SHELL_SCRIPT_LABEL })).toBeNull()
   })
 })

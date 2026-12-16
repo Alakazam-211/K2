@@ -72,6 +72,7 @@ import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import Settings, { settingsNav } from './Settings'
 import { PROFILE_PANEL_FLAG } from './ProfilePanel/profile-panel-flag'
 import { clearSectionCache } from './section-cache'
+import { K5_CLI_IS_DEFAULT } from './sections/K5CliBetaRow'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -229,7 +230,9 @@ describe('the cog with the panel switch on', () => {
 
   it('the parts the split used to take out are back in the cog', async () => {
     await openCog('general', true)
-    for (const id of ['general.app-version', 'general.cli-version', 'general.start-page', 'general.owner-timezone', 'general.reset-all']) {
+    // Brand k5 has no command card (K5_CLI_IS_DEFAULT): its PATH row shows only when missing.
+    const cli = K5_CLI_IS_DEFAULT ? [] : ['general.cli-version']
+    for (const id of ['general.app-version', ...cli, 'general.start-page', 'general.owner-timezone', 'general.reset-all']) {
       expect(rowIds(), id).toContain(id)
     }
     cleanup()

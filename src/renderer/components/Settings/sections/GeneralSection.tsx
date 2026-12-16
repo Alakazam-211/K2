@@ -82,7 +82,8 @@ import { ClonePersonalComputersRow } from './ClonePersonalComputersRow'
 import { AgentsSudoNoPasswordRow } from './AgentsSudoNoPasswordRow'
 import { BetaChannelTag, BetaUpdatesRow } from './BetaUpdatesRow'
 import { PostalServerSwitch } from './PostalServerSwitch'
-import { K5_CLI_LABEL, K5CliBetaRow } from './K5CliBetaRow'
+import { K5_CLI_IS_DEFAULT, K5_CLI_LABEL, K5CliBetaRow, SHELL_SCRIPT_LABEL, SHELL_SCRIPT_LINE, ShellScriptRow } from './K5CliBetaRow'
+import { CliPathRow } from './CliPathRow'
 import { YourAccountRow } from './YourAccountRow'
 import { OwnerTimezoneRow } from './OwnerTimezoneRow'
 import { GitToolsRow } from '@/components/GitTools/GitToolsNotice'
@@ -99,16 +100,26 @@ import {
 import { HealthWord, StatusDot, type HealthTone } from './ConnectionsParts'
 import { SectionErrorBoundary } from '../SectionErrorBoundary'
 import { SendFeedbackRows } from './SendFeedbackRows'
-import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
+import { CLI_ALIASES, CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from '@/lib/brand'
 import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
 import { keepRunningInCog, keepRunningOnLocal, LOCAL_SETTINGS_IO, type SettingsIo } from './keep-running'
 import { profilePanelOn } from '../ProfilePanel/profile-panel-flag'
 import { useTip } from '@/lib/tip'
 
+// Brand k5: the command needs no install and shows no version (its row
+// shows only when it's missing from PATH), so search has no entry for it.
+const CLI_VERSION_ENTRY: SettingEntry = { id: 'general.cli-version', section: 'general', group: 'Server', label: `${CLI_NAME} command`, description: `The ${CLI_NAME} command-line tool for terminals and agents: its version, and installing or updating it`, keywords: [CLI_NAME, 'cli', 'command', 'terminal', 'install', 'update', 'path', 'cli version'] }
+
+// Brand k5: the k5 program is the default; Advanced has the way back to the
+// shell script. Every other brand: the Beta switch.
+const K5_CLI_ENTRY: SettingEntry = K5_CLI_IS_DEFAULT
+  ? { id: 'general.shell-script', section: 'general', group: 'Advanced', label: SHELL_SCRIPT_LABEL, description: `${SHELL_SCRIPT_LINE} Owner only.`, keywords: [CLI_NAME, ...CLI_ALIASES, 'cli', 'command', 'terminal', 'shell', 'script', 'bash', 'old', 'program'] }
+  : { id: 'general.k5-cli-beta', section: 'general', group: 'Advanced', label: 'New k5 command', description: `The ${CLI_NAME} and k5 commands run the new k5 program instead of the shell script. Off by default. Owner only. Not on Windows yet.`, keywords: ['k5', CLI_NAME, 'cli', 'command', 'terminal', 'rust', 'binary', 'script', 'beta', 'new'], beta: true }
+
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'Server', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
   { id: 'general.auto-update-checks', section: 'general', group: 'Server', label: 'Check for updates automatically', description: 'Look for a new version every few hours and say when one is ready. This computer only.', keywords: ['update', 'automatic', 'auto', 'check', 'disable', 'background'] },
-  { id: 'general.cli-version', section: 'general', group: 'Server', label: `${CLI_NAME} command`, description: `The ${CLI_NAME} command-line tool for terminals and agents: its version, and installing or updating it`, keywords: [CLI_NAME, 'cli', 'command', 'terminal', 'install', 'update', 'path', 'cli version'] },
+  ...(K5_CLI_IS_DEFAULT ? [] : [CLI_VERSION_ENTRY]),
   { id: 'general.git-tools', section: 'general', group: 'Server', label: 'Git', description: "Whether git works on this server. On a Mac without Apple's command line tools, install them in one click (no Xcode needed)", keywords: ['git', 'xcode', 'xcode-select', 'command line tools', 'clt', 'developer tools', 'install', 'apple', 'homebrew', 'apt'] },
   { id: 'general.release-notes', section: 'general', group: 'Server', label: 'Release notes', description: "What's new in this version and the ones before it", keywords: ['release notes', 'whats new', 'changelog', 'changes', 'new'] },
   { id: 'general.start-page', section: 'general', group: 'Server', label: 'Start page', description: `The page ${PRODUCT_NAME} opens on: Home or Agents. This computer only.`, keywords: ['start', 'startup', 'launch', 'open', 'default page', 'home', 'agents', 'workspaces', 'landing'] },
@@ -127,7 +138,7 @@ export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.keep-daemon-on-quit', section: 'general', group: 'Advanced', label: 'Keep server running when the window is closed', description: 'On: the red close button hides the window and agents keep running. Off: it quits everything. Cmd+Q always quits.', keywords: ['daemon', 'server', 'agent', 'companion', 'close', 'red button', 'window', 'hide', 'background', 'persistent'] },
   { id: 'general.agents-survive-restarts', section: 'general', group: 'Advanced', label: 'Agents keep running through updates and restarts', description: `Agent sessions keep running when ${PRODUCT_NAME} updates, restarts or crashes. On by default. Works on macOS and Linux.`, keywords: ['agents', 'survive', 'restart', 'update', 'crash', 'keep', 'running', 'ptyd', 'session', 'terminal'] },
   { id: 'general.clone-personal-computers', section: 'general', group: 'Advanced', label: "Allow cloning agents to people's personal computers", description: "When off, Admins and Members can't clone agents from this server to their own computers. Owner only.", keywords: ['clone', 'copy', 'agent', 'workspace', 'personal', 'computer', 'pull', 'permission', 'migrate'] },
-  { id: 'general.k5-cli-beta', section: 'general', group: 'Advanced', label: 'New k5 command', description: `The ${CLI_NAME} and k5 commands run the new k5 program instead of the shell script. Off by default. Owner only. Not on Windows yet.`, keywords: ['k5', CLI_NAME, 'cli', 'command', 'terminal', 'rust', 'binary', 'script', 'beta', 'new'], beta: true },
+  K5_CLI_ENTRY,
   { id: 'general.restart-host', section: 'general', group: 'Server', label: 'Restart connected server', description: "Restart the server you're connected to, not this computer", keywords: ['restart', 'reboot', 'remote', 'host', 'connect', 'server', 'daemon', 'bounce'] },
   { id: 'general.update-host', section: 'general', group: 'Server', label: 'Update connected server', description: "Update the server you're connected to, not this computer", keywords: ['update', 'upgrade', 'remote', 'host', 'connect', 'server', 'daemon', 'version'] },
 ]
@@ -280,7 +291,8 @@ function GeneralTab({ isRemote }: { isRemote: boolean }): React.JSX.Element {
       <SettingsGroup title={PRODUCT_NAME} card>
         <AppVersionRow isRemote={isRemote} />
         {webFeatures.appUpdater && <AutoUpdateChecksRow />}
-        <CLIVersionRow primary={!updateOffered} />
+        {/* Brand k5: only an "Add to PATH" row, and only when it's missing. */}
+        {K5_CLI_IS_DEFAULT ? <CliPathRow primary={!updateOffered} /> : <CLIVersionRow primary={!updateOffered} />}
         {/* Git (0.46.4): the server's git, and on a Mac without Apple's
             command line tools the one-click install. Daemon-owned state. */}
         <GitToolsRow primary={!updateOffered} />
@@ -354,6 +366,9 @@ function ServerTab(): React.JSX.Element {
         {/* "Get beta updates" (the server's betaUpdates): hides itself on a
             server without a beta channel or the route. */}
         <BetaUpdatesRow scope={primaryScope()} />
+        {/* Brand k5: "Use the old k2 shell script", the owner's way back
+            from the k5 program (nothing for anyone else). */}
+        {K5_CLI_IS_DEFAULT && <ShellScriptRow scope={primaryScope()} />}
       </SettingsGroup>
       <SettingsGroup title="Permissions" card>
         <ClonePersonalComputersRow scope={primaryScope()} />
@@ -364,9 +379,9 @@ function ServerTab(): React.JSX.Element {
       {/* Postal (Beta, prd-postal-in-k2-v1 §5.5): the server-wide switch,
           off by default, owner only. Hides itself on a server without it. */}
       <PostalServerSwitch scope={primaryScope()} />
-      {/* New k5 command (Beta): the owner's switch in an Early features card,
-          shown to the owner only (nothing for anyone else). */}
-      <K5CliBetaRow scope={primaryScope()} />
+      {/* Brand k2: New k5 command (Beta), the owner's switch in an Early
+          features card, shown to the owner only (nothing for anyone else). */}
+      {!K5_CLI_IS_DEFAULT && <K5CliBetaRow scope={primaryScope()} />}
     </>
   )
 }

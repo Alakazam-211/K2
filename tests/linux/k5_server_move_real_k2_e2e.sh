@@ -75,7 +75,9 @@ fetch_k2() { # fetch_k2 <version>: $WORK/dl/<v>/{bin/k2-daemon,bin/k5-cli,k2}
     mkdir -p "$d/home" "$d/tmp" "$d/bin"
     curl -fsSL --retry 3 -o "$d/install-daemon.sh" "$raw/scripts/install-daemon.sh" || fail "K2 $v: fetch install-daemon.sh"
     curl -fsSL --retry 3 -o "$d/k2" "$raw/cli/k2" || fail "K2 $v: fetch cli/k2"
-    env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$d/home" TMPDIR="$d/tmp" \
+    # A clean environment; PATH keeps the folder minisign is in (a job may
+    # bring it in a toolchain folder).
+    env -i PATH="$(dirname "$(command -v minisign)"):/usr/local/bin:/usr/bin:/bin" HOME="$d/home" TMPDIR="$d/tmp" \
         sh "$d/install-daemon.sh" --version "$v" --bin-dir "$d/bin" --no-service --no-root-helper >"$d/install.log" 2>&1 \
         || { cat "$d/install.log" >&2; fail "K2 $v: install-daemon.sh failed"; }
     grep -qF "minisign-verified" "$d/install.log" || { cat "$d/install.log" >&2; fail "K2 $v: the installer didn't say it verified"; }

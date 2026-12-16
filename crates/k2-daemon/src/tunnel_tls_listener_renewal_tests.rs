@@ -605,6 +605,16 @@ async fn a_names_list_in_the_other_zone_renews_a_fresh_cert_that_no_longer_cover
     }
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _home = crate::test_support::TempHome::new();
+    // The names this test holds are let go however it ends (a panic too),
+    // so the tests after it never see them.
+    struct LetNamesGo;
+    impl Drop for LetNamesGo {
+        fn drop(&mut self) {
+            retire_any();
+            k2_core::tunnel::names::reset_for_test();
+        }
+    }
+    let _names = LetNamesGo;
     k2_core::tunnel::names::reset_for_test();
     let other = other_zone();
     let held = cert_signed_by_tunnel_key("rosita", 90);
@@ -657,8 +667,6 @@ async fn a_names_list_in_the_other_zone_renews_a_fresh_cert_that_no_longer_cover
     }
     assert!(swapped, "the renewed cert serves {}", in_other[0]);
     assert_eq!(broker.hits(), 1, "a cert that covers the names is not asked again");
-    retire_any();
-    k2_core::tunnel::names::reset_for_test();
 }
 
 async fn served_leaf_or_none(trust_pem: &str, port: u16, sni: &str) -> Option<Vec<u8>> {

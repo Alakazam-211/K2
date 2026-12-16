@@ -253,8 +253,10 @@ pub fn sweep_once() -> Result<Option<SweepReport>, String> {
 /// [`sweep_once`] with `send` as the transport (tests). While the box has
 /// a Connect name but no names list yet ([`label_zone::Settled::Waiting`]:
 /// its first boot as K5, before the first relay list), its name would be
-/// a guess (the build's zone), so nothing is observed or announced: only
-/// notices already due are delivered.
+/// a guess (the build's zone), and so are the bare-label peers' own
+/// addresses: nothing is observed, announced or sent, and the rows stay
+/// owed. A failed settle (an unreadable config, a store error) defers the
+/// whole pass the same way and is returned as the error.
 pub fn sweep_with_send<F>(send: F) -> Result<Option<SweepReport>, String>
 where
     F: FnMut(&FederationPeer, &[u8]) -> SendResult,
@@ -265,27 +267,13 @@ where
             log_debug!("[federation/address] this server's names moved from {from} to {to}; {rewritten} peer(s) saved by label now say {from} in full");
         }
         Ok(Settled::Waiting) => {
-            log_debug!("[federation/address] waiting for this server's names list before announcing its address");
-            return deliver_due(send);
+            log_debug!("[federation/address] waiting for this server's names list: nothing announced or sent yet");
+            return Ok(Some(SweepReport { issue: None, sent: Vec::new() }));
         }
         Ok(_) => {}
-        Err(e) => log_debug!("[federation/address] peer label zone: {e}"),
+        Err(e) => return Err(format!("peer label zone: {e}; this pass is deferred")),
     }
     sweep_once_with(&notice::local_address(), send)
-}
-
-/// Deliver the notices already due, announcing nothing new.
-fn deliver_due<F>(send: F) -> Result<Option<SweepReport>, String>
-where
-    F: FnMut(&FederationPeer, &[u8]) -> SendResult,
-{
-    let Some(_flight) = Flight::acquire() else {
-        return Ok(None);
-    };
-    let store = PeerStore::load()?;
-    let key = federation::identity::load_or_create()?;
-    let sent = notice::drain_with(&key, &store, Utc::now(), send)?;
-    Ok(Some(SweepReport { issue: None, sent }))
 }
 
 /// Run one pass now on a background thread (a finished subdomain switch).
@@ -602,6 +590,7 @@ mod tests {
             // No list yet: nothing observed, nothing announced, nothing sent.
             let r = sweep_with_send(&mut send).expect("sweep").expect("a pass");
             assert!(r.issue.is_none(), "{:?}", r.issue);
+            assert!(r.sent.is_empty());
             assert_eq!(notice::announced().expect("state"), None, "no guessed name recorded");
             assert!(notice::rows().expect("rows").is_empty());
             // The list arrives (k2.dev): the full name is the baseline.
@@ -620,6 +609,55 @@ mod tests {
             assert_eq!(row.target.subdomain, "rosita.k5.dev");
             assert_eq!(k2_core::federation::dial::resolve_peer_base_url(&row.target.subdomain, ""), "https://rosita.k5.dev");
             assert!(sends >= 1, "the notice was handed to the transport");
+            names::reset_for_test();
+        });
+    }
+
+    /// A notice already owed is not sent while the names list is awaited
+    /// (its recipient's bare label could be dialed under a guessed zone),
+    /// nor when the settle fails (an unreadable tunnel.json): no send, no
+    /// state change, the row stays owed. Once the list arrives it goes.
+    #[test]
+    fn an_owed_notice_waits_for_the_names_list_and_a_failed_settle() {
+        if !k2_core::brand::IS_OURS {
+            return;
+        }
+        with_temp_home(|| {
+            use k2_core::tunnel::names;
+            names::reset_for_test();
+            let peer = keypair();
+            let mut store = PeerStore::default();
+            let f = pin_trusted(&mut store, peer.public_key_pem(), "pb");
+            store.save().expect("save");
+            // A row owed from before (a full k2.dev name moved to another).
+            notice::observe_and_issue(&PeerAddress::new("rosita.k2.dev", ""), &store, Utc::now()).expect("baseline");
+            notice::observe_and_issue(&PeerAddress::new("rosita2.k2.dev", ""), &store, Utc::now()).expect("issue");
+            let owed = notice::rows().expect("rows");
+            assert_eq!(owed[&f].status, NoticeStatus::Pending);
+            let cfg = k2_core::tunnel::config::TunnelConfig {
+                token: "k2c_owed".to_string(),
+                subdomain: "rosita2".to_string(),
+                ..Default::default()
+            };
+            k2_core::tunnel::config::save(&cfg).expect("tunnel.json");
+            let mut sends = 0;
+            let mut send = |_: &FederationPeer, _: &[u8]| {
+                sends += 1;
+                SendResult::Transport("not sent in tests".into())
+            };
+            sweep_with_send(&mut send).expect("a deferred pass");
+            assert_eq!(notice::rows().expect("rows"), owed, "nothing changed while waiting");
+            assert_eq!(notice::announced().expect("state"), Some(PeerAddress::new("rosita2.k2.dev", "")));
+            // A tunnel.json that can't be read: the pass is deferred as an error.
+            std::fs::write(k2_core::tunnel::config::config_path(), "{ not json").expect("break the config");
+            assert!(sweep_with_send(&mut send).is_err(), "a failed settle defers the pass");
+            assert_eq!(notice::rows().expect("rows"), owed, "nothing changed on the error");
+            k2_core::tunnel::config::save(&cfg).expect("tunnel.json again");
+            // The list arrives: the owed notice goes.
+            let list = r#"{"names":[{"zone":"k2.dev","fqdn":"rosita2.k2.dev","features":{"e2e":true}}],"primaryZone":"k2.dev","namesVersion":1,"namesStatus":"ok"}"#;
+            assert_eq!(names::apply_json_for_test(list, &cfg), names::ApplyOutcome::Replaced);
+            sweep_with_send(&mut send).expect("sweep");
+            assert_eq!(sends, 1, "sent once the zone is known");
             names::reset_for_test();
         });
     }

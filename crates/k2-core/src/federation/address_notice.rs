@@ -537,6 +537,18 @@ fn check_new_address(
             new.subdomain
         )));
     }
+    // The host it would be dialed at here (a bare label under this box's
+    // bare-label zone): never one under k2.dev once its trust has ended.
+    if !new.subdomain.trim().is_empty() {
+        let dest = route_of(&new.subdomain);
+        if crate::hosts::names_k2_dev(&dest) && !crate::hosts::k2_dev_trusted_now() {
+            return Err(NoticeError::BadAddress(format!(
+                "subdomain {:?} would be dialed at {dest}, under {}, which is no longer trusted",
+                new.subdomain,
+                crate::hosts::FIRST_ZONE
+            )));
+        }
+    }
     let base = if new.base_url.trim().is_empty() { None } else { Some(checked_base_url(&new.base_url)?) };
     let sub_taken = |s: &str| !new.subdomain.trim().is_empty() && !s.trim().is_empty() && same_server(s, &new.subdomain);
     let base_taken = |b: &str| base.as_deref().is_some_and(|nb| !b.trim().is_empty() && same_base(b, nb));
@@ -2089,5 +2101,40 @@ mod tests {
         trusted(&mut store, &keypair(), "zed", "http://192.168.1.50:80");
         assert!(matches!(apply(&mut store, &b, &local(), Utc::now()), Err(NoticeError::AddressConflict(_))));
         assert_eq!(store.get(&f).expect("peer").base_url, "http://192.168.1.5:38471");
+    }
+
+    /// After k2.dev's trust ends a bare label that would be dialed under
+    /// k2.dev here (this box's labels are still k2.dev's) is refused: the
+    /// stored address and the seq stay. A move away from k2.dev is still
+    /// taken.
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn a_bare_label_that_expands_under_k2_dev_is_refused_after_its_trust_ends() {
+        if !crate::brand::IS_OURS {
+            return;
+        }
+        let _lock = crate::themes::HOME_LOCK.lock();
+        let _airgap = crate::test_env::EnvVar::set(crate::airgap::ENV_VAR, "0");
+        crate::airgap::set_setting_enabled(false);
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
+        let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, crate::hosts::K2_DEV_TRUST_ENDS_UNIX.to_string());
+        let k = keypair();
+        let mut store = PeerStore::default();
+        let f = trusted(&mut store, &k, "b.k5.dev", "");
+        let before = store.get(&f).expect("peer").clone();
+        let s = sign(&notice(&k, ("b.k5.dev", ""), ("b", ""), 13, Utc::now()), &k).expect("sign");
+        let err = apply(&mut store, &body(&s), &local(), Utc::now()).expect_err("b expands under k2.dev");
+        assert!(matches!(err, NoticeError::BadAddress(_)), "{err:?}");
+        let after = store.get(&f).expect("peer");
+        assert_eq!((after.subdomain.as_str(), after.address_seq), (before.subdomain.as_str(), before.address_seq));
+        assert_eq!(super::super::dial::resolve_peer_base_url(&after.subdomain, &after.base_url), "https://b.k5.dev");
+        // Away from k2.dev: a peer saved as bare `c` (c.k2.dev here) moves to c.k5.dev.
+        let k = keypair();
+        let mut store = PeerStore::default();
+        let f = trusted(&mut store, &k, "c", "");
+        let s = sign(&notice(&k, ("c", ""), ("c.k5.dev", ""), 14, Utc::now()), &k).expect("sign");
+        apply(&mut store, &body(&s), &local(), Utc::now()).expect("a move away from k2.dev");
+        let p = store.get(&f).expect("peer");
+        assert_eq!((p.subdomain.as_str(), p.address_seq), ("c.k5.dev", 14));
     }
 }

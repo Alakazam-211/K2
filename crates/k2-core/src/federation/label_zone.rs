@@ -135,12 +135,21 @@ pub fn is_paired_name(cfg: &crate::tunnel::config::TunnelConfig) -> bool {
         && (!cfg.token.trim().is_empty() || cfg.token_home.as_deref() == Some(crate::tunnel::config::TOKEN_HOME_VAULT))
 }
 
+/// Whether this box's zone depends on a names list it may not hold yet: a
+/// paired bare label ([`is_paired_name`]). A full name stored in
+/// `tunnel.json` names its own zone and needs no list.
+pub fn needs_names_list(cfg: &crate::tunnel::config::TunnelConfig) -> bool {
+    is_paired_name(cfg) && !cfg.subdomain.trim().contains('.')
+}
+
 /// [`settle`] with this box's zone now (`dial::peer_label_zone`), or
 /// [`Settled::Waiting`] while [`must_wait`] says so.
 pub fn settle_now() -> Result<Settled, String> {
     crate::tunnel::names::ensure_loaded();
-    let has_name = crate::tunnel::config::load_without_token().is_ok_and(|c| is_paired_name(&c));
-    if must_wait(has_name, crate::tunnel::names::current().is_some()) {
+    // A config that can't be read is an error (the caller defers), never
+    // "no name".
+    let cfg = crate::tunnel::config::load_without_token().map_err(|e| format!("tunnel config: {e}"))?;
+    if must_wait(needs_names_list(&cfg), crate::tunnel::names::current().is_some()) {
         return Ok(Settled::Waiting);
     }
     settle(&super::dial::peer_label_zone())

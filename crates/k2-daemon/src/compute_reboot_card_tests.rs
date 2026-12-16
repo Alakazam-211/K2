@@ -413,7 +413,7 @@ fn the_card_follows_the_target_and_comes_down_for_a_release() {
     let (s, v) = tap("owner", &f.a, &on_a, answer::DEFER);
     assert_eq!(s, "409 Conflict", "{v}");
     assert!(v.to_string().contains("This reboot card is out of date"), "{v}");
-    let st = with_conn(|c| rr::load(c));
+    let st = with_conn(rr::load);
     assert_eq!((st.deferred_until, st.answered), (None, None), "an old card's tap changed nothing");
     tick(NOW + 120, &lives);
     assert_eq!(status(&f.a, &on_a), "voided", "tried again and taken down");
@@ -503,7 +503,7 @@ fn draining_a_release_node_for_its_reboot_keeps_the_card() {
     tick(NOW + 60, &lives);
     tick(NOW + 120, &lives);
     assert_eq!(one_card(&f.a), card, "the drain is no release: the card stays");
-    let st = with_conn(|c| rr::load(c));
+    let st = with_conn(rr::load);
     assert_eq!((st.release_seen_at, st.release_on), (None, false));
 }
 
@@ -565,12 +565,12 @@ fn a_tap_for_a_list_that_changed_changes_nothing() {
         admin::store_health(c, "na", NOW, &health("b2", false)).unwrap();
         admin::store_health(c, "nb", NOW, &health("b", true)).unwrap();
     });
-    let before = with_conn(|c| rr::load(c));
+    let before = with_conn(rr::load);
     for a in answer::ALL {
         let e = run_card_with(&params, a, "owner", NOW + 10, &live).unwrap_err();
         assert!(e.starts_with("The nodes that need a reboot changed since this card was sent"), "{a}: {e}");
     }
-    assert_eq!(with_conn(|c| rr::load(c)), before, "nothing changed");
+    assert_eq!(with_conn(rr::load), before, "nothing changed");
     with_conn(|c| admin::store_health(c, "nb", NOW, &health("b2", false)).unwrap());
     assert!(run_card_with(&params, answer::ACK, "owner", NOW + 20, &live).unwrap_err().starts_with("The nodes that need a reboot changed"), "an empty list too");
     with_conn(|c| admin::store_health(c, "nb", NOW, &health("b", true)).unwrap());
@@ -611,7 +611,7 @@ fn answers_are_the_owners_and_wait_out_a_release() {
     with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, None, "owner", 1).unwrap());
     let e = run_card_with(&params, answer::ACK, "owner", NOW + 20, &live).unwrap_err();
     assert!(e.starts_with("A release only just ended"), "{e}");
-    assert_eq!(with_conn(|c| rr::load(c)).answered, None);
+    assert_eq!(with_conn(rr::load).answered, None);
 
     // The next tick settles (the card comes down), then a new card.
     tick(NOW + 60, &lives);
@@ -634,5 +634,5 @@ fn answers_are_the_owners_and_wait_out_a_release() {
     with_conn(|c| admin::store_health(c, "a1", NOW, &health("b2", false)).unwrap());
     tick(NOW + 520, &lives);
     assert!(waiting(&f.a).is_empty());
-    assert!(with_conn(|c| rr::load(c)).posted.is_empty(), "the answered card is forgotten once the list is empty");
+    assert!(with_conn(rr::load).posted.is_empty(), "the answered card is forgotten once the list is empty");
 }

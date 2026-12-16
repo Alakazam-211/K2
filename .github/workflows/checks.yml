@@ -113,6 +113,8 @@ jobs:
         run: bash tests/packaging/ci-gate.sh
       - name: checks.sh runs every step and lists every red
         run: bash tests/packaging/checks-collect.sh
+      - name: Sharded compute test wrapper (stubbed)
+        run: bash tests/packaging/test-sharded.sh
 
       # Fat LTO only where it ships: no undocumented cargo --release in CI
       # or test scripts, plus its fixture self-test. No cargo.

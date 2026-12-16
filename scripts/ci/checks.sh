@@ -202,6 +202,7 @@ part_web() {
         "bash tests/packaging/updater-signing.sh" \
         "bash tests/packaging/ci-gate.sh" \
         "bash tests/packaging/checks-collect.sh" \
+        "bash tests/packaging/test-sharded.sh" \
         "python3 -B scripts/ci/release-profile-gate.py" \
         "bash tests/packaging/release-profile-gate.sh" \
         "bash scripts/check-daemon-test-targets.sh" \

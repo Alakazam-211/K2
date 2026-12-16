@@ -255,8 +255,16 @@ pub(crate) fn run_card_with(params: &J, answer: &str, by: &str, now: i64, live: 
     if let Some(why) = rr::settling(&st, now) {
         return Err(format!("A release only just ended ({why}), so nothing was changed. You'll be asked again in a few minutes."));
     }
-    rr::apply_answer(&mut st, answer, now)?;
+    // The card answers for the nodes it named: if the live list changed
+    // since (one rebooted, another joined), nothing changes and the next
+    // tick sends a card for the list as it is.
     let pending = pending_with(&conn, live);
+    let mut ids: Vec<&str> = pending.iter().map(|n| n.id.as_str()).collect();
+    ids.sort_unstable();
+    if ids.is_empty() || ids != st.raised.iter().map(String::as_str).collect::<Vec<_>>() {
+        return Err("The nodes that need a reboot changed since this card was sent, so nothing was changed. A new card follows if any still need one.".into());
+    }
+    rr::apply_answer(&mut st, answer, now)?;
     rr::save(&conn, &st, now)?;
     store::record_event(&conn, by, "reboot_card_answer", None, Some(project), None, json!({"answer": answer, "generation": generation}));
     let message = match answer {

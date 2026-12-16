@@ -544,6 +544,44 @@ fn an_undelivered_alert_still_alerts_after_a_node_leaves() {
     assert_eq!(events("reboot_card"), 2, "and nothing audited for it");
 }
 
+/// A tap answers only for the nodes its card named: when one rebooted and
+/// another joined after the card went out (no tick in between), every
+/// option is refused and nothing changes; the next tick sends the new list.
+#[test]
+fn a_tap_for_a_list_that_changed_changes_nothing() {
+    let f = fx();
+    with_conn(|c| {
+        for id in ["na", "nb"] {
+            add_node(c, id);
+        }
+        admin::store_health(c, "na", NOW, &health("b", true)).unwrap();
+    });
+    let lives = Lives::new();
+    let live = |id: &str| lives.get(id).cloned().unwrap_or((false, None));
+    tick(NOW, &lives);
+    let card = one_card(&f.a);
+    let params = choice(&f.a, &card).action.expect("an action").params;
+    with_conn(|c| {
+        admin::store_health(c, "na", NOW, &health("b2", false)).unwrap();
+        admin::store_health(c, "nb", NOW, &health("b", true)).unwrap();
+    });
+    let before = with_conn(|c| rr::load(c));
+    for a in answer::ALL {
+        let e = run_card_with(&params, a, "owner", NOW + 10, &live).unwrap_err();
+        assert!(e.starts_with("The nodes that need a reboot changed since this card was sent"), "{a}: {e}");
+    }
+    assert_eq!(with_conn(|c| rr::load(c)), before, "nothing changed");
+    with_conn(|c| admin::store_health(c, "nb", NOW, &health("b2", false)).unwrap());
+    assert!(run_card_with(&params, answer::ACK, "owner", NOW + 20, &live).unwrap_err().starts_with("The nodes that need a reboot changed"), "an empty list too");
+    with_conn(|c| admin::store_health(c, "nb", NOW, &health("b", true)).unwrap());
+    tick(NOW + 60, &lives);
+    let next = one_card(&f.a);
+    assert_ne!(next, card);
+    let p = choice(&f.a, &next).prompt;
+    assert!(p.starts_with("1 compute node needs a reboot to finish installing updates: box-nb"), "{p}");
+    assert_eq!(events("reboot_card_answer"), 0);
+}
+
 /// Answers on the real route: only the owner; the answer is kept; during
 /// a release (one only the tap saw) or its settle nothing changes, and the
 /// card comes back after it.

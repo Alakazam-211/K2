@@ -289,6 +289,8 @@ pub struct AtPrompt {
     untrusted: bool,
     /// The text went in before the prompt opened; its Enter didn't.
     typed: bool,
+    /// The text was accepted; only its Return is owed.
+    submit_only: bool,
 }
 
 /// serde `skip_serializing_if` helper — keep `woke: false` out of the wire.
@@ -359,8 +361,8 @@ impl MsgResponse {
             InjectOutcome::MemberFloor => Self::fail(MsgReason::ShellTabNeedsAdmin),
             // 0357 off: the refusal as before 0.47.5, never held.
             InjectOutcome::GateHold if !hold_on(live) => Self::fail(MsgReason::HitlGateOpen),
-            // 0357 off: never held; the text is in, its Enter isn't.
-            InjectOutcome::TypedStalled if !hold_on(live) => Self::fail(MsgReason::PtyStalled),
+            // Held whatever the hold setting: its text is in, and only its
+            // Return is owed (retried alone, never the text again).
             InjectOutcome::GateHold | InjectOutcome::TypedAtPrompt | InjectOutcome::TypedStalled => {
                 log_debug!("[msg/inject] session={session} a prompt is open; nothing answers it ({branch})");
                 let mut f = Self::fail(MsgReason::HitlGateOpen);
@@ -369,6 +371,7 @@ impl MsgResponse {
                     payload: payload.to_string(),
                     untrusted,
                     typed: matches!(outcome, InjectOutcome::TypedAtPrompt | InjectOutcome::TypedStalled),
+                    submit_only: outcome == InjectOutcome::TypedStalled,
                 }));
                 f
             }
@@ -384,6 +387,7 @@ impl MsgResponse {
             payload: &p.payload,
             untrusted: p.untrusted,
             typed: p.typed,
+            submit_only: p.submit_only,
             address,
             wake,
             from,
@@ -2215,7 +2219,7 @@ fn settle_refused(live: &session_lookup::LiveSession, payload: &str, outcome: In
 /// Type in a message held for a prompt that has been answered
 /// ([`crate::held_messages`]). `typed`: its text went in before the prompt
 /// opened.
-pub(crate) fn type_held(live: &session_lookup::LiveSession, payload: &str, untrusted: bool, typed: bool) -> crate::held_messages::Tried {
+pub(crate) fn type_held(live: &session_lookup::LiveSession, payload: &str, untrusted: bool, typed: bool, submit_only: bool) -> crate::held_messages::Tried {
     use crate::held_messages::Tried;
     let session = live.session_id();
     if !crate::session_origin::member_may_deliver(&session, live.0.program.as_deref()) {
@@ -2223,7 +2227,10 @@ pub(crate) fn type_held(live: &session_lookup::LiveSession, payload: &str, untru
     }
     let lock = lock_for(&session);
     let Some(_guard) = lock.try_lock_for(INJECT_LOCK_TIMEOUT) else { return Tried::Later("the terminal is busy") };
-    let (outcome, busy) = inject_framed_locked_as(live, payload, untrusted, typed);
+    let (outcome, busy) = match crate::inject_steps::retry(submit_only, hold_on(live)) {
+        crate::inject_steps::Retry::SubmitOnly => submit_owed(live, untrusted),
+        _ => inject_framed_locked_as(live, payload, untrusted, typed),
+    };
     let session = session.to_string();
     match outcome {
         InjectOutcome::Delivered => Tried::Typed { session, busy, woke: false, wake_ms: None },
@@ -2232,7 +2239,7 @@ pub(crate) fn type_held(live: &session_lookup::LiveSession, payload: &str, untru
         InjectOutcome::PasteOff => Tried::Later("the terminal has bracketed paste off"),
         InjectOutcome::Stalled => Tried::Later("the terminal is busy"),
         // Its text is in: next time, the Enter only.
-        InjectOutcome::TypedStalled => Tried::LaterTyped("the terminal isn't reading its input"),
+        InjectOutcome::TypedStalled => Tried::LaterSubmitOnly("the terminal isn't reading its input"),
         InjectOutcome::PtyDied => Tried::Later("the agent's session ended"),
         InjectOutcome::MemberFloor => Tried::Never(MsgReason::ShellTabNeedsAdmin.hint().to_string(), crate::held_messages::SAY_NOT_ALLOWED),
     }
@@ -2398,6 +2405,20 @@ fn inject_framed_locked_observed(
     inject_framed_locked_as(live, payload, untrusted, false)
 }
 
+/// A held message whose text was accepted and whose Return is owed: its
+/// Return steps only, whatever the screen shows and whatever the hold
+/// setting, never into an open prompt (it waits then, still owing only its
+/// Return).
+fn submit_owed(live: &session_lookup::LiveSession, untrusted: bool) -> (InjectOutcome, Option<bool>) {
+    if crate::prompt_gate::open_prompt_in(live).is_some() {
+        return (InjectOutcome::GateHold, None);
+    }
+    let flow = k2_core::db_ops::resolve_inject_flow_for_program(live.command().as_deref()).unwrap_or_else(|_| k2_core::inject_flow::default_inject_flow());
+    let mut term = LiveTerminal { live, untrusted, check_prompt: true };
+    let end = crate::inject_steps::run(crate::inject_steps::submit_steps(&flow), crate::inject_steps::TEXT_MARK, true, &mut term);
+    (outcome_of(end), None)
+}
+
 /// The one place text is typed into a session. `typed`: this payload went
 /// in once already and a prompt opened before its Enter
 /// ([`InjectOutcome::TypedAtPrompt`]).
@@ -2474,13 +2495,6 @@ fn inject_framed_locked_as(
     let mut actions = k2_core::inject_flow::compile_inject_flow(&flow, &body);
     // The text is in, its Enter isn't: where is it now?
     let mut text_in = false;
-    // Its text was accepted but the program hasn't read its input yet: the
-    // screen can't say where the text is until it does. Wait, never type
-    // it again.
-    #[cfg(unix)]
-    if typed && live.0.queued_input() > 0 {
-        return (InjectOutcome::TypedStalled, busy);
-    }
     if typed {
         match where_is(&clean, &look) {
             TextIs::InTheBox => {

@@ -168,6 +168,11 @@ struct Item {
     /// The text went in before the prompt opened; its Enter didn't.
     #[serde(default)]
     typed: bool,
+    /// The text was accepted and only its Return is owed (the Return was
+    /// refused: the program wasn't reading). Retried with the Return only,
+    /// never decided from the screen.
+    #[serde(default)]
+    submit_only: bool,
     /// The address it was sent to, for a session that has ended since.
     #[serde(default)]
     address: Option<String>,
@@ -289,6 +294,8 @@ pub(crate) struct Hold<'a> {
     pub untrusted: bool,
     /// Its text is in the input box already.
     pub typed: bool,
+    /// Its text was accepted; only its Return is owed.
+    pub submit_only: bool,
     /// The address it was sent to, when it has one besides the session.
     pub address: Option<&'a str>,
     pub wake: bool,
@@ -321,6 +328,7 @@ pub(crate) fn hold(h: Hold<'_>) -> bool {
             payload: h.payload.to_string(),
             untrusted: h.untrusted,
             typed: h.typed,
+            submit_only: h.submit_only,
             address: h.address.map(str::to_string),
             wake: h.wake,
             workspace: workspace_of(h.session, h.address),
@@ -502,9 +510,9 @@ pub(crate) enum Tried {
     Open { session: Option<String>, typed: bool },
     /// Not now (the terminal is busy, the agent isn't running).
     Later(&'static str),
-    /// Not now, but its text went in (its Enter was refused): the next try
-    /// types the Enter only.
-    LaterTyped(&'static str),
+    /// Not now, but its text went in (its Return was refused): the next
+    /// try types the Return only.
+    LaterSubmitOnly(&'static str),
     /// Never: the agent isn't there any more. Why, and the same as a
     /// sentence for the person who sent it.
     Never(String, &'static str),
@@ -589,12 +597,14 @@ fn release(session: &str) {
                 put_off(&e.id, GONE_RETRY);
                 return;
             }
-            Tried::LaterTyped(why) => {
-                log_debug!("[held] {} is typed, its Enter waits on: {why}", e.id);
+            Tried::LaterSubmitOnly(why) => {
+                log_debug!("[held] {} is typed, its Return waits on: {why}", e.id);
                 if let Some(x) = waiting().entries.iter_mut().find(|x| x.id == e.id) {
                     x.item.typed = true;
+                    x.item.submit_only = true;
                 }
                 e.item.typed = true;
+                e.item.submit_only = true;
                 e.save(None);
                 put_off(&e.id, GONE_RETRY);
                 return;
@@ -611,7 +621,7 @@ fn release(session: &str) {
 fn type_in(item: &Item) -> Tried {
     let live = SessionId::parse(&item.session).and_then(|s| crate::session_lookup::lookup_by_session_id(&s)).filter(|l| l.is_child_alive());
     match (live, item.address.as_deref()) {
-        (Some(live), _) => workspace_msg::type_held(&live, &item.payload, item.untrusted, item.typed),
+        (Some(live), _) => workspace_msg::type_held(&live, &item.payload, item.untrusted, item.typed, item.submit_only),
         (None, Some(to)) => workspace_msg::send_held(to, &item.payload, item.untrusted, item.wake),
         (None, None) => Tried::Never(SESSION_ENDED.to_string(), SAY_SESSION_ENDED),
     }
@@ -862,5 +872,22 @@ pub(crate) mod testing {
                 g.at -= by_ms;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod submit_only_tests {
+    use super::*;
+
+    /// "Only the Return is owed" is kept with the message (a restart keeps
+    /// it), apart from the prompt's typed bit; a row from before it has it
+    /// off.
+    #[test]
+    fn submit_only_is_kept_with_the_message_and_off_for_older_rows() {
+        let old: Item = serde_json::from_value(serde_json::json!({"session": "s", "payload": "p", "typed": true, "from": "f", "via": "v"})).unwrap();
+        assert!(old.typed && !old.submit_only);
+        let owed = Item { submit_only: true, ..old.clone() };
+        let back: Item = serde_json::from_str(&serde_json::to_string(&owed).unwrap()).unwrap();
+        assert!(back.submit_only && back.typed);
     }
 }

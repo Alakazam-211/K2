@@ -44,6 +44,44 @@ pub(crate) trait Terminal {
     fn text_accepted(&mut self);
 }
 
+/// The steps a flow owes once its text was accepted: everything after its
+/// first text step (the Returns). The text itself is never in them.
+pub(crate) fn submit_steps(flow: &[k2_core::inject_flow::InjectStep]) -> Vec<InjectAction> {
+    let mut a = k2_core::inject_flow::compile_inject_flow(flow, TEXT_MARK);
+    if let Some(i) = a.iter().position(|x| matches!(x, InjectAction::Write(w) if w == TEXT_MARK)) {
+        a.drain(..=i);
+    }
+    a
+}
+
+/// What stands for the text when a flow is compiled for its submit steps.
+pub(crate) const TEXT_MARK: &[u8] = b"\x00kessel-text\x00";
+
+/// How a held message is retried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retry {
+    /// Its text was accepted and only its Return is owed: the Return
+    /// steps, whatever the screen shows and whatever the hold setting.
+    SubmitOnly,
+    /// 0357 off: as before 0.47.5.
+    HoldOff,
+    /// Typed in under the hold, the screen deciding where an earlier
+    /// text went (a prompt may have swallowed it).
+    Framed,
+}
+
+/// The retry for a message: a submit-only one never depends on the hold
+/// setting or the screen.
+pub(crate) fn retry(submit_only: bool, hold_on: bool) -> Retry {
+    if submit_only {
+        Retry::SubmitOnly
+    } else if !hold_on {
+        Retry::HoldOff
+    } else {
+        Retry::Framed
+    }
+}
+
 /// Run `actions` (a compiled inject flow whose text step writes `body`).
 /// `text_in`: the text is already in (a retry of its Return): the paste
 /// steps were taken out of `actions` by the caller.
@@ -84,7 +122,9 @@ pub(crate) fn run(actions: Vec<InjectAction>, body: &[u8], mut text_in: bool, t:
             }
             InjectAction::CheckAlive => {
                 if !t.alive() {
-                    return StepsEnd::PtyDied;
+                    // Submitted before it ended: delivered, never sent
+                    // anywhere again.
+                    return if entered { StepsEnd::Delivered } else { StepsEnd::PtyDied };
                 }
             }
         }
@@ -142,13 +182,6 @@ mod tests {
         k2_core::inject_flow::compile_inject_flow(&k2_core::inject_flow::default_inject_flow(), body)
     }
 
-    /// The steps after the paste: a retry of the Return.
-    fn after_paste(body: &[u8]) -> Vec<InjectAction> {
-        let mut a = flow(body);
-        let i = a.iter().position(|x| matches!(x, InjectAction::Write(w) if w == body)).expect("a paste step");
-        a.drain(..=i);
-        a
-    }
 
     const BODY: &[u8] = b"\x1b[200~hello\x1b[201~";
 
@@ -170,9 +203,13 @@ mod tests {
         assert_eq!(run(flow(BODY), BODY, false, &mut t), StepsEnd::TypedStalled);
         assert_eq!(t.got, BODY, "the paste went in, no Return");
         assert_eq!(t.accepted_text, 1);
-        // The retry types the Return, never the paste again.
+        // The retry types the Return, never the paste again: the steps the
+        // production retry uses, whatever the hold setting.
+        for hold_on in [true, false] {
+            assert_eq!(retry(true, hold_on), Retry::SubmitOnly);
+        }
         let mut t2 = Fake::open();
-        assert_eq!(run(after_paste(BODY), BODY, true, &mut t2), StepsEnd::Delivered);
+        assert_eq!(run(submit_steps(&k2_core::inject_flow::default_inject_flow()), TEXT_MARK, true, &mut t2), StepsEnd::Delivered);
         assert!(!t2.got.windows(BODY.len()).any(|w| w == BODY), "the paste was sent twice: {:?}", t2.got);
         assert!(t2.got.starts_with(b"\r"));
         assert_eq!(t2.accepted_text, 0);
@@ -185,6 +222,41 @@ mod tests {
         let mut want = BODY.to_vec();
         want.push(b'\r');
         assert_eq!(t.got, want);
+    }
+
+    /// The submit steps hold no text step for any flow, so a submit-only
+    /// retry can't paste.
+    #[test]
+    fn submit_steps_never_hold_the_text() {
+        for flow in [k2_core::inject_flow::default_inject_flow(), k2_core::inject_flow::grok_inject_flow()] {
+            let steps = submit_steps(&flow);
+            assert!(steps.iter().all(|a| !matches!(a, InjectAction::Write(w) if w == TEXT_MARK)));
+            assert!(steps.iter().any(|a| matches!(a, InjectAction::Write(w) if w.as_slice() == b"\r")), "{flow:?}");
+        }
+        assert_eq!(retry(false, true), Retry::Framed);
+        assert_eq!(retry(false, false), Retry::HoldOff);
+    }
+
+    /// A child that ends after the submit: the message was delivered.
+    #[test]
+    fn an_exit_after_the_submit_is_still_delivered() {
+        struct Dies(Fake, usize);
+        impl Terminal for Dies {
+            fn write(&mut self, b: &[u8]) -> io::Result<()> {
+                self.0.write(b)
+            }
+            fn prompt_open(&mut self) -> bool {
+                false
+            }
+            fn alive(&mut self) -> bool {
+                self.1 += 1;
+                self.1 < 2 // alive after the paste, gone after the first Return
+            }
+            fn sleep(&mut self, _: u64) {}
+            fn text_accepted(&mut self) {}
+        }
+        let mut t = Dies(Fake::open(), 0);
+        assert_eq!(run(flow(BODY), BODY, false, &mut t), StepsEnd::Delivered);
     }
 
     #[test]

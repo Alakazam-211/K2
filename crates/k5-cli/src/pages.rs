@@ -609,7 +609,7 @@ pub const STUDY_TITLES: &[(&str, &str)] = &[
     ("box-move", "Moving a box: the vault and the tunnel token"),
     (
         "server-move",
-        "Moving a headless Linux server in place (daemon install --from-k2): the files, the checks, the backup, going back",
+        "Moving a headless Linux server in place: the files, the checks, the backup, going back",
     ),
     (
         "board",

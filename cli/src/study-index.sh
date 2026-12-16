@@ -84,7 +84,7 @@ _study_title() {
         mail-watch) echo "Hear that mail arrived: VIPs, the digest, what's safe" ;;
         mail-reader) echo "The mail reader: people open inboxes; agents can't; every access logged" ;;
         box-move) echo "Moving a box: the vault and the tunnel token" ;;
-        server-move) echo "Moving a headless Linux server in place (daemon install --from-k2): the files, the checks, the backup, going back" ;;
+        server-move) echo "Moving a headless Linux server in place: the files, the checks, the backup, going back" ;;
         board) echo "The Board Garden: k2 board, grants, the rules" ;;
         chat-refresh) echo "Refreshing your own chat: k2 agent refresh, the note, what carries on" ;;
         desktop) echo "Remote desktop: this computer's screen in a Desktop tab (people only)" ;;

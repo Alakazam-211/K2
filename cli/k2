@@ -72992,7 +72992,7 @@ _study_title() {
         mail-watch) echo "Hear that mail arrived: VIPs, the digest, what's safe" ;;
         mail-reader) echo "The mail reader: people open inboxes; agents can't; every access logged" ;;
         box-move) echo "Moving a box: the vault and the tunnel token" ;;
-        server-move) echo "Moving a headless Linux server in place (daemon install --from-k2): the files, the checks, the backup, going back" ;;
+        server-move) echo "Moving a headless Linux server in place: the files, the checks, the backup, going back" ;;
         board) echo "The Board Garden: k2 board, grants, the rules" ;;
         chat-refresh) echo "Refreshing your own chat: k2 agent refresh, the note, what carries on" ;;
         desktop) echo "Remote desktop: this computer's screen in a Desktop tab (people only)" ;;
@@ -73176,7 +73176,7 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   mail-watch          Hear that mail arrived: VIPs, the digest, what's safe
   mail-reader         The mail reader: who opens which inbox, peek only, the log; agents refused
   box-move            Move a box: carry the vault (tunnel token too), freeze, undo, who confirms
-  server-move         Move a headless Linux server in place (daemon install --from-k2), and back
+  server-move         Move a headless Linux server in place: files, checks, backup, back
   board               The Board Garden's whiteboards: k2 board, grants, cascade, no cut values
   chat-refresh        Refresh your own chat: k2 agent refresh, the note, what carries on
   desktop             Remote desktop: this computer's screen in a Desktop tab, people only

@@ -24,7 +24,9 @@
 # no real systemd. Live terminals are checked across both moves and
 # reported; every failure fails the run (the terminal ones at the end, so
 # the data checks always run). Tests fail loudly; there are no skips.
-set -euo pipefail
+set -Eeuo pipefail
+# A command that stops the run without a FAIL line of its own says which.
+trap 'echo "FAIL: line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 K5CLI="$(realpath "${1:?usage: $0 <k5-cli> <k2-daemon> <k2-root-helper> <testsign> [<K2 version>...]}")"
 DAEMON="$(realpath "${2:?k2-daemon}")"

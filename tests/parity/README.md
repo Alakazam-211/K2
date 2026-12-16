@@ -48,9 +48,11 @@ on stdout, `shots/_diff/report.json`, and a `shots/_diff/<screen>.diff.png`
 heat-map for every mismatching screen.
 
 Notes:
-- Do **not** keep your own vite server running on port 5199 — each capture
-  must cold-start vite so it serves the current checkout (Playwright starts
-  and stops the server itself).
+- Each run cold-starts its own vite server so it serves the current
+  checkout (Playwright starts and stops it). Its port is one of the compute job's ports
+  `K2_JOB_PORT_BASE`, or a free port, and 5199 only when neither can be had
+  (`PARITY_PORT` in playwright.config.ts), so two runs on one machine don't
+  collide.
 - `parity:diff` accepts explicit labels: `bun run parity:diff before after2`.
 - Screens must match EXACTLY: a missing screen, a size change, or 1 differing
   pixel all fail the diff. There is no tolerance knob on purpose.

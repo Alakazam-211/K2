@@ -1590,6 +1590,82 @@ async fn an_unpaired_agy_sidecar_reopened_after_archive_starts_fresh() {
     assert_eq!(tab_row(&ws, &pg).expect("tab row").session_id, None, "agy pairing binds it later");
     let at = run.argv.iter().position(|a| a == "--prompt-interactive").expect("--prompt-interactive");
     assert!(run.argv[at + 1].contains(".k2/sidecars/notes/BRIEF.md"), "{:?}", run.argv);
+
+    // After pairing: archived and reopened, it resumes its conversation.
+    let cid = uuid::Uuid::new_v4().to_string();
+    let store = agy_cli_dir(&env);
+    std::fs::write(store.join("conversations").join(format!("{cid}.db")), b"agy").expect("conversation file");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::sidecar::adopt_conversation(&conn, &ws.id, &pg, "agy", &cid).expect("pair");
+    }
+    assert_eq!(stop_sidecar(d.port, OWNER, &ws, "notes", true).status, 200);
+    let r = post(d.port, "/cli/sidecar/archive", OWNER, &serde_json::json!({ "workspace": ws.handle, "name": "notes" }));
+    assert_eq!(r.status, 200, "archive: {}", r.body);
+    let before = runs(&env, "agy").len();
+    let v = ok_new(&new_sidecar(d.port, OWNER, &ws, "Notes", "antigravity", None));
+    let run = wait_run(&env, "agy", before);
+    assert!(has_pair(&run.argv, "--conversation", &cid), "{:?}", run.argv);
+    assert_eq!((v["resumed"].clone(), v["conversationId"].clone()), (serde_json::json!(true), serde_json::json!(cid)), "{v}");
+}
+
+/// §7.3 rule 5 on the argv that really launches: a sleeping sidecar
+/// resumes with its own saved arguments, so an agent without skip
+/// approvals may not wake one saved with them through a stricter preset.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_may_not_resume_a_sidecar_saved_with_more_power() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_ws(&env, &unique("gp"));
+    assert_eq!(post(d.port, "/cli/agent-access/set", OWNER, &owner_switch(&ws, "agents_manage", true)).status, 200);
+    // Primary skips approvals and opens a sidecar on the stock preset (which does too).
+    let primary = live_session_passport(&ws, &ws.id, "claude", &["--dangerously-skip-permissions"]);
+    let before = runs(&env, "claude").len();
+    ok_new(&new_sidecar(d.port, &primary, &ws, "Worker", "claude", None));
+    let first = wait_run(&env, "claude", before);
+    assert!(first.argv.iter().any(|a| a == "--dangerously-skip-permissions"), "{:?}", first.argv);
+    let r = stop_sidecar(d.port, &primary, &ws, "worker", false);
+    assert_eq!(r.status, 200, "{}", r.body);
+    // Primary now runs without skipping approvals; a stricter claude preset.
+    restart_session(&ws.id);
+    let strict = live_session_passport(&ws, &ws.id, "claude", &[]);
+    let preset = uuid::Uuid::new_v4().to_string();
+    let label = unique("strict-claude-");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO agent_presets (id, label, command, icon, enabled, sort_order, is_built_in) VALUES (?1, ?2, 'claude', '', 1, 960, 0)",
+            params![preset, label],
+        )
+        .expect("preset");
+    }
+    let before = runs(&env, "claude").len();
+    let r = new_sidecar(d.port, &strict, &ws, "Worker", &label, None);
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("DELETE FROM agent_presets WHERE id = ?1", params![preset]).expect("drop preset");
+    }
+    assert_eq!((r.status, error_code(&r).as_str()), (403, "forbidden"), "{}", r.body);
+    assert!(json(&r.body)["error"]["hint"].as_str().expect("hint").contains("more power"), "{}", r.body);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(runs(&env, "claude").len(), before, "nothing started");
+    assert!(!live(&format!("tab-{}", tab_pg_for(&ws, "worker"))), "the sidecar stays asleep");
+}
+
+fn tab_pg_for(ws: &Ws, handle: &str) -> String {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let key = k2_core::workspace_session_handles::resolve_handle(&conn, &ws.id, handle).expect("handle");
+    conn.query_row(
+        "SELECT pane_group_id FROM workspace_tab_sessions WHERE project_id = ?1 AND (session_id = ?2 OR pane_group_id = ?2)",
+        params![ws.id, key],
+        |r| r.get(0),
+    )
+    .expect("tab row")
 }
 
 /// `stop` takes the last look for an agy sidecar's conversation before
@@ -1606,6 +1682,9 @@ async fn stopping_an_agy_sidecar_pairs_its_conversation_first() {
     let v = ok_new(&new_sidecar(d.port, OWNER, &ws, "Probe", "antigravity", None));
     let pg = v["paneGroupId"].as_str().expect("pg").to_string();
     wait_run(&env, "agy", before);
+    // Past the pairing's first look (at the spawn) and well inside its
+    // 5 s backoff: only the stop's own look can see the conversation.
+    std::thread::sleep(Duration::from_millis(1200));
     let cid = uuid::Uuid::new_v4().to_string();
     agy_hold_conversation(&env, &format!("tab-{pg}"), &cid);
     let r = stop_sidecar(d.port, OWNER, &ws, "probe", true);

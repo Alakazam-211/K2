@@ -542,6 +542,9 @@ async fn retiring_an_agy_worktree_sidecar_pairs_its_conversation_first() {
     ));
     let pg = v["paneGroupId"].as_str().expect("pg").to_string();
     next_run(&env, before);
+    // Past the pairing's first look (at the spawn) and well inside its
+    // 5 s backoff: only the retire's own look can see the conversation.
+    std::thread::sleep(Duration::from_millis(1200));
     // agy makes its conversation and holds its presence lock.
     let cid = uuid::Uuid::new_v4().to_string();
     std::fs::write(store.join("conversations").join(format!("{cid}.db")), b"agy").expect("conversation file");

@@ -215,7 +215,8 @@ const FIX_PAGES: ReadonlyArray<{ words: RegExp; section: SettingsSection }> = [
   { words: /^Access → API Keys\b/, section: 'api-tokens' },
   { words: /^Access → Vault\b/, section: 'vault' },
   { words: /^Access → Permission Cards\b/, section: 'permission-cards' },
-  { words: /^Network → Tunnel\b|^Connect\b/, section: 'k2-connect' },
+  // The page was Tunnel before 0.47.6: fix lines may name either.
+  { words: /^Network → (Server handle|Tunnel)\b|^Connect\b/, section: 'k2-connect' },
   { words: /^Network → Custom Domains\b/, section: 'domains' },
   { words: /^Cores → Apps\b/, section: 'skin-access' },
   { words: /^Cores → Compute\b/, section: 'compute' },

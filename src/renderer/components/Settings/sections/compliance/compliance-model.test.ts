@@ -170,4 +170,12 @@ describe('fix lines name Settings pages', () => {
     expect(fixParts('Turn on MFA in Settings → Access → Sign-in.').link).toBeNull()
     expect(fixParts('Keep each vendor’s report on file.').link).toBeNull()
   })
+
+  it('guard: the server handle page is linked by its new name and by its old one', () => {
+    for (const name of ['Server handle', 'Tunnel']) {
+      const p = fixParts(`Turn off public sign-in in Settings → Network → ${name} → Policies.`)
+      expect(p.link, name).toEqual({ text: `Settings → Network → ${name}`, section: 'k2-connect' })
+      expect(p.after, name).toBe(' → Policies.')
+    }
+  })
 })

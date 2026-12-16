@@ -325,7 +325,7 @@ _connect_curl() {
     local token
     token="$(_connect_bearer_token)"
     if [ -z "$token" ]; then
-        _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose an address in Settings → Network → Server handle (or run 'k2 tunnel start') first."
+        _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose a handle in Settings → Network → Server handle (or run 'k2 tunnel start') first."
         exit 1
     fi
     local _K2_CFG=""

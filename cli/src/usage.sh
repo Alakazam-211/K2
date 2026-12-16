@@ -935,7 +935,7 @@ if d.get("running"):
     url = d.get("public_url") or "(subdomain assigned by the server)"
     print(f"Tunnel enabled and running. Public URL: {url}")
 else:
-    print("Tunnel enabled (persisted). Not running yet — choose an address in")
+    print("Tunnel enabled (persisted). Not running yet — choose a handle in")
     print("Settings → Network → Server handle (or run: k2 tunnel start).")
 if d.get("autoStart") is True:
     print("Auto-start: on (comes back by itself after a daemon restart or reboot).")

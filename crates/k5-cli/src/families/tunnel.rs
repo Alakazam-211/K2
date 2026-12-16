@@ -911,7 +911,7 @@ pub fn enable_reader(raw: &[u8]) -> Shown {
                 py::str_of(&url)
             ));
         } else {
-            o.out("Tunnel enabled (persisted). Not running yet \u{2014} choose an address in");
+            o.out("Tunnel enabled (persisted). Not running yet \u{2014} choose a handle in");
             o.out(&format!(
                 "Settings \u{2192} Network \u{2192} Server handle (or run: {} tunnel start).",
                 cli_name!()

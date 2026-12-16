@@ -51559,7 +51559,7 @@ if d.get("running"):
     url = d.get("public_url") or "(subdomain assigned by the server)"
     print(f"Tunnel enabled and running. Public URL: {url}")
 else:
-    print("Tunnel enabled (persisted). Not running yet — choose an address in")
+    print("Tunnel enabled (persisted). Not running yet — choose a handle in")
     print("Settings → Network → Server handle (or run: k2 tunnel start).")
 if d.get("autoStart") is True:
     print("Auto-start: on (comes back by itself after a daemon restart or reboot).")
@@ -52457,7 +52457,7 @@ _connect_curl() {
     local token
     token="$(_connect_bearer_token)"
     if [ -z "$token" ]; then
-        _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose an address in Settings → Network → Server handle (or run 'k2 tunnel start') first."
+        _publish_err "no_token" "could not reach the K2 daemon, which holds the K2 Connect tunnel token (${K2_HOME}/tunnel.json has none). Start K2 and try again — or, if this device is not paired, choose a handle in Settings → Network → Server handle (or run 'k2 tunnel start') first."
         exit 1
     fi
     local _K2_CFG=""

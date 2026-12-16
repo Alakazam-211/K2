@@ -508,7 +508,7 @@ impl Run<'_> {
         let token = wp::tunnel_token(&home.join("tunnel.json"));
         let (Some(token), Some(base)) = (token, self.prep.control.as_ref()) else {
             let hint = format!(
-                "could not reach the {PRODUCT} daemon, which holds the {PRODUCT} Connect tunnel token ({}/tunnel.json has none). Start {PRODUCT} and try again \u{2014} or, if this device is not paired, choose an address in Settings \u{2192} Network \u{2192} Server handle (or run '{CLI} tunnel start') first.",
+                "could not reach the {PRODUCT} daemon, which holds the {PRODUCT} Connect tunnel token ({}/tunnel.json has none). Start {PRODUCT} and try again \u{2014} or, if this device is not paired, choose a handle in Settings \u{2192} Network \u{2192} Server handle (or run '{CLI} tunnel start') first.",
                 home.display()
             );
             out::stderr_line(&err_line("no_token", &hint, json));

@@ -1059,7 +1059,13 @@ fn no_sigpipe(sock: &UnixStream) {
         let on: libc::c_int = 1;
         // SAFETY: setsockopt with a valid int option on our socket.
         unsafe {
-            libc::setsockopt(sock.as_raw_fd(), libc::SOL_SOCKET, libc::SO_NOSIGPIPE, &on as *const libc::c_int as *const libc::c_void, std::mem::size_of::<libc::c_int>() as libc::socklen_t);
+            libc::setsockopt(
+                sock.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_NOSIGPIPE,
+                &on as *const libc::c_int as *const libc::c_void,
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]

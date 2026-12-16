@@ -60,9 +60,8 @@ impl Server {
                 return;
             }
         };
-        let writable = epoch == self.owner_epoch
-            && !c.closing
-            && self.sessions.get(&sid).is_some_and(|s| s.stream == Some(conn) && s.running() && s.master.is_some());
+        let writable =
+            epoch == self.owner_epoch && !c.closing && self.sessions.get(&sid).is_some_and(|s| s.stream == Some(conn) && s.running() && s.master.is_some());
         if !writable {
             self.conns.get_mut(&conn).expect("checked").held_input.clear();
             return;

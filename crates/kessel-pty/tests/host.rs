@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use kessel_pty::client::{Client, ConnectError, Conn};
+use kessel_pty::client::{Client, Conn, ConnectError};
 use kessel_pty::host::{Error, Event, Host, HostConfig, Phase, RunState, SessionId, SessionKey, SpawnSpec, Takeover};
 use kessel_pty::paths::Paths;
 use kessel_pty::proto::{Frame, Reply, Request, Role};
@@ -386,7 +386,10 @@ fn input_is_backpressured_at_the_budget() {
     // Raw mode: a full terminal input buffer makes the PTY refuse writes.
     let go = h.root.join("go");
     let key = host
-        .spawn(&SessionId::new("deaf").unwrap(), &sh(&format!("stty raw -echo; echo ready; while [ ! -e '{}' ]; do sleep 0.05; done; echo later; sleep 60", go.display())))
+        .spawn(
+            &SessionId::new("deaf").unwrap(),
+            &sh(&format!("stty raw -echo; echo ready; while [ ! -e '{}' ]; do sleep 0.05; done; echo later; sleep 60", go.display())),
+        )
         .unwrap();
     let mut stream = host.attach(&key, 0).unwrap();
     read_until(&mut stream, "ready");
@@ -537,7 +540,14 @@ fn an_evicted_owner_is_never_served_again() {
         let mut b = Conn::connect(&paths.client_sock()).unwrap();
         let Reply::Challenge { nonce, .. } = b.recv().unwrap().body else { panic!("no challenge") };
         let nonce = kessel_pty::auth::unhex(&nonce).unwrap();
-        let hello = Request::Hello { proto: 1, client: "b".into(), client_version: "b".into(), mac: kessel_pty::auth::mac(&key, &nonce, "b"), takeover: true, role: Role::Owner };
+        let hello = Request::Hello {
+            proto: 1,
+            client: "b".into(),
+            client_version: "b".into(),
+            mac: kessel_pty::auth::mac(&key, &nonce, "b"),
+            takeover: true,
+            role: Role::Owner,
+        };
         b.send(&Frame::new(None, hello)).unwrap();
         a.conn.send(&Frame::new(Some(99), spawn_req(&format!("late-{round}"), "sleep 30", false))).unwrap();
         assert!(matches!(b.recv().unwrap().body, Reply::Welcome { .. }));

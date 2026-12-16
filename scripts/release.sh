@@ -2326,25 +2326,33 @@ else bash scripts/ci/trust-dialog-wording.sh || { echo "FATAL: the trust dialog 
 # keys, no network, no cargo. Here, never on a node: ~4 min on a fast Mac
 # (release-compute-mode 12 s, updater-signing 3m43s). checks.sh web was their
 # only runner and posted nothing, so both went red unseen (12-12 to 12-16).
-# Each runs with no K2_, K2SO_, K5_ or TAURI_SIGNING_ variable from this run
-# (the release's own settings would steer the stubs). A red one stops the
+# A fresh run only (a resume from Step 5 on skips them, like the gate jobs).
+# Each runs under env -i with an allowlist: HOME, PATH, TMPDIR, the locale,
+# USER, LOGNAME and SHELL, never this run's settings (K2RN_BRAND_ID=k5 turned
+# 20 rows red), its signing variables or its tokens. A red one stops the
 # release, named, with its FAIL lines.
-for _k2_tt in tests/packaging/release-compute-mode.sh tests/packaging/updater-signing.sh; do
-    if k2dry_on; then echo "  [dry] would: bash $_k2_tt"; continue; fi
-    echo "  $_k2_tt..."
-    _k2_tt_log="$(mktemp -t k2-release-tooling-XXXXXX)"
-    if ( for _k2_v in $(compgen -e); do case "$_k2_v" in K2_*|K2SO_*|K5_*|TAURI_SIGNING_*) unset "$_k2_v" ;; esac; done
-         bash "$PROJECT_DIR/$_k2_tt" ) >"$_k2_tt_log" 2>&1; then
-        tail -n 1 "$_k2_tt_log" | sed 's/^/    /'
-        rm -f "$_k2_tt_log"
-    else
-        { grep -E '^ *FAIL' "$_k2_tt_log" || true; tail -n 3 "$_k2_tt_log"; } | sed 's/^/    /' >&2
-        echo "FATAL: the release tooling test $_k2_tt failed (above; its whole output: $_k2_tt_log)." >&2
-        exit 1
-    fi
-done
-unset _k2_tt _k2_tt_log
+k2_release_tooling_tests() {
+    local t log v
+    local keep=()
+    for v in HOME PATH TMPDIR LANG LC_ALL LC_CTYPE USER LOGNAME SHELL; do
+        [ -n "${!v:-}" ] && keep+=("$v=${!v}")
+    done
+    for t in tests/packaging/release-compute-mode.sh tests/packaging/updater-signing.sh; do
+        if k2dry_on; then echo "  [dry] would: bash $t"; continue; fi
+        echo "  $t..."
+        log="$(mktemp -t k2-release-tooling-XXXXXX)"
+        if env -i ${keep[@]+"${keep[@]}"} bash "$PROJECT_DIR/$t" >"$log" 2>&1; then
+            tail -n 1 "$log" | sed 's/^/    /'
+            rm -f "$log"
+        else
+            { grep -E '^ *FAIL' "$log" || true; tail -n 3 "$log"; } | sed 's/^/    /' >&2
+            echo "FATAL: the release tooling test $t failed (above; its whole output: $log)." >&2
+            return 1
+        fi
+    done
+}
 if [ "${RESUME_STEP:-0}" -lt 5 ]; then
+k2_release_tooling_tests || exit 1
 K2_GATES_WHERE="$(k2rg_mode)"
 if [ "$K2_GATES_WHERE" = compute ] && ! k2rg_reachable; then
     echo "  K2 Compute is unreachable ($K2RG_WHY):"

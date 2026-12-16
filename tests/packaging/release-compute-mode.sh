@@ -27,7 +27,11 @@ fail=0
 pass() { echo "  PASS: $1"; pass=$((pass + 1)); }
 fail() { echo "  FAIL: $1" >&2; echo "        $2" >&2; fail=$((fail + 1)); }
 
-for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
+# Nothing K2- or K5-shaped from the caller (K2_, K2SO_, K2RN_, K2SIGN_,
+# K2SA_, K2RG_, K5_ …) and no update-signing key: a release's own settings
+# steer these stubs (K2RN_BRAND_ID=k5 turned 20 rows red). release.sh runs
+# this under env -i as well; this is the second line.
+for v in $(compgen -e); do case "$v" in K2*|K5*|TAURI_SIGNING_*) unset "$v" ;; esac; done
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 

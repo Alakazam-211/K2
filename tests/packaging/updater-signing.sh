@@ -23,6 +23,11 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 . "$ROOT/tests/packaging/_shasum.sh"; need_shasum "$tmp"
 export PYTHONDONTWRITEBYTECODE=1
+# Nothing K2- or K5-shaped from the caller (K2_, K2SO_, K2RN_, K2SIGN_,
+# K2SA_, K2RG_, K5_ …) and no update-signing key: a release's own settings
+# steer these stubs (K2RN_BRAND_ID=k5 turned 20 rows red). release.sh runs
+# this under env -i as well; this is the second line.
+for v in $(compgen -e); do case "$v" in K2*|K5*|TAURI_SIGNING_*) unset "$v" ;; esac; done
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD K2_RELEASE_REPO || true
 # This file tests the keychain (stopgap) backend; tests/release/k2sign-*.sh
 # test the signing user, the default backend.

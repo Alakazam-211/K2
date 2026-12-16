@@ -72,16 +72,18 @@ echo "WORDING" >> "$STUB_CALLS"
 [ "${STUB_WORDING_FAIL:-0}" = 1 ] && { echo "FAIL codex: its answer \"Trust and continue\" is gone (stub)"; exit 1; }
 exit 0
 WORDING
-# Then the release and update tooling's own tests (0.47.6), here: stubs
-# record the call and how many K2_/K2SO_/K5_/TAURI_SIGNING_ variables
-# reached them (release.sh clears them), and the one STUB_TOOLING_FAIL
-# names fails with a FAIL line; the real tests run in checks.sh web.
+# Then the release and update tooling's own tests (0.47.6), here, under
+# env -i: so the stubs take their log and their failure switch from files
+# (step_run writes $tmp/stub-calls-path; a $tmp/tooling-fail-<name> file
+# makes that one fail with a FAIL line) and record every variable name they
+# see; the real tests run in checks.sh web.
 mkdir -p "$co/tests/packaging"
 for t in release-compute-mode updater-signing; do
     cat > "$co/tests/packaging/$t.sh" <<TOOLING
 #!/usr/bin/env bash
-echo "TOOLING $t leaked=\$(compgen -e | grep -cE '^(K2_|K2SO_|K5_|TAURI_SIGNING_)' || true)" >> "\$STUB_CALLS"
-[ "\${STUB_TOOLING_FAIL:-}" = $t ] && { echo "  FAIL: a $t row (stub)" >&2; echo "$t: 1 passed, 1 failed"; exit 1; }
+calls="\$(cat '$tmp/stub-calls-path')"
+echo "TOOLING $t env=\$(compgen -e | sort | tr '\n' ' ')" >> "\$calls"
+[ -e '$tmp/tooling-fail-$t' ] && { echo "  FAIL: a $t row (stub)" >&2; echo "$t: 1 passed, 1 failed"; exit 1; }
 echo "$t: 2 passed, 0 failed"
 TOOLING
 done
@@ -580,6 +582,7 @@ step_run() { # <name> [env…]; echoes rc
     local name="$1"; shift
     export STUB_CALLS="$tmp/calls-$name"
     : > "$STUB_CALLS"
+    printf '%s\n' "$STUB_CALLS" > "$tmp/stub-calls-path"
     local rc=0
     (cd "$co" && env PATH="$tmp/bin:$PATH" PROJECT_DIR="$co" "$@" bash -c 'set -euo pipefail
         source scripts/lib/rust-pin.sh; source scripts/lib/compute-tier.sh; source scripts/lib/linux-gate-spec.sh; source scripts/lib/release-gates.sh
@@ -633,15 +636,41 @@ rc="$(step_run s-wording STUB_WORDING_FAIL=1)"
 [ "$(grep '^TOOLING' "$tmp/calls-s-ok" | cut -d' ' -f2 | tr '\n' ' ')" = "release-compute-mode updater-signing " ] \
     && grep -q '^    updater-signing: 2 passed, 0 failed$' "$tmp/out-s-ok" \
     && pass "the release tooling tests run once each, here, in order, their summary line shown" || fail "s-ok tooling" "$(cat "$tmp/calls-s-ok")"
-rc="$(step_run s-leak K2_SIGNER=k2sign K2SO_PORT=1 K5_HOME=/nowhere TAURI_SIGNING_PRIVATE_KEY_PASSWORD=x)"
-[ "$rc" = 0 ] && [ "$(grep -c '^TOOLING .* leaked=0$' "$tmp/calls-s-leak")" = 2 ] \
-    && pass "the tooling tests get none of the release's K2_, K2SO_, K5_ or TAURI_SIGNING_ variables" || fail "s-leak rc=$rc" "$(grep '^TOOLING' "$tmp/calls-s-leak" || cat "$tmp/out-s-leak")"
-rc="$(step_run s-tooling STUB_TOOLING_FAIL=release-compute-mode)"
+# Only the allowlist reaches them (bash adds PWD, OLDPWD, SHLVL and _): not
+# the release's settings (K2RN_BRAND_ID=k5 turned 20 rows red), its signing
+# variables or its tokens.
+tooling_extra() { # <run>: the variable names a tooling stub saw beyond the allowlist
+    python3 -I - "$tmp/calls-$1" <<'PY'
+import sys
+ok = {"HOME", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME", "SHELL", "PWD", "OLDPWD", "SHLVL", "_"}
+seen = set()
+for line in open(sys.argv[1]):
+    if line.startswith("TOOLING "):
+        seen.update(line.split(" env=", 1)[1].split())
+print(" ".join(sorted(seen - ok)))
+PY
+}
+rc="$(step_run s-leak K2_SIGNER=k2sign K2SO_PORT=1 K5_HOME=/nowhere K2RN_BRAND_ID=k5 K2SIGN_POLICY=/nowhere K2SA_HELPER=/nowhere K2RG_STATE=/nowhere \
+    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=x GH_TOKEN=x GITHUB_TOKEN=x APPLE_ID=x APPLE_PASSWORD=x STUB_LEAK_CANARY=1)"
+[ "$rc" = 0 ] && [ "$(grep -c '^TOOLING ' "$tmp/calls-s-leak")" = 2 ] && [ -z "$(tooling_extra s-leak)" ] \
+    && grep -qE '^TOOLING release-compute-mode env=(.* )?HOME ' "$tmp/calls-s-leak" && grep -qE '^TOOLING release-compute-mode env=(.* )?PATH ' "$tmp/calls-s-leak" \
+    && pass "the tooling tests get only HOME, PATH, TMPDIR, the locale, USER, LOGNAME and SHELL (no K2RN_, K2SIGN_, APPLE_, token or other variable)" \
+    || fail "s-leak rc=$rc" "beyond the allowlist: $(tooling_extra s-leak) $(grep '^TOOLING' "$tmp/calls-s-leak" || cat "$tmp/out-s-leak")"
+for r in 5 6 7; do
+    rc="$(step_run "s-resume$r" RESUME_STEP=$r)"
+    [ "$rc" = 0 ] && ! grep -q '^TOOLING' "$tmp/calls-s-resume$r" \
+        && pass "a resume from Step $r doesn't run the tooling tests again" || fail "s-resume$r rc=$rc" "$(grep '^TOOLING' "$tmp/calls-s-resume$r"; tail -5 "$tmp/out-s-resume$r")"
+done
+touch "$tmp/tooling-fail-release-compute-mode"
+rc="$(step_run s-tooling)"
+rm -f "$tmp/tooling-fail-release-compute-mode"
 [ "$rc" = 1 ] && grep -q "FATAL: the release tooling test tests/packaging/release-compute-mode.sh failed" "$tmp/out-s-tooling" \
     && grep -q "FAIL: a release-compute-mode row (stub)" "$tmp/out-s-tooling" \
     && ! grep -q '^TOOLING updater-signing' "$tmp/calls-s-tooling" && ! grep -q '^RUN' "$tmp/calls-s-tooling" && [ -z "$(locals s-tooling)" ] \
     && pass "a red release tooling test stops the release, named with its FAIL lines, before any gate job" || fail "s-tooling rc=$rc locals=$(locals s-tooling)" "$(cat "$tmp/out-s-tooling")"
-rc="$(step_run s-tooling2 STUB_TOOLING_FAIL=updater-signing)"
+touch "$tmp/tooling-fail-updater-signing"
+rc="$(step_run s-tooling2)"
+rm -f "$tmp/tooling-fail-updater-signing"
 [ "$rc" = 1 ] && grep -q "FATAL: the release tooling test tests/packaging/updater-signing.sh failed" "$tmp/out-s-tooling2" && ! grep -q '^RUN' "$tmp/calls-s-tooling2" \
     && pass "so does a red updater-signing test" || fail "s-tooling2 rc=$rc" "$(cat "$tmp/out-s-tooling2")"
 rc="$(step_run s-names STUB_NAMES_FAIL=1)"

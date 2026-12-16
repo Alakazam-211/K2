@@ -50,6 +50,12 @@ cmp -s "$K5_SHELL" "$K2_SHELL" && { echo "FAIL: brand k5's copy is cli/k2 byte f
 K2_COPY="$WORK/k2-shell"
 bash "$ROOT/scripts/build-cli.sh" --brand k2 --out "$K2_COPY" >/dev/null
 cmp -s "$K2_COPY" "$K2_SHELL" || { echo "FAIL: brand k2's copy is not cli/k2" >&2; exit 1; }
+# Brand k2's `daemon install` checks the user record's home before its feed
+# (_k5_home_guard), not $HOME: run cli/k2 with that home pinned to the temp
+# one, or a computer switched to K5 stops it at exit 77 before any request.
+. "$ROOT/tests/cli/_pin_real_home.sh"
+pin_real_home_copy "$K2_SHELL" "$WORK/k2-shell-pinned"
+K2_SHELL="$WORK/k2-shell-pinned"
 
 LINE="Use the k5 command to install or update K5: this shell CLI doesn't download K5 or its daemon."
 

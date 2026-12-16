@@ -180,6 +180,11 @@ SRC="$K2_UPDATER_SRC_ROOT"
 for f in crates/k2-release-keys/src/lib.rs cli/k2 scripts/install-daemon.sh src-tauri/tauri.conf.json; do
     mkdir -p "$SRC/$(dirname "$f")"; cp "$ROOT/$f" "$SRC/$f"
 done
+# The fixture cli/k2 runs `daemon install`, whose _k5_home_guard reads the
+# user record's home, not $HOME: pin it to the temp HOME, or a computer
+# switched to K5 stops every "cli ..." row at exit 77 before the check.
+. "$ROOT/tests/cli/_pin_real_home.sh"
+pin_real_home_copy "$SRC/cli/k2" "$SRC/cli/k2"
 python3 -I - "$SRC" "$U1_PUB_LINE" <<'PY'
 import base64, re, sys
 root, u1 = sys.argv[1:3]

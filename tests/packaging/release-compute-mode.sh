@@ -349,12 +349,16 @@ import sys
 s = open(sys.argv[1]).read()
 i_stage = s.index("\nk2_compute_stage\n")
 i_manifest = s.index("k2_daemon_manifest \"${VERSION}\"")
-i_assets = s.index('done < "$DIST_DIR/.compute-staged"')
+# Step 9's asset loop. Step 9a's brand mark gate also reads .compute-staged,
+# and runs before the signing stage since f580a2e782 (R3/S1: sign last), so
+# the first such line in the file is the gate's: start at Step 9's block.
+i_blk = s.index('if [ "$K2_LINUX_BUILDS" = "compute" ]; then\n    while IFS= read -r f; do')
+i_assets = s.index('done < "$DIST_DIR/.compute-staged"', i_blk)
 i_create = s.index('gh release create "$TAG" "${ASSETS[@]}"')
 i_args = s.index('DAEMON_SIGN_ARGS+=(--from-dir "$DIST_DIR" --compute-verdict "$K2_SHADOW_STATE")')
 i_sign = s.index('bash "$PROJECT_DIR/scripts/sign-daemon.sh" "${DAEMON_SIGN_ARGS[@]}"')
-assert i_stage < i_manifest < i_assets < i_create < i_args < i_sign, "order"
-blk = s[s.index('if [ "$K2_LINUX_BUILDS" = "compute" ]; then\n    while IFS= read -r f; do'):i_assets]
+assert i_stage < i_manifest < i_blk < i_assets < i_create < i_args < i_sign, "order"
+blk = s[i_blk:i_assets]
 assert "k2-daemon-linux-x86_64|k2-daemon-linux-x86_64.sha256|k2-daemon-linux-aarch64|k2-daemon-linux-aarch64.sha256) continue" in blk, \
     "the daemons go up with their signatures at 10.5 (sign-daemon.sh), not at Step 9"
 assert "k5-cli-linux-x86_64|k5-cli-linux-x86_64.sha256|k5-cli-linux-aarch64|k5-cli-linux-aarch64.sha256) continue" in blk, \

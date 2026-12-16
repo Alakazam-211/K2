@@ -1285,8 +1285,9 @@ fn take(dir: &Path, name: &str) -> Step<Vec<u8>> {
 /// move's) is not.
 fn helper_version(bytes: &[u8]) -> Option<String> {
     let m = k2_root_proto::version::find_markers(bytes).ok()?;
-    let v = m.first()?.version;
-    Some(format!("{}.{}.{}", v.0, v.1, v.2))
+    // The whole version, a release candidate's -rc.N too (the half-moved
+    // line names the build as its marker does).
+    Some(m.first()?.version.to_string())
 }
 
 fn check_release(ctx: &Ctx, dir: &str, arch: &str) -> Step<Release> {
@@ -1336,7 +1337,7 @@ fn check_release(ctx: &Ctx, dir: &str, arch: &str) -> Step<Release> {
     let vb = k2_root_proto::sig::verify_signed_build(&helper, &sig_text, &ctx.helper_keys(), arch)
         .map_err(|why| vec![format!("ROOT HELPER NOT VERIFIED ({ha}): {why}. Nothing was changed.")])?;
     if k2_root_proto::version::Semver::parse(&mver) != Some(vb.version) {
-        return Err(vec![format!("{ha} is v{}.{}.{}, but the release is v{mver}: they must match. Nothing was changed.", vb.version.0, vb.version.1, vb.version.2)]);
+        return Err(vec![format!("{ha} is v{}, but the release is v{mver}: they must match. Nothing was changed.", vb.version)]);
     }
     if vb.protocol < HELPER_MIN_PROTOCOL {
         return Err(vec![format!("{ha} speaks protocol {} (below {HELPER_MIN_PROTOCOL}). Nothing was changed.", vb.protocol)]);
@@ -2455,6 +2456,16 @@ mod tests {
         assert!(read_below(&d, &[".k2", "plain"], 16).is_err(), "a link on the way");
         assert!(read_below(&d, &["..", "x"], 16).is_err(), "no ..");
         std::fs::remove_dir_all(&d).expect("clean up");
+    }
+
+    /// A root helper's version, read from its build marker, is the whole
+    /// version: a release candidate keeps its -rc.N.
+    #[test]
+    fn a_root_helpers_version_keeps_its_release_candidate() {
+        let marker = |v: &str| format!("\x7fELF..K2_ROOT_HELPER_BUILD v={v} proto=26 arch=x86_64;..").into_bytes();
+        assert_eq!(helper_version(&marker("0.47.5-rc.6")).as_deref(), Some("0.47.5-rc.6"));
+        assert_eq!(helper_version(&marker("0.47.6")).as_deref(), Some("0.47.6"));
+        assert_eq!(helper_version(b"old root helper 0.46.18\n"), None);
     }
 
     #[test]

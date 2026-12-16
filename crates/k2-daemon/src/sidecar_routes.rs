@@ -15,10 +15,12 @@
 //! both build a [`Caller`] and call [`handle`].
 //!
 //! The per-harness identity and resume rules live in `k2_core::sidecar`
-//! (the module doc has the Big-7 table). This file adds the parts that
+//! (the module doc has the harness table). This file adds the parts that
 //! need the live session map: who is calling, the agent gate (§7.3), the
 //! cap, stop, the adoption watch for codex/hermes, and the relaunch plan
-//! restart recovery and the `k2 msg` wake share (SC48).
+//! restart recovery and the `k2 msg` wake share (SC48). An agy sidecar's
+//! conversation is bound by `crate::agy_pairing`, which follows every agy
+//! chat; this file starts no watch for it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -2749,6 +2751,8 @@ pub struct Relaunch {
 ///   discovery attempt; if found, adopt + resume. Otherwise a fresh
 ///   session of the same harness that re-reads BRIEF.md, with a new
 ///   adoption watch.
+/// - No id, a CLI sidecar of agy (not paired yet) → a fresh agy that
+///   re-reads BRIEF.md; agy pairing binds its new conversation.
 /// - Anything else without an id → `None` (callers keep today's rule:
 ///   an app tab with no id comes back as a shell).
 pub fn relaunch_plan(
@@ -2767,7 +2771,8 @@ pub fn relaunch_plan(
         });
     }
     let provider = core::supported_provider(command)?.provider;
-    if core::identity_style(provider) != Some(core::IdentityStyle::Discover) {
+    let style = core::identity_style(provider);
+    if !matches!(style, Some(core::IdentityStyle::Discover | core::IdentityStyle::Paired)) {
         return None;
     }
     let meta = {
@@ -2800,6 +2805,21 @@ pub fn relaunch_plan(
         });
     }
     // Fresh restart: a new conversation of the same harness.
+    let launch_prompt = existing_brief(&ws, pane_group_id).map(|rel| {
+        let shown = if cwd == ws.path {
+            rel
+        } else {
+            std::path::Path::new(&ws.path).join(&rel).to_string_lossy().into_owned()
+        };
+        core::restarted_message(&address, &ws.handle, &shown)
+    });
+    // agy: its pairing follows the new process from its spawn.
+    if style == Some(core::IdentityStyle::Paired) {
+        return Some(Relaunch {
+            args: core::strip_session_identity(command, saved_args),
+            launch_prompt,
+        });
+    }
     let since = chrono::Utc::now().timestamp();
     let exclude = core::existing_conversation_ids(provider, cwd);
     {
@@ -2810,14 +2830,6 @@ pub fn relaunch_plan(
             rusqlite::params![project_id, pane_group_id, since],
         );
     }
-    let launch_prompt = existing_brief(&ws, pane_group_id).map(|rel| {
-        let shown = if cwd == ws.path {
-            rel
-        } else {
-            std::path::Path::new(&ws.path).join(&rel).to_string_lossy().into_owned()
-        };
-        core::restarted_message(&address, &ws.handle, &shown)
-    });
     spawn_adoption_watch(AdoptWatch {
         project_id: project_id.to_string(),
         project_path: cwd.to_string(),

@@ -23,7 +23,8 @@ archive takes stopped sidecars off this list. Its conversation stays: new on tha
 name with the same harness resumes it, and k2 sessions --past finds it. It refuses a
 running sidecar, and a worktree sidecar (that's retire). --all-stopped skips running
 sidecars, worktree sidecars and any you may not archive, and says which.
-Harnesses: claude, grok, codex, gemini, cursor-agent, pi, hermes (any preset that runs them).
+Harnesses: claude, grok, codex, gemini, agy (Antigravity), cursor-agent, pi, hermes
+(any preset that runs them).
 Agents: only Primary, only with "Let this agent manage its sidecars" on.
 Hiring a new agent (k2 agent hire) is a separate switch, "Let this agent hire agents".
 Do not put secrets in a brief. --workspace defaults to this workspace.

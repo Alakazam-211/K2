@@ -6,8 +6,8 @@
 //! without a PTY:
 //!
 //! - name rules (§6.1, SC45) and the per-workspace cap (SC14);
-//! - the harness table for the Big 7 and how each one gets a durable
-//!   conversation id ([`IdentityStyle`]);
+//! - the harness table (the Big 7 and Antigravity) and how each one gets a
+//!   durable conversation id ([`IdentityStyle`]);
 //! - [`resume_argv`], the ONE helper restart recovery, the `k2 msg` wake
 //!   and `new`-resume build resume argv with (SC48);
 //! - the brief file (§6.4) and the pointer line;
@@ -16,7 +16,7 @@
 //! - conversation discovery for harnesses that mint their own ids
 //!   (codex, hermes) and the adoption that binds the id to the tab row.
 //!
-//! ## Per-harness identity (Big 7 in v1)
+//! ## Per-harness identity (Big 7 in v1, Antigravity since 0.47.6)
 //!
 //! | harness | new sidecar | stored conversation id | resume |
 //! |---|---|---|---|
@@ -27,6 +27,11 @@
 //! | cursor | `cursor-agent create-chat` → id, then `--resume <id>` | chat id | `--resume <id>` |
 //! | codex  | bare; id discovered from `~/.codex/sessions` after start | discovered uuid | `codex resume <uuid>`; before discovery: a fresh codex that re-reads BRIEF.md |
 //! | hermes | bare; id discovered from `~/.hermes/state.db` | discovered id | `hermes --resume <id>`; before discovery: a fresh hermes that re-reads BRIEF.md |
+//! | agy    | bare; the daemon's agy pairing binds the id agy writes with the first message | paired id | `agy --conversation <id>`; before pairing: a fresh agy that re-reads BRIEF.md |
+//!
+//! Antigravity (`agy`) gets its brief like the others: the pointer line is
+//! its first turn, `--prompt-interactive <line>` (agy ignores a bare
+//! argument). A model is `--model <id>`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -51,15 +56,16 @@ pub const SMALL_BODY_MAX_BYTES: usize = 4 * 1024;
 /// Longest display name (§6.1).
 pub const NAME_MAX_CHARS: usize = 40;
 
-/// The Big 7 providers a v1 sidecar may run.
+/// The providers a sidecar may run: the Big 7 of v1, and Antigravity
+/// (`agy`, 0.47.6).
 pub const SUPPORTED_PROVIDERS: &[&str] = &[
-    "claude", "grok", "codex", "gemini", "cursor", "pi", "hermes",
+    "claude", "grok", "codex", "gemini", "cursor", "pi", "hermes", "agy",
 ];
 
 /// The key that stops a harness's current turn without quitting it
 /// (Workbench W1 B2, `POST /cli/sidecar/interrupt`): the bytes the desktop's
 /// Esc / Ctrl+C send (`terminalCompose.ts`). Esc for claude, grok, gemini,
-/// codex and pi; Ctrl+C (once) for cursor-agent and hermes, whose TUIs stop
+/// agy, codex and pi; Ctrl+C (once) for cursor-agent and hermes, whose TUIs stop
 /// a turn on it and quit only on a second one.
 pub fn interrupt_bytes(provider: &str) -> &'static [u8] {
     match provider {
@@ -187,6 +193,11 @@ pub enum IdentityStyle {
     /// codex, hermes: no way to choose the id. Spawn bare and discover the
     /// id the harness wrote ([`discover_conversation`]).
     Discover,
+    /// agy: no way to choose the id, and its first message holds no marker
+    /// K2 can read. Spawn bare; the daemon's agy pairing (which follows
+    /// every agy chat) binds the conversation agy writes to the tab row
+    /// with [`adopt_conversation`]. No sidecar watch of its own.
+    Paired,
 }
 
 /// Identity style for a provider key (`provider_resume` provider string).
@@ -196,11 +207,12 @@ pub fn identity_style(provider: &str) -> Option<IdentityStyle> {
         "pi" => Some(IdentityStyle::SessionFile),
         "cursor" => Some(IdentityStyle::CreateChat),
         "codex" | "hermes" => Some(IdentityStyle::Discover),
+        "agy" => Some(IdentityStyle::Paired),
         _ => None,
     }
 }
 
-/// Provider for a spawn command, limited to the Big 7.
+/// Provider for a spawn command, limited to [`SUPPORTED_PROVIDERS`].
 pub fn supported_provider(command: &str) -> Option<&'static ProviderResume> {
     provider_resume_for_command(command).filter(|p| SUPPORTED_PROVIDERS.contains(&p.provider))
 }
@@ -274,7 +286,7 @@ pub fn resolve_preset(conn: &Connection, harness: &str) -> Result<HarnessPreset,
             "harness_not_supported",
             400,
             format!(
-                "preset '{}' runs '{}'; sidecars run Claude, Grok, Codex, Gemini, Cursor Agent, Pi or Hermes",
+                "preset '{}' runs '{}'; sidecars run Claude, Grok, Codex, Gemini, Antigravity, Cursor Agent, Pi or Hermes",
                 hit.label,
                 basename(&program)
             ),
@@ -461,7 +473,7 @@ pub fn cursor_create_chat(
 
 /// Fresh identity for a NEW sidecar conversation: argv with the identity
 /// flags appended, and the conversation id when the harness lets K2 know
-/// it up front (`None` for codex / hermes — discovered later).
+/// it up front (`None` for codex / hermes / agy — discovered or paired later).
 pub fn fresh_identity_args(
     provider: &str,
     program: &str,
@@ -495,7 +507,7 @@ pub fn fresh_identity_args(
             args.push(cid.clone());
             Ok((args, Some(cid)))
         }
-        Some(IdentityStyle::Discover) => Ok((args, None)),
+        Some(IdentityStyle::Discover | IdentityStyle::Paired) => Ok((args, None)),
         None => Err(format!("'{program}' is not a sidecar harness")),
     }
 }
@@ -557,7 +569,7 @@ pub fn conversation_exists(provider: &str, sid: &str, project_path: &str) -> boo
 /// row holds `--session-id <sid>`; replaying it starts a NEW conversation
 /// or is refused), then the harness's own resume form is added: claude /
 /// grok / gemini / cursor `--resume <sid>`, pi `--session <file>`, codex
-/// `resume <sid>`, hermes `--resume <sid>`.
+/// `resume <sid>`, hermes `--resume <sid>`, agy `--conversation <sid>`.
 ///
 /// `check_disk` (CLI sidecars and the msg wake): a premint harness whose
 /// transcript was never written (stopped before its first turn) gets the
@@ -730,7 +742,8 @@ pub fn brief_changed_message(address: &str, brief_rel: &str) -> String {
 }
 
 /// First message of a fresh restart of a harness whose conversation was
-/// never discovered (codex / hermes before their id is known).
+/// never discovered (codex / hermes before their id is known, agy before
+/// it is paired).
 pub fn restarted_message(address: &str, primary: &str, brief_rel: &str) -> String {
     format!(
         "{} a sidecar of {primary}. This is a fresh start; your earlier turns were not saved. \
@@ -837,8 +850,8 @@ pub fn handle_read_only(
         .map(|r| r.ordinal.to_string())
 }
 
-/// The workspace's sidecars: `tab-*` tab rows whose command is a Big-7
-/// harness and whose conversation is not the pinned chat. Rows that share
+/// The workspace's sidecars: `tab-*` tab rows whose command is a sidecar
+/// harness ([`SUPPORTED_PROVIDERS`]) and whose conversation is not the pinned chat. Rows that share
 /// one conversation fold into the newest. Never writes (SC43).
 pub fn list_rows(conn: &Connection, project_id: &str) -> Result<Vec<SidecarRow>, String> {
     let mut stmt = conn
@@ -1359,6 +1372,7 @@ mod tests {
         assert_eq!(identity_style("cursor"), Some(IdentityStyle::CreateChat));
         assert_eq!(identity_style("codex"), Some(IdentityStyle::Discover));
         assert_eq!(identity_style("hermes"), Some(IdentityStyle::Discover));
+        assert_eq!(identity_style("agy"), Some(IdentityStyle::Paired));
         assert_eq!(identity_style("aider"), None);
         for p in SUPPORTED_PROVIDERS {
             assert!(identity_style(p).is_some(), "{p}");

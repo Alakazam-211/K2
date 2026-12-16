@@ -514,8 +514,8 @@ pub(crate) fn recovered_launch_ex(agent_name: &str, cwd: &str) -> Option<Recover
             return None;
         }
         if sid.is_none() {
-            // k2 sidecar (Big 7): a CLI sidecar of a harness that mints
-            // its own id (codex / hermes) may still be waiting for it.
+            // k2 sidecar: a CLI sidecar of a harness that mints its own
+            // id (codex / hermes / agy) may still be waiting for it.
             // It comes back as its own harness (discovered and resumed,
             // or fresh and re-reading BRIEF.md) — never as a shell. App
             // tabs with no id keep today's rule (a login shell).

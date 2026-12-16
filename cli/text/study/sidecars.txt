@@ -13,6 +13,9 @@ VERBS
   k2 sidecar access on|off|status --workspace <ws>          owner/admin
 
 RULES
+  Harnesses: claude, grok, codex, gemini, agy (Antigravity), cursor-agent,
+  pi, hermes: any enabled preset that runs one (--harness antigravity).
+  --model passes the harness its own model flag (agy: --model <id>).
   Names: lowercase letters, digits, single hyphens; not all digits; 40 max.
   new on a stopped name resumes the same conversation and address.
   stop keeps the address, name, history and brief. k2 msg wakes it.

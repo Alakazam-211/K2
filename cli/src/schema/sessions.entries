@@ -106,7 +106,7 @@
       "description": "Open a named sidecar (<workspace>/<name>) running a preset's harness, hand it a brief; prints the address. A stopped name resumes.",
       "args": [{"name": "name", "required": true}],
       "flags": [
-        {"name": "--harness", "arg": "preset", "description": "Preset id, label or command (claude, grok, codex, gemini, cursor-agent, pi, hermes)."},
+        {"name": "--harness", "arg": "preset", "description": "Preset id, label or command (claude, grok, codex, gemini, agy, cursor-agent, pi, hermes)."},
         {"name": "--brief", "arg": "file", "description": "Brief file, or - for stdin. Saved to .k2/sidecars/<name>/BRIEF.md (max 64 KiB)."},
         {"name": "--brief-text", "arg": "text", "description": "Brief text inline."},
         {"name": "--workspace", "arg": "ws", "description": "Target workspace (default: this one)."},

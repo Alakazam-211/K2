@@ -174,7 +174,7 @@ fn insert_flag_for(bin: &str, args: &[String]) -> Option<&'static str> {
     match bin {
         "claude" => Some("--model"),
         "codex" | "grok" | "gemini" => Some("-m"),
-        "cursor-agent" | "agent" | "pi" => Some("--model"),
+        "cursor-agent" | "agent" | "pi" | "agy" => Some("--model"),
         "hermes" => {
             if args.iter().any(|a| a == "chat") {
                 Some("--model")
@@ -266,6 +266,12 @@ pub fn apply_model(
     };
     let bin = binary_token(command);
     if bin == "hermes" && !args.iter().any(|a| a == "chat") {
+        return (args.to_vec(), ModelApplyResult::IgnoredUnsupported);
+    }
+    // Antigravity takes only a model asked for by name (a sidecar's or the
+    // API's `model`): its models (gemini-4-neon-*) are its own, so a
+    // workspace default picked for another CLI would stop it from starting.
+    if bin == "agy" && mode == ModelApplyMode::WorkspaceDefault {
         return (args.to_vec(), ModelApplyResult::IgnoredUnsupported);
     }
     let Some(flag) = insert_flag_for(bin, args) else {

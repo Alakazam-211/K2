@@ -219,11 +219,17 @@ _k2rg_compute_gates() {
 # job), not pinned-only, not off its allow-nodes list, not waiting on the
 # owner's confirm; and as K2 would place there: not paused by this server,
 # retiring or set aside, its offer active and available with no refusal and
-# at least the shards' 4 CPUs and 8 GiB, its share (a shared node) active.
+# at least the shards' 4 CPUs and 8 GiB, its share (a shared node) active
+# with limits that take a shard (and gate jobs for --tier ci).
 # "Free": also not full now (every slot busy: the shards would wait behind
 # other jobs). The owner's list holds every enrolled node, so the grant
 # decides. Grants and allow-nodes are hard fences: K2 never places a job
 # outside them, whatever --avoid says.
+#
+# When the only usable spares are full, it waits for one to free
+# (K2_RELEASE_VITEST_BUSY_WAIT_SECS, default 10 min, reading the list again
+# every K2_RELEASE_VITEST_BUSY_POLL_SECS, default 1 min, with a line naming
+# who is busy), then goes on as below.
 #
 # Fails (exit 1, nothing printed on stdout) when none is free outside the
 # list (rc.6: the shards then went to the release's own build nodes),
@@ -237,11 +243,39 @@ _k2rg_vitest_placement() {
     local -a nargs=(compute nodes --json)
     help="$(_k2rg_k2 compute --help 2>/dev/null </dev/null || true)"
     if ! printf '%s' "$help" | grep -q -- '--avoid'; then
-        echo "$cant: this k2 CLI ($("${K2_BIN:-k2}" --version 2>/dev/null </dev/null || echo old)) has no --avoid (0.46.8+); update K2." >&2
+        echo "$cant: this k2 CLI ($(_k2rg_k2 --version 2>/dev/null </dev/null || echo old)) has no --avoid (0.46.8+); update K2." >&2
         return 1
     fi
     [ -n "${K2_RELEASE_GATES_WORKSPACE:-}" ] && nargs+=(--workspace "$K2_RELEASE_GATES_WORKSPACE")
-    json="$(_k2rg_k2 "${nargs[@]}" 2>"${K2RG_STATE:-/tmp}/placement.err" </dev/null || true)"
+    local cap="${K2_RELEASE_VITEST_BUSY_WAIT_SECS:-600}" poll="${K2_RELEASE_VITEST_BUSY_POLL_SECS:-60}" waited=0 final out rc
+    [[ "$cap" =~ ^[0-9]+$ && "$poll" =~ ^[0-9]+$ && "$poll" -gt 0 ]] || { echo "  ✗ vitest: K2_RELEASE_VITEST_BUSY_WAIT_SECS and _POLL_SECS are seconds (poll above 0)" >&2; return 1; }
+    while :; do
+        final=0
+        [ "$waited" -ge "$cap" ] && final=1
+        rc=0
+        out="$(_k2rg_vitest_placement_once "$tier" "$cant" "$final" "${nargs[@]}")" || rc=$?
+        if [ "$rc" = 3 ]; then
+            echo "  vitest: waiting for a granted node outside the release nodes; busy now: ${out#BUSY } ($((waited / 60))m$(printf '%02d' $((waited % 60)))s of $((cap / 60))m)" >&2
+            sleep "$poll"
+            waited=$((waited + poll))
+            continue
+        fi
+        [ "$rc" = 0 ] || return "$rc"
+        [ -z "$out" ] || printf '%s\n' "$out"
+        return 0
+    done
+}
+
+# One read of the node list and its verdict (see _k2rg_vitest_placement):
+# the --avoid lines (0), a refusal (1), or `BUSY <nodes>` (3: the only
+# usable spares are full; only when <final> is 0).
+_k2rg_vitest_placement_once() { # <tier> <cant> <final> <k2 args…>
+    local tier="$1" cant="$2" final="$3" json
+    shift 3
+    local nrc=0
+    json="$(_k2rg_k2 "$@" 2>"${K2RG_STATE:-/tmp}/placement.err" </dev/null)" || nrc=$?
+    # A failed command fails, whatever it printed.
+    [ "$nrc" = 0 ] || json=""
     printf '%s' "$json" | python3 -c '
 import json, re, sys
 hard = [w for w in re.split(r"[,\s]+", sys.argv[1]) if w]
@@ -256,7 +290,15 @@ except Exception:
     sys.exit(1)
 names = [n.get("name") for n in nodes if isinstance(n, dict)]
 base = [w for w in hard if w in names]
-labelled = [n.get("name") for n in nodes if isinstance(n, dict) and n.get("releaseNode") is True]
+# releaseNode: true / false from a 0.47.6+ controller; a node it could not
+# read the label of (null, or no key while others have one) is avoided.
+said = any(isinstance(n, dict) and "releaseNode" in n for n in nodes)
+labelled = [n.get("name") for n in nodes if isinstance(n, dict) and n.get("releaseNode") is not False] if said else []
+if not said and nodes:
+    if not listed:
+        print("%s: this K2 server (before 0.47.6) does not say which nodes are labelled release, and K2_RELEASE_VITEST_AVOID names none. Set K2_RELEASE_VITEST_AVOID to the release build nodes." % cant, file=sys.stderr)
+        sys.exit(1)
+    print("  WARNING: this K2 server (before 0.47.6) does not say which nodes are labelled release, so it can\u2019t read the release labels: the vitest shards avoid K2_RELEASE_VITEST_AVOID only.".replace("\u2019", "\x27"), file=sys.stderr)
 soft = []
 # A listed name not in the list is left out (an older K2 refuses it).
 for w in [w for w in listed if w in names] + labelled:
@@ -276,13 +318,35 @@ def usable(n):
             and not n.get("controllerPause") and not n.get("retiring") and not n.get("setAsideUntil")
             and isinstance(o, dict) and o.get("control") == "active" and o.get("available") is True and not o.get("refusal")
             and isinstance(caps, dict) and (caps.get("cpu_millis") or 0) >= 4000 and (caps.get("mem_bytes") or 0) >= 8 << 30
-            and (share is None or (isinstance(share, dict) and share.get("state") == "active")))
+            and (share is None or (isinstance(share, dict) and share.get("state") == "active" and share_fits(share.get("limits")))))
+def share_fits(lim):
+    # A shared node: the limits its owner set for this server must take a shard
+    # (4 CPUs, 8 GiB, 45m; CI is a gate job). 0 or absent = no limit.
+    if lim is None:
+        return True
+    if not isinstance(lim, dict):
+        return False
+    low = lambda k, need: isinstance(lim.get(k), int) and 0 < lim[k] < need
+    return not (low("max_cpus", 4) or low("max_mem_gb", 8) or low("max_job_secs", 45 * 60) or (tier == "ci" and lim.get("gate") is False))
+def room(n):
+    # A shard (4 CPUs, 8 GiB) can start now: a slot open, that much free,
+    # and the grant lets this workspace run one more there.
+    fr = n["offer"].get("free")
+    g, mine = n["grant"], n.get("mine")
+    running = mine.get("running") if isinstance(mine, dict) else None
+    par = g.get("maxParallel")
+    return (not (n.get("room") or {}).get("full")
+            and isinstance(fr, dict) and (fr.get("cpu_millis") or 0) >= 4000 and (fr.get("mem_bytes") or 0) >= 8 << 30
+            and (not isinstance(par, int) or par <= 0 or (isinstance(running, int) and running < par)))
 ok = [n for n in nodes if isinstance(n, dict) and usable(n)]
 outside = [n for n in ok if n.get("name") not in base + soft]
-free = [n.get("name") for n in outside if not (n.get("room") or {}).get("full")]
-busy = [n.get("name") for n in outside if (n.get("room") or {}).get("full")]
+free = [n.get("name") for n in outside if room(n)]
+busy = [n.get("name") for n in outside if not room(n)]
 pick = base + soft
-if soft and not free:
+if not free and busy and sys.argv[8] != "1":
+    print("BUSY " + ", ".join(busy))
+    sys.exit(3)
+if not free:
     where = (" for workspace %s" % ws) if ws else ""
     why = "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID and the release nodes (granted%s: %s; avoided: %s%s)" % (
         where, ", ".join(n.get("name") for n in ok) or "none", ", ".join(soft), ("; busy now: " + ", ".join(busy)) if busy else "")
@@ -298,7 +362,7 @@ for w in pick:
     if w not in seen:
         seen.add(w)
         print("--avoid"); print(w)
-' "${K2_COMPUTE_AVOID-k2-arch}" "${K2_RELEASE_VITEST_AVOID:-}" "$tier" "${K2_RELEASE_GATES_WORKSPACE:-}" "${K2_RELEASE_VITEST_ALLOW_FALLBACK:-0}" "$cant" "${K2RG_STATE:+$K2RG_STATE/placement.err}"
+' "${K2_COMPUTE_AVOID-k2-arch}" "${K2_RELEASE_VITEST_AVOID:-}" "$tier" "${K2_RELEASE_GATES_WORKSPACE:-}" "${K2_RELEASE_VITEST_ALLOW_FALLBACK:-0}" "$cant" "${K2RG_STATE:+$K2RG_STATE/placement.err}" "$final"
 }
 
 # 0 = the node list reads, a Linux x86 node other than the avoided ones is

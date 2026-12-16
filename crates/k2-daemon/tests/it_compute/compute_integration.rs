@@ -1285,7 +1285,7 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     assert!(row["grant"].is_object(), "{row}");
     // Astra: a node this server labels `release` says so (the release's
     // vitest shards avoid it, whatever the launcher lists).
-    assert!(row.get("releaseNode").is_none(), "{row}");
+    assert_eq!(row["releaseNode"], false, "{row}");
     {
         let id = row["id"].as_str().expect("id").to_string();
         let db = k2_core::db::shared();
@@ -1300,6 +1300,12 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     assert_eq!((r.status, code(&r).as_str()), (404, "workspace_not_found"), "{}", r.body);
     let other = seed_ws(&env, "dxa-cancel-other");
     let r = get(port, "/cli/compute/nodes", &agent, &format!("workspace={}&strict=1", enc(&other.path.to_string_lossy()))).await;
+    assert_eq!((r.status, code(&r).as_str()), (403, "forbidden"), "{}", r.body);
+    // NEON re-check: an agent learns nothing of other workspaces (no 404
+    // for one that doesn't exist, no folder looked at): 403 for all.
+    let r = get(port, "/cli/compute/nodes", &agent, "workspace=no-such-ws&strict=1").await;
+    assert_eq!((r.status, code(&r).as_str()), (403, "forbidden"), "{}", r.body);
+    let r = get(port, "/cli/compute/nodes", &agent, &format!("workspace={}&strict=1", enc(&env.home.to_string_lossy()))).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "forbidden"), "{}", r.body);
     assert_eq!(get(port, "/cli/compute/nodes", &agent, "workspace=dxa-cancel&strict=1").await.status, 200);
     // Without strict (the checkout's folder, sent by the CLI) an unknown one is ignored, as before.

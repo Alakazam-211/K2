@@ -87,4 +87,15 @@ fn a_cancelled_split_run_says_who_cancelled_it() {
     let r = row(parent);
     assert_eq!((r.state.as_str(), r.ctl.cancel.as_ref()), ("cancelled", Some(&rec)), "{:?}", r.ctl);
     assert_eq!(k2_core::compute::cancel_info::view(&r).expect("shown")["why"], "rc.6");
+    // NEON re-check: a retry reopens the run; its old record goes with it,
+    // so the next cancel's record is the one it ends with.
+    {
+        let conn = db.lock();
+        let mut ctl = r.ctl.clone();
+        ctl.cancelled_by_requester = true;
+        store::set_job_ctl(&conn, parent, &ctl).expect("mark");
+        store::set_parent_running(&conn, parent).expect("reopen");
+    }
+    let r = row(parent);
+    assert_eq!((r.state.as_str(), r.ctl.cancel.as_ref(), r.ctl.cancelled_by_requester), ("running", None, false), "{:?}", r.ctl);
 }

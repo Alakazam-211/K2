@@ -121,6 +121,8 @@ case "$1 $2" in
         # The workspace's own list fails (STUB_WS_NODES_FAIL=1: a typo in
         # K2_RELEASE_GATES_WORKSPACE, 404) while the plain list reads.
         case " $* " in *" --workspace "*) [ "${STUB_WS_NODES_FAIL:-0}" = 1 ] && { echo '{"error":{"code":"workspace_not_found"}}' >&2; exit 3; } ;; esac
+        # The workspace's list prints JSON but the command fails (exit 3).
+        case " $* " in *" --workspace "*) [ "${STUB_WS_NODES_RC:-0}" = 1 ] && { echo '{"nodes":[]}'; exit 3; } ;; esac
         # The CLI's own line on an unread bulletin goes to stderr (0.47.0:
         # the gates read it mixed into the JSON and fell back to local).
         [ "${STUB_BULLETIN:-0}" = 1 ] && echo "K2 bulletin for 2026-12-07 is unread: k2 organization bulletin" >&2
@@ -135,14 +137,18 @@ case "$1 $2" in
         # noci (granted without --ci).
         # A usable node: active and available, 8 CPUs and 16 GiB (the
         # shards ask 4 and 8G), a grant of 2 h a job (they ask 45m).
-        offer=',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}'
-        granted=',"grant":{"allowCi":true,"maxJobSecs":7200}'
-        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"%s%s}' "$1" "$2" "$3" "$4" "${6-$offer}" "${5-$granted}"; }
+        offer=',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":17179869184},"free":{"cpu_millis":8000,"mem_bytes":17179869184}}'
+        granted=',"grant":{"allowCi":true,"maxJobSecs":7200,"maxParallel":2},"mine":{"running":0,"queued":0}'
+        # Each node says whether this server labels it release (0.47.6;
+        # STUB_LEGACY=1: a controller from before says nothing).
+        lab=',"releaseNode":false'; [ "${STUB_LEGACY:-0}" = 1 ] && lab=""
+        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"%s%s%s}' "$1" "$2" "$3" "$4" "$lab" "${6-$offer}" "${5-$granted}"; }
+        rel=',"releaseNode":true'; [ "${STUB_NO_LABELS:-0}" = 1 ] && rel=""; [ "${STUB_LEGACY:-0}" = 1 ] && rel=""
         # build-node-1 and release-node-2 carry this server's release label
         # (releaseNode); the launcher's K2_RELEASE_VITEST_AVOID names only
         # build-node-1.
-        list="$(node build-node-1 linux x86_64 true "$granted,\"releaseNode\":true"),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
-        list="$list,$(node release-node-2 linux x86_64 true "$granted,\"releaseNode\":true")"
+        list="$(node build-node-1 linux x86_64 true "$granted$rel"),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
+        list="$list,$(node release-node-2 linux x86_64 true "$granted$rel")"
         list="$list,$(node "$STUB_MAC_NODE" macos arm64 "${STUB_M4_ONLINE:-true}")"
         case "${STUB_SPARE_SHAPE:-}" in
             ungranted) list="$list,$(node spare-x86 linux x86_64 true ',"grant":null')" ;;
@@ -160,9 +166,27 @@ case "$1 $2" in
             littlemem) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":4294967296}}')" ;;
             shortgrant) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true,"maxJobSecs":1800}')" ;;
             sharepaused) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"paused\"}")" ;;
-            shareok) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\"}")" ;;
+            shareok) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"limits\":{\"gate\":true,\"max_cpus\":8,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
+            # NEON re-check: a share whose limits can't take a shard (2 CPUs;
+            # no CI (gate) jobs for --tier ci).
+            sharesmall) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"limits\":{\"gate\":true,\"max_cpus\":2,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
+            sharenogate) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\",\"limits\":{\"gate\":false,\"max_cpus\":8,\"max_mem_gb\":16,\"max_job_secs\":7200}}")" ;;
             # Astra: busy (every slot taken) or refusing jobs: not free now.
             full) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"room\":{\"full\":true}")" ;;
+            # Full for the first STUB_BUSY_READS reads of the workspace's
+            # list (the placement's), then a slot frees.
+            busyfor)
+                reads=0; [ -f "$STUB_CALLS.busy" ] && reads="$(cat "$STUB_CALLS.busy")"
+                case " $* " in *" --workspace "*) reads=$((reads + 1)); echo "$reads" > "$STUB_CALLS.busy" ;; esac
+                if [ "$reads" -le "${STUB_BUSY_READS:-0}" ]; then
+                    list="$list,$(node spare-x86 linux x86_64 true "$granted,\"room\":{\"full\":true}")"
+                else
+                    list="$list,$(node spare-x86 linux x86_64 true)"
+                fi ;;
+            # Astra (re-check): 1 slot open, but 2 CPUs and 4 GiB free (the
+            # shards ask 4 and 8G); or the grant's parallel room used up.
+            lowfree) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":17179869184},"free":{"cpu_millis":2000,"mem_bytes":4294967296}}')" ;;
+            nogrant) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true,"maxJobSecs":7200,"maxParallel":1},"mine":{"running":1,"queued":0}')" ;;
             refusing) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"refusal":{"code":"foreign_lock"},"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}')" ;;
             "") [ "${STUB_NO_SPARE:-0}" = 1 ] || list="$list,$(node spare-x86 linux x86_64 true)" ;;
         esac
@@ -277,12 +301,54 @@ line="$(runs nospareok vitest-1of4)"
     && pass "K2_RELEASE_VITEST_ALLOW_FALLBACK=1: the shards keep K2_COMPUTE_AVOID's (never dropped), with a warning" \
     || fail "nospareok rc=$rc" "$line $(cat "$tmp/out-nospareok")"
 # The owner's node list has every enrolled node: a spare it can't use is not free.
-for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused full refusing; do
-    rc="$(gates_only "spare-$shape" STUB_SPARE_SHAPE="$shape")"
+# (A full spare: no wait here, K2_RELEASE_VITEST_BUSY_WAIT_SECS=0; the
+# wait has its own cases below.)
+for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused sharesmall sharenogate full lowfree nogrant refusing; do
+    rc="$(gates_only "spare-$shape" STUB_SPARE_SHAPE="$shape" K2_RELEASE_VITEST_BUSY_WAIT_SECS=0)"
     [[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-spare-$shape" || true)" ]] \
         && grep -q "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-spare-$shape" \
         && pass "a spare node that is $shape is not counted free" || fail "spare-$shape rc=$rc" "$(cat "$tmp/out-spare-$shape")"
 done
+# Ruling (0.47.6): when the only granted spares are full, the gates wait
+# for one (K2_RELEASE_VITEST_BUSY_WAIT_SECS, default 10 min, a re-check
+# each K2_RELEASE_VITEST_BUSY_POLL_SECS, default 1 min, naming who is
+# busy), then stop as before.
+[ "$(sed -n 's/.*K2_RELEASE_VITEST_BUSY_WAIT_SECS:-\([0-9]*\)}.*/\1/p' "$ROOT/scripts/lib/release-gates.sh" | head -n 1)" = 600 ] \
+    && [ "$(sed -n 's/.*K2_RELEASE_VITEST_BUSY_POLL_SECS:-\([0-9]*\)}.*/\1/p' "$ROOT/scripts/lib/release-gates.sh" | head -n 1)" = 60 ] \
+    && pass "the busy wait defaults: 10 minutes, a re-check each minute" || fail "busy wait defaults" "$(grep -n 'BUSY_' "$ROOT/scripts/lib/release-gates.sh")"
+rc="$(gates_only busyfree STUB_SPARE_SHAPE=busyfor STUB_BUSY_READS=2 K2_RELEASE_GATES_WORKSPACE=release-ws K2_RELEASE_VITEST_BUSY_WAIT_SECS=3 K2_RELEASE_VITEST_BUSY_POLL_SECS=1)"
+[[ "$rc" = 0 && "$(runs busyfree vitest-1of4)" == *"--avoid build-node-1 "* && "$(cat "$tmp/calls-busyfree.busy")" = 3 ]] \
+    && [ "$(grep -c "waiting for a granted node outside the release nodes; busy now: spare-x86" "$tmp/out-busyfree")" = 2 ] \
+    && pass "a busy spare frees within the wait: the shards go there, a line per re-check names who is busy" || fail "busyfree rc=$rc" "$(cat "$tmp/out-busyfree")"
+rc="$(gates_only busystays STUB_SPARE_SHAPE=busyfor STUB_BUSY_READS=99 K2_RELEASE_GATES_WORKSPACE=release-ws K2_RELEASE_VITEST_BUSY_WAIT_SECS=2 K2_RELEASE_VITEST_BUSY_POLL_SECS=1)"
+[[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-busystays" || true)" ]] && grep -q "busy now: spare-x86" "$tmp/out-busystays" \
+    && grep -q "K2_RELEASE_VITEST_ALLOW_FALLBACK=1" "$tmp/out-busystays" && [ "$(cat "$tmp/calls-busystays.busy")" = 3 ] \
+    && pass "a spare busy for the whole wait: stops after it, with the usual message" || fail "busystays rc=$rc" "$(cat "$tmp/out-busystays")"
+rc="$(gates_only busyok STUB_SPARE_SHAPE=busyfor STUB_BUSY_READS=99 K2_RELEASE_GATES_WORKSPACE=release-ws K2_RELEASE_VITEST_BUSY_WAIT_SECS=1 K2_RELEASE_VITEST_BUSY_POLL_SECS=1 K2_RELEASE_VITEST_ALLOW_FALLBACK=1)"
+[[ "$rc" = 0 && "$(runs busyok vitest-1of4)" == *"--avoid $STUB_ARCH_NODE "* && "$(runs busyok vitest-1of4)" != *"--avoid build-node-1"* ]] \
+    && grep -q "WARNING: no granted Linux x86 node" "$tmp/out-busyok" \
+    && pass "busy past the wait with K2_RELEASE_VITEST_ALLOW_FALLBACK=1: the shards go, K2_COMPUTE_AVOID kept" || fail "busyok rc=$rc" "$(cat "$tmp/out-busyok")"
+# Astra (re-check): with nothing left to avoid but the hard list (no
+# label, no K2_RELEASE_VITEST_AVOID) the shards still need a free node: a
+# sole full spare waits, then stops.
+rc="$(gates_only nosoft STUB_NO_LABELS=1 K2_RELEASE_VITEST_AVOID= "K2_COMPUTE_AVOID=$STUB_ARCH_NODE,build-node-1,tenant-box,release-node-2" STUB_SPARE_SHAPE=full K2_RELEASE_VITEST_BUSY_WAIT_SECS=1 K2_RELEASE_VITEST_BUSY_POLL_SECS=1)"
+[[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-nosoft" || true)" ]] && grep -q "busy now: spare-x86" "$tmp/out-nosoft" \
+    && pass "no soft list: a sole full spare still waits, then stops" || fail "nosoft rc=$rc" "$(cat "$tmp/out-nosoft")"
+rc="$(gates_only nonode STUB_NO_LABELS=1 K2_RELEASE_VITEST_AVOID= "K2_COMPUTE_AVOID=$STUB_ARCH_NODE,build-node-1,tenant-box,release-node-2" STUB_SPARE_SHAPE=ungranted)"
+[[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-nonode" || true)" ]] && grep -q "no granted Linux x86 node" "$tmp/out-nonode" \
+    && pass "no soft list and no usable node outside the hard list: stops" || fail "nonode rc=$rc" "$(cat "$tmp/out-nonode")"
+# A controller from before 0.47.6 says nothing of labels: only the
+# launcher's list is avoided, with a warning; with no list, refused.
+rc="$(gates_only legacy STUB_LEGACY=1)"
+[[ "$rc" = 0 && "$(runs legacy vitest-1of4)" == *"--avoid build-node-1 "* ]] && grep -q "can't read the release labels" "$tmp/out-legacy" \
+    && pass "an older controller: the launcher's list, with a warning" || fail "legacy rc=$rc" "$(cat "$tmp/out-legacy")"
+rc="$(gates_only legacynone STUB_LEGACY=1 K2_RELEASE_VITEST_AVOID=)"
+[[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-legacynone" || true)" ]] && grep -q "can't keep the vitest shards off" "$tmp/out-legacynone" \
+    && pass "an older controller and no list: refused" || fail "legacynone rc=$rc" "$(cat "$tmp/out-legacynone")"
+# A failed nodes command fails, whatever it printed.
+rc="$(gates_only wsrc STUB_WS_NODES_RC=1 K2_RELEASE_GATES_WORKSPACE=release-ws K2_RELEASE_VITEST_ALLOW_FALLBACK=1)"
+[[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-wsrc" || true)" ]] && grep -q "can't keep the vitest shards off" "$tmp/out-wsrc" \
+    && pass "the workspace's nodes command failed (JSON or not): refused" || fail "wsrc rc=$rc" "$(cat "$tmp/out-wsrc")"
 rc="$(gates_only shareok STUB_SPARE_SHAPE=shareok)"
 [[ "$rc" = 0 && "$(runs shareok vitest-1of4)" == *"--avoid build-node-1 "* ]] \
     && pass "a shared node whose share is active counts" || fail "shareok rc=$rc" "$(cat "$tmp/out-shareok")"

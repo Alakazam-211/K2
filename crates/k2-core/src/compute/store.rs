@@ -1736,6 +1736,12 @@ pub fn rewrite_queued_plan(conn: &Connection, id: &str, plan: &Plan, ctl: &JobCt
 
 /// A split run's parent is `running` (no node) until its shards end.
 pub fn set_parent_running(conn: &Connection, id: &str) -> Result<(), String> {
+    // 0.47.6: the run runs again: an earlier cancel's record goes with it.
+    if let Some(j) = job_by_id(conn, id).filter(|j| j.ctl.cancel.is_some() || j.ctl.cancelled_by_requester) {
+        let mut ctl = j.ctl.clone();
+        super::cancel_info::clear(&mut ctl);
+        set_job_ctl(conn, id, &ctl)?;
+    }
     conn.execute(
         "UPDATE compute_jobs SET state = 'running', reason = NULL, detail = NULL, exit_code = NULL, signal = NULL, \
          ended_at = NULL, summary_json = NULL, notified_at = NULL WHERE id = ?1",

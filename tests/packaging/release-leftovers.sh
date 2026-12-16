@@ -47,7 +47,7 @@ def at(needle):
     return s.index(needle)
 
 pre = at('k2_release_leftovers_preflight || exit 1')
-submit = at('if ! k2rg_submit_all; then')
+submit = at('k2rg_submit_all || k2rg_submit_rc=$?')
 approve = at('k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1')
 opens = [m.start() for m in re.finditer(r'^if \[ "\$SKIP_BUILD" = 0 \]; then$', s, re.M)]
 closes = [m.start() for m in re.finditer(r'^fi # SKIP_BUILD\b', s, re.M)]

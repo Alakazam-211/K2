@@ -123,11 +123,13 @@ fn node_json(n: &store::NodeRow, show_sas: bool) -> serde_json::Value {
         v["join"] = crate::compute_join_links::pending_json(&conn, n, show_sas);
     }
     v["retiring"] = compute::access::retiring_at(&compute::access::retiring_path()).contains_key(&n.id).into();
-    // 0.47.6: this server labels it `release` (its release builds run
-    // there): the release's vitest shards avoid it. Only when it is.
-    if k2_core::db::read(|conn| compute::server_labels::get(conn, &n.id)).is_ok_and(|l| l.contains(crate::compute_displace::RELEASE_LABEL)) {
-        v["releaseNode"] = true.into();
-    }
+    // 0.47.6: whether this server labels it `release` (its release builds
+    // run there): the release's vitest shards avoid it. null when the
+    // label couldn't be read (the shards avoid it then too).
+    v["releaseNode"] = match k2_core::db::read(|conn| compute::server_labels::get(conn, &n.id)) {
+        Ok(l) => l.contains(crate::compute_displace::RELEASE_LABEL).into(),
+        Err(_) => serde_json::Value::Null,
+    };
     if let Some(u) = crate::compute_place::set_aside_until(&n.id, compute::now()) {
         // Infra failures in a row: `--any` skips it until then.
         v["setAsideUntil"] = u.into();
@@ -281,8 +283,9 @@ pub(crate) fn granted_node_ids(ws: &str) -> Vec<String> {
 
 /// 0.47.6: `nodes --workspace WS` (the CLI sends `strict=1` with a
 /// workspace the caller named, never with its checkout's): an empty one is
-/// 400, one that doesn't resolve 404 `workspace_not_found`, and an agent
-/// naming another workspace than its own 403. Without `strict` a
+/// 400; for an agent, any workspace but its own is 403 (one that doesn't
+/// exist too, and no folder is looked at: as `target_ws`); for a person,
+/// one that doesn't resolve is 404 `workspace_not_found`. Without `strict` a
 /// workspace that doesn't resolve is ignored, as before, so `nodes` works
 /// from any folder. The named workspace's id, or `None`.
 fn strict_workspace(params: &HashMap<String, String>, gate: Option<&str>) -> R<Option<String>> {
@@ -291,11 +294,13 @@ fn strict_workspace(params: &HashMap<String, String>, gate: Option<&str>) -> R<O
     }
     let t = params.get("workspace").map(|s| s.trim()).filter(|s| !s.is_empty());
     let t = t.ok_or_else(|| no(codes::BAD_REQUEST, 400, "--workspace is empty: name a workspace"))?;
-    let w = ws_by_token_or_worktree(t).ok_or_else(|| no_workspace(t))?;
-    match gate {
-        Some(own) if own != w.id => Err(no("forbidden", 403, "an agent sees only its own workspace's grants; name none, or your own")),
-        _ => Ok(Some(w.id)),
+    if let Some(own) = gate {
+        return match crate::caller_who::ws_by_token(t) {
+            Some(w) if w.id == own => Ok(Some(w.id)),
+            _ => Err(no("forbidden", 403, "an agent sees only its own workspace's grants; name none, or your own")),
+        };
     }
+    Ok(Some(ws_by_token_or_worktree(t).ok_or_else(|| no_workspace(t))?.id))
 }
 
 pub(crate) fn nodes_list(who: &Who, params: &HashMap<String, String>, mgr: Option<&Manager>) -> R<serde_json::Value> {

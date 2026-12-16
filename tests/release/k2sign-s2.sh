@@ -326,7 +326,7 @@ before = [
     'bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --preflight',
     'bash "$PROJECT_DIR/scripts/sign-app-engine.sh" --preflight',
     'else bash scripts/ci/trust-dialog-wording.sh',
-    'if ! k2rg_submit_all; then',
+    'k2rg_submit_all || k2rg_submit_rc=$?',
 ]
 for b in before:
     assert at(b) < approve, ("must come before the approval", b)
@@ -384,7 +384,7 @@ assert len(libs) > 20, len(libs)
 assert not resume_bump_faults(s, libs), ("the resumed run's bump can run before the approval", resume_bump_faults(s, libs))
 # The check itself catches a call placed too early, whichever way it gets there.
 def planted(text, lib=None):
-    return resume_bump_faults(s.replace('if ! k2rg_submit_all; then', text + '\nif ! k2rg_submit_all; then', 1), libs + ([lib] if lib else []))
+    return resume_bump_faults(s.replace('k2rg_submit_all || k2rg_submit_rc=$?', text + '\nk2rg_submit_all || k2rg_submit_rc=$?', 1), libs + ([lib] if lib else []))
 assert planted('k2_release_resume_bump_once || exit 1'), "a direct call before the approval was missed"
 assert planted('k2_shadow_collect'), "a call through two functions was missed"
 assert planted("trap 'k2_release_resume_bump_once' TERM"), "a trap set before the approval was missed"
@@ -440,7 +440,7 @@ for pat in (r'^k2_shadow_start$', r'^k2_build_mac_binaries ', r'^codesign --forc
 opens = [m.start() for m in re.finditer(r'^if \[ "\$SKIP_BUILD" = 0 \]; then$', s, re.M)]
 closes = [m.start() for m in re.finditer(r'^fi # SKIP_BUILD\b', s, re.M)]
 assert len(opens) == len(closes) == 2, (opens, closes)
-submit = at('if ! k2rg_submit_all; then')
+submit = at('k2rg_submit_all || k2rg_submit_rc=$?')
 assert opens[0] < submit < closes[0] < approve < opens[1] < wait_start < collect < closes[1], (opens, closes, submit, approve, wait_start, collect)
 # Steward check #3: K2_SIGN_BASE resolves HEAD (pre-Step 8.9) or HEAD^ (post-Step 8.9 release commit).
 assert at('K2_SIGN_BASE="$(git rev-parse HEAD)"') < at('    if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then\n        K2_SIGN_BASE="$(git rev-parse HEAD^)"') < approve

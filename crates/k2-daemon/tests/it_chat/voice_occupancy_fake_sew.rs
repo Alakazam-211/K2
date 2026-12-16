@@ -23,6 +23,8 @@ use serde_json::json;
 
 const OWNER: &str = "k2:owner";
 const ADMIN: &str = "k2:connect:3c4d5e6f-0000-4000-8000-000000000001";
+/// How a room names ADMIN with no sign-in login to look up: never the raw id.
+const SHOWN: &str = "someone (3c4d5e6f)";
 const SPACE: &str = "7001";
 
 fn people_in(channel: &str) -> Vec<(String, bool)> {
@@ -55,14 +57,15 @@ async fn the_follower_reads_states_then_changes_and_resyncs_after_a_restart() {
     assert!(feed.cursor.is_some());
 
     // Then the feed: a join and a self-mute. Sew names Connect members by
-    // uuid; with no Connect login on this test box the id stays shown.
+    // uuid; with no sign-in login on this test box a room shows "someone"
+    // and the id's short form, never the raw id.
     sew.voice_join(SPACE, "room-1", ADMIN).expect("ada joins");
     sew.voice_self_mute(ADMIN, true);
     let (step, _) = feed.step(&c, SPACE, 0).await.expect("changes");
     assert_eq!(step, Step::Changes { count: 2, changed: true });
     let mut got = people_in(&room1);
     got.sort();
-    assert_eq!(got, vec![(ADMIN.to_string(), true), ("owner".to_string(), false)]);
+    assert_eq!(got, vec![("owner".to_string(), false), (SHOWN.to_string(), true)]);
     let q = sew.voice_feed_queries();
     let last = q.last().expect("one changes read");
     assert!(last.starts_with("after=") && last.ends_with("&wait=0&limit=500"), "{last}");
@@ -73,7 +76,7 @@ async fn the_follower_reads_states_then_changes_and_resyncs_after_a_restart() {
     let (step, _) = feed.step(&c, SPACE, 0).await.expect("changes");
     assert!(step.changed());
     assert!(people_in(&room1).is_empty());
-    assert_eq!(people_in(&room2), vec![(ADMIN.to_string(), false)]);
+    assert_eq!(people_in(&room2), vec![(SHOWN.to_string(), false)]);
 
     // SW-4: a live room goes closing → a room note for lane B's ledger.
     let r = c
@@ -125,7 +128,7 @@ async fn the_follower_reads_states_then_changes_and_resyncs_after_a_restart() {
     let (step, _) = feed.step(&c, SPACE, 0).await.expect("a repeat");
     assert_eq!(step, Step::Changes { count: 1, changed: false });
     assert_eq!(people_in(&room1), vec![("owner".to_string(), false)]);
-    assert_eq!(people_in(&room3), vec![(ADMIN.to_string(), false)]);
+    assert_eq!(people_in(&room3), vec![(SHOWN.to_string(), false)]);
     sew.set_voice_feed_repeats(false);
 
     // A different Space id starts over from its snapshot.

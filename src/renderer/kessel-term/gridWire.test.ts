@@ -106,6 +106,15 @@ describe('gridWire k1 decoder against the shared kessel-wire vectors', () => {
     expect(second.cols).toBe(6)
   })
 
+  it('refuses bytes after the end of a frame, and says so', () => {
+    const empty = new Uint8Array(hexToArrayBuffer(frameNamed('snapshot-empty').hex))
+    const padded = new Uint8Array(empty.length + 1)
+    padded.set(empty)
+    expect(() => decodeGridFrame(padded.buffer)).toThrow(
+      /1 byte\(s\) after the end of the frame/,
+    )
+  })
+
   it('names the reason when it refuses a header', () => {
     expect(() =>
       decodeGridFrame(new Uint8Array([0x00, 0x01, 0x01]).buffer),

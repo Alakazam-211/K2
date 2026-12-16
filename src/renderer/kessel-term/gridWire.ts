@@ -229,6 +229,16 @@ class Reader {
   cursor(): WireCursorSnapshot {
     return { row: this.u16(), col: this.u16(), visible: this.u8() !== 0 }
   }
+
+  /** One frame per message: throw if any byte follows the frame. */
+  end(): void {
+    const trailing = this.bytes.length - this.pos
+    if (trailing !== 0) {
+      throw new Error(
+        `k1 wire decode error: ${trailing} byte(s) after the end of the frame`,
+      )
+    }
+  }
 }
 
 /** Peek k1 kind from the 3-byte header. Does **not** decode the grid
@@ -256,7 +266,8 @@ export function peekK1Kind(buf: ArrayBuffer): 'snapshot' | 'delta' {
   throw new Error(`k1 wire decode error: unknown frame kind ${kind}`)
 }
 
-/** Decode one k1 binary WS message. Throws on malformed input. */
+/** Decode one k1 binary WS message. Throws on malformed input, including
+ *  bytes after the end of the frame (a frame is exactly one message). */
 export function decodeGridFrame(buf: ArrayBuffer): WireFrame {
   const r = new Reader(buf)
   const magic = r.u8()
@@ -278,6 +289,7 @@ export function decodeGridFrame(buf: ArrayBuffer): WireFrame {
     const mode = r.u8()
     const grid = r.rows()
     const scrollback = r.rows()
+    r.end()
     return {
       kind: 'snapshot',
       payload: {
@@ -309,6 +321,7 @@ export function decodeGridFrame(buf: ArrayBuffer): WireFrame {
       damagedRows[i] = { row, runs: r.row() }
     }
     const scrollbackAppended = r.rows()
+    r.end()
     return {
       kind: 'delta',
       payload: {

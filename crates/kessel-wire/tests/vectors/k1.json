@@ -1,6 +1,6 @@
 {
   "format": "k1",
-  "about": "Test vectors for the k1 wire format (kessel-wire). Each entry of \"frames\" is one frame as hex and the JSON object it decodes to (the same object the JSON transport sends). Each entry of \"refused\" is a frame that every decoder must refuse. Every proper prefix of a frame in \"frames\" must also be refused. Layout: kessel-wire src/k1.rs; this folder's README says how to use the file.",
+  "about": "Test vectors for the k1 wire format (kessel-wire). Each entry of \"frames\" is one frame as hex and the JSON object it decodes to (the same object the JSON transport sends). Each entry of \"refused\" is a message that every decoder must refuse, including a whole frame followed by more bytes (a frame is exactly one message). Every proper prefix of a frame in \"frames\" must also be refused. Layout: kessel-wire src/k1.rs; this folder's README says how to use the file.",
   "frames": [
     {
       "name": "snapshot-mixed",
@@ -494,6 +494,16 @@
       "name": "row-count-overruns",
       "about": "The scrollback claims 1000 rows and has none.",
       "hex": "6b010100000000000000000000000000000000000000000000000000000000e8030000"
+    },
+    {
+      "name": "trailing-byte",
+      "about": "A whole snapshot (snapshot-empty) followed by one more byte: a frame is exactly one message.",
+      "hex": "6b0101000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "two-frames",
+      "about": "Two whole frames (delta-cursor-only twice) in one message.",
+      "hex": "6b010201007050001800090000000000000000000000050006000100000000000000006b01020100705000180009000000000000000000000005000600010000000000000000"
     }
   ]
 }

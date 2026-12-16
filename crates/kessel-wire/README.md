@@ -78,7 +78,8 @@ assert_eq!(back.grid[0][0].fg, Some(0xff8800));
 | 2 | `1` or `2` | frame kind: snapshot or delta |
 
 `decode_frame` returns a `WireDecodeError` for any other magic byte, version
-or kind, and for a truncated frame or invalid UTF-8. It never guesses. The
+or kind, and for a truncated frame, invalid UTF-8 or bytes after the end of
+the frame (a frame is exactly one message). It never guesses. The
 next incompatible layout gets version 2, so a decoder that only knows k1
 refuses it instead of misreading it. One caveat: a style bit (`has-cols`, for
 runs with wide or zero-width characters) was added within version 1, so k1

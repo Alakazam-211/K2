@@ -77,6 +77,13 @@
 //! grid widths — a run is at most `cols` cells × 4 UTF-8 bytes) is
 //! split at a char boundary into adjacent same-style runs; the
 //! decoded row renders and copies identically.
+//!
+//! ## One frame per message
+//!
+//! A frame is exactly the bytes of one message: its layout ends at its
+//! last field, and nothing may follow. A decoder refuses a message with
+//! bytes after the end of the frame (an encoder never produces them;
+//! accepting them would hide a corrupted or doubled message).
 
 use kessel_grid::grid_snapshot::{
     CellRun, CursorSnapshot, DamagedRow, TermGridDelta, TermGridSnapshot,
@@ -428,8 +435,8 @@ impl<'a> Reader<'a> {
 }
 
 /// Decode one k1 frame. Returns an error, and never a guess, for a frame
-/// with another magic byte, version or kind, a truncated frame, or
-/// invalid UTF-8. Bytes after the end of the frame are not read.
+/// with another magic byte, version or kind, a truncated frame, invalid
+/// UTF-8, or bytes after the end of the frame.
 pub fn decode_frame(bytes: &[u8]) -> Result<WireFrame, WireDecodeError> {
     let mut r = Reader { bytes, pos: 0 };
     let magic = r.u8()?;
@@ -443,7 +450,7 @@ pub fn decode_frame(bytes: &[u8]) -> Result<WireFrame, WireDecodeError> {
         )));
     }
     let kind = r.u8()?;
-    match kind {
+    let frame = match kind {
         KIND_SNAPSHOT => {
             let pane_id = r.str()?;
             let cols = r.u16()? as usize;
@@ -495,7 +502,15 @@ pub fn decode_frame(bytes: &[u8]) -> Result<WireFrame, WireDecodeError> {
             }))
         }
         other => Err(WireDecodeError(format!("unknown frame kind {other}"))),
+    }?;
+    // One frame per message: nothing may follow it.
+    let trailing = bytes.len() - r.pos;
+    if trailing != 0 {
+        return Err(WireDecodeError(format!(
+            "{trailing} byte(s) after the end of the frame"
+        )));
     }
+    Ok(frame)
 }
 
 #[cfg(test)]
@@ -720,6 +735,18 @@ mod tests {
         let full = encode_snapshot(&fixture_snapshot());
         assert!(decode_frame(&full[..full.len() - 1]).is_err());
         assert!(decode_frame(&[]).is_err());
+    }
+
+    #[test]
+    fn decode_refuses_bytes_after_the_frame() {
+        let mut snap = encode_snapshot(&fixture_snapshot());
+        assert!(decode_frame(&snap).is_ok());
+        snap.push(0);
+        let err = decode_frame(&snap).expect_err("a trailing byte is refused");
+        assert!(err.0.contains("1 byte(s) after the end"), "{err}");
+        let delta = encode_delta(&fixture_delta());
+        let doubled = [delta.clone(), delta].concat();
+        assert!(decode_frame(&doubled).is_err(), "two frames in one message");
     }
 
     #[test]

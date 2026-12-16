@@ -30,7 +30,8 @@ one). The layout itself is specified in the `k1` module docs
    `json`, with no extra or missing keys. The kind must be `kind`.
 2. For each entry in `frames`: refuse every proper prefix of `hex` (the
    frame cut short at any byte).
-3. For each entry in `refused`: refuse `hex`.
+3. For each entry in `refused`: refuse `hex`. Among them are frames with
+   bytes after their end: a frame is exactly one message.
 
 An encoder checks itself the other way: encoding `json` as a frame of
 `kind` gives exactly `hex`.

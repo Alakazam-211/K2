@@ -1541,7 +1541,10 @@ fn agy_cli_dir(env: &TestEnv) -> PathBuf {
 }
 
 /// The live agy of `agent` writes conversation `id` and holds its presence
-/// lock, as agy does once it has a conversation.
+/// lock, as agy does once it has a conversation. Unix: the shim holds the
+/// lock with `exec 9>`, and K2 reads held locks from the process (macOS,
+/// Linux).
+#[cfg(unix)]
 fn agy_hold_conversation(env: &TestEnv, agent: &str, id: &str) {
     let dir = agy_cli_dir(env);
     std::fs::write(dir.join("conversations").join(format!("{id}.db")), b"agy").expect("conversation file");
@@ -1679,6 +1682,7 @@ fn tab_pg_for(ws: &Ws, handle: &str) -> String {
 /// the process goes away (as closing its tab does): stopped soon after agy
 /// made its conversation, inside the pairing's backoff, the sidecar still
 /// resumes it.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stopping_an_agy_sidecar_pairs_its_conversation_first() {
     let env = setup();

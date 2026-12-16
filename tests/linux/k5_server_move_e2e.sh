@@ -612,7 +612,8 @@ check_commands() { # check_commands <name>: k5 and k2 run K5's CLI, in the unit'
     # The unit's PATH (/usr/local/bin first) and a login shell's (~/.local/bin first).
     for path in "$ROOT/usr/local/bin:/usr/bin:/bin:$H/.local/bin" "$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin"; do
         for c in k2 k5; do
-            v="$(PATH="$path" command -v "$c")" || fail "$name: no $c on PATH=$path"
+            # A path lookup only (this script's own k5() is a function).
+            v="$(PATH="$path"; type -P "$c")" || fail "$name: no $c on PATH=$path"
             # K5's daemon here stages its own copy at the node's real
             # /usr/local/bin/k5 (not the stand-in's), so it falls back to
             # ~/.local/bin/k5: the same bytes, K5's CLI.

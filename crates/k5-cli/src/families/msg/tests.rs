@@ -1244,6 +1244,41 @@ fn brand_rule_a_switched_peer_store_picks_a_peer_by_k2_dev_k5_dev_or_its_bare_la
     assert_eq!(peers(list, "10.0.0.9:8443"), "OK\tfp-lan\tTrusted", "a LAN host as saved");
 }
 
+/// NEON's review (fail-first): the pick by a label in our other zone
+/// never comes from a peer's display label, never reaches a LAN, IP or
+/// custom-domain peer, takes a base URL in our zones over the subdomain,
+/// and refuses two servers by one label (one server listed twice is
+/// still found). Our brands; a partner brand has one zone.
+#[test]
+fn brand_rule_the_label_pick_skips_display_labels_lan_peers_and_two_servers() {
+    use super::remote;
+    let Some(other) = k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.get(1) else {
+        return; // a brand that isn't ours has one box zone
+    };
+    let own = k2_client::hosts::ZONE_SUFFIX;
+    let peers = |raw: &str, host: &str| remote::peers(raw.as_bytes(), host).expect("a line");
+    let none = |raw: &str, host: &str| {
+        let got = peers(raw, host);
+        assert!(got.starts_with("NONE\t"), "{host}: {got}");
+    };
+    let evil = format!(r#"{{"peers":[{{"subdomain":"evil{own}","label":"carol","fingerprint":"fp-evil"}}]}}"#);
+    none(&evil, &format!("carol{other}"));
+    assert_eq!(peers(&evil, &format!("evil{other}")), "OK\tfp-evil\t", "its saved name aliases");
+    let lan = r#"{"peers":[{"subdomain":"lan","base_url":"http://10.0.0.9:8443","fingerprint":"fp-lan"},{"subdomain":"mini","base_url":"http://macmini","fingerprint":"fp-mini"},{"subdomain":"corp","base_url":"https://corp.example.com","fingerprint":"fp-corp"}]}"#;
+    for h in ["lan", "macmini", "mini", "corp"] {
+        none(lan, &format!("{h}{other}"));
+    }
+    let boxed = format!(r#"{{"peers":[{{"subdomain":"x","base_url":"https://box9{own}","fingerprint":"fp-box9"}}]}}"#);
+    assert_eq!(peers(&boxed, &format!("box9{other}")), "OK\tfp-box9\t");
+    none(&boxed, &format!("x{other}"));
+    let twins = format!(
+        r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1"}},{{"subdomain":"y","base_url":"https://twin{own}","fingerprint":"fp-2"}}]}}"#
+    );
+    none(&twins, &format!("twin{other}"));
+    let once = format!(r#"{{"peers":[{{"subdomain":"twin","fingerprint":"fp-1"}},{{"subdomain":"twin{own}","fingerprint":"fp-1"}}]}}"#);
+    assert_eq!(peers(&once, &format!("twin{other}")), "OK\tfp-1\t", "one server listed twice");
+}
+
 #[test]
 fn remote_addresses_and_readers() {
     use super::remote::{self, Target};

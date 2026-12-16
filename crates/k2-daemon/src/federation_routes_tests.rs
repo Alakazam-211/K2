@@ -3925,3 +3925,48 @@ fn brand_rule_a_switched_peer_store_finds_the_peer_by_k2_dev_k5_dev_or_bare_labe
         assert_eq!(find(std::slice::from_ref(&pending), "alice.k2.dev"), None, "an untrusted peer is never found by its label either");
     }
 }
+
+/// NEON's review (fail-first): the daemon's lookup never falls through to
+/// a Trusted peer by its label in our other zone when a peer saved under
+/// the name typed isn't Trusted, and a roster's row scope (CA6) never lets
+/// a peer claim, by its label, a row another peer owns by name, or a row
+/// named by its display label.
+#[test]
+fn brand_rule_an_alias_never_beats_an_untrusted_saved_peer_or_claims_another_peer_s_row() {
+    let pin = |label: &str, sub: &str, trust: PeerTrust| {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut p = FederationPeer::pin(label, sub, key.public_key_pem()).unwrap();
+        p.trust = trust;
+        p
+    };
+    let trusted = |p: &FederationPeer| p.trust == PeerTrust::Trusted;
+    for exact_trust in [PeerTrust::Blocked, PeerTrust::Pending] {
+        let saved = pin("Team A", "alice.k2.dev", exact_trust);
+        let alias = pin("Team B", "alice.k5.dev", PeerTrust::Trusted);
+        let peers = vec![saved.clone(), alias.clone()];
+        assert_eq!(find_peer_for_user_host(&peers, "alice.k2.dev", trusted).map(|p| p.fingerprint.clone()), None, "{exact_trust:?}");
+        assert_eq!(
+            find_peer_for_user_host(&peers, "alice.k2.dev", |_| true).map(|p| p.fingerprint.clone()),
+            Some(saved.fingerprint.clone()),
+            "the saved peer, whatever its trust"
+        );
+    }
+    with_temp_home(|| {
+        let a = pin("Team A", "alice.k2.dev", PeerTrust::Trusted);
+        let b = pin("Team B", "alice.k5.dev", PeerTrust::Trusted);
+        let evil = pin("carol", "evil.k5.dev", PeerTrust::Trusted);
+        let mut store = PeerStore::default();
+        for p in [&a, &b, &evil] {
+            store.upsert(p.clone());
+        }
+        store.save().unwrap();
+        assert!(peer_row_host_matcher(&a)("alice.k2.dev"));
+        assert!(!peer_row_host_matcher(&b)("alice.k2.dev"), "a's row by name, never b's by label");
+        let other = if k2_core::hosts::ZONE_SUFFIX == ".k2.dev" { "carol.k5.dev" } else { "carol.k2.dev" };
+        assert!(!peer_row_host_matcher(&evil)(other), "{other}: a display label never claims a row");
+        let mut store = PeerStore::default();
+        store.upsert(b.clone());
+        store.save().unwrap();
+        assert_eq!(peer_row_host_matcher(&b)("alice.k2.dev"), k2_core::brand::IS_OURS, "alone, b is found by its label");
+    });
+}

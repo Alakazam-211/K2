@@ -3266,15 +3266,20 @@ pub(crate) fn bind_after_connection_add(project_path: &str, target: &str) -> ser
 }
 
 /// True for a stored remote-connection `host` that routes to `peer`: the
-/// host this daemon dials for it (what the send gate compares), or any
-/// spelling of its subdomain / saved base URL.
+/// host this daemon dials for it (what the send gate compares), any
+/// spelling of its subdomain / saved base URL, or its label in our other
+/// zone when the paired servers resolve that name to `peer` alone
+/// (`connections::host_routes_to_peer_among`: never a row another peer
+/// owns by name, never a label two servers share). The peer store is read
+/// once; an unreadable store gives no label match.
 pub(crate) fn peer_row_host_matcher(
     peer: &k2_core::federation::FederationPeer,
 ) -> impl Fn(&str) -> bool + '_ {
     let dial_host = peer_host(peer);
+    let peers = PeerStore::load().map(|s| s.list().to_vec()).unwrap_or_default();
     move |h: &str| {
         let n = k2_core::connections::normalize_remote_host(h);
-        (!n.is_empty() && n == dial_host) || k2_core::connections::host_routes_to_peer(h, peer)
+        (!n.is_empty() && n == dial_host) || k2_core::connections::host_routes_to_peer_among(h, peer, &peers)
     }
 }
 

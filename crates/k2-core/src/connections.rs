@@ -487,17 +487,10 @@ fn host_matches_peer_subdomain(host: &str, subdomain: &str) -> bool {
     !host_label.is_empty() && !sub_label.is_empty() && host_label == sub_label
 }
 
-/// Whether `host` names `peer` as it is saved (its subdomain in the zone
-/// bare peer labels are under, or its saved base URL's host), or by its
-/// label in another of our zones ([`crate::federation::dial::peer_label_alias_matches`]:
-/// `x.k2.dev` and `x.k5.dev` are one server). A lookup over many peers
-/// tries [`host_matches_peer_exact`] first ([`peer_for_host`]).
-fn host_matches_peer(host: &str, peer: &crate::federation::FederationPeer) -> bool {
-    host_matches_peer_exact(host, peer) || crate::federation::dial::peer_label_alias_matches(peer, host)
-}
-
-/// The peer of `peers` that `keep` allows and `host` names: the exact
-/// match first, then one by its label in another of our zones.
+/// The peer of `peers` that `keep` allows and `host` names: a peer saved
+/// under that name first (never an alias when one is), else the one peer
+/// by its label in either of our zones
+/// ([`crate::federation::dial::find_peer_for_host`]).
 fn peer_for_host<'a>(
     peers: &'a [crate::federation::FederationPeer],
     host: &str,
@@ -524,12 +517,27 @@ fn host_matches_peer_exact(host: &str, peer: &crate::federation::FederationPeer)
     false
 }
 
-/// Whether a stored remote-connection `host` routes to `peer` (its
-/// subdomain, `<subdomain>.k2.dev`, its saved base URL host, or its label
-/// in either of our zones: `x.k2.dev` and `x.k5.dev` are one server). Scopes a
-/// peer's roster to that peer's own rows (CA6).
+/// Whether a stored remote-connection `host` routes to `peer` as `peer` is
+/// saved (its subdomain, `<subdomain>.k2.dev`, or its saved base URL
+/// host). By itself, never by its label in our other zone: that takes the
+/// whole store ([`host_routes_to_peer_among`]).
 pub fn host_routes_to_peer(host: &str, peer: &crate::federation::FederationPeer) -> bool {
-    host_matches_peer(host, peer)
+    host_matches_peer_exact(host, peer)
+}
+
+/// [`host_routes_to_peer`], or `host` names `peer` by its label in either
+/// of our zones (`x.k2.dev` and `x.k5.dev` are one server) and `peer` is
+/// the one `peers` resolves it to: no peer of `peers` is saved under that
+/// name, and no other server has that label. Scopes a peer's roster to
+/// that peer's own rows (CA6), so an alias never claims a row another peer
+/// owns by name.
+pub fn host_routes_to_peer_among(
+    host: &str,
+    peer: &crate::federation::FederationPeer,
+    peers: &[crate::federation::FederationPeer],
+) -> bool {
+    host_matches_peer_exact(host, peer)
+        || peer_for_host(peers, host, |_| true).is_some_and(|p| p.fingerprint == peer.fingerprint)
 }
 
 /// 0.40.21: whether a **Trusted** federation peer is pinned that ROUTES to
@@ -2601,6 +2609,36 @@ mod tests {
                 assert_eq!(trusted_peer_fingerprint_for_host(h), None, "{h}");
                 assert_eq!(remote_peer_state(None, h), Some("unpaired"), "{h}");
             }
+        });
+    }
+
+    /// NEON's review (fail-first): a new connection never binds a peer by
+    /// its label in our other zone when a peer is saved under the name
+    /// typed but isn't Trusted (Blocked or Pending `alice.k2.dev` beside a
+    /// Trusted `alice.k5.dev`), and never by a peer's display label.
+    #[test]
+    fn brand_rule_a_connection_never_binds_an_alias_over_an_untrusted_saved_name_or_a_display_label() {
+        crate::tunnel::test_support::with_temp_home(|| {
+            use crate::federation::{FederationPeer, PeerStore, PeerTrust};
+            let key = || rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap().public_key_pem();
+            for exact_trust in [PeerTrust::Blocked, PeerTrust::Pending] {
+                let mut store = PeerStore::default();
+                let a = store.upsert(FederationPeer::pin("A", "alice.k2.dev", key()).unwrap());
+                store.set_trust(&a, exact_trust);
+                let b = store.upsert(FederationPeer::pin("B", "alice.k5.dev", key()).unwrap());
+                store.set_trust(&b, PeerTrust::Trusted);
+                store.save().unwrap();
+                assert_eq!(trusted_peer_fingerprint_for_host("alice.k2.dev"), None, "{exact_trust:?}");
+                assert_eq!(trusted_peer_fingerprint_for_host("alice.k5.dev").as_deref(), Some(b.as_str()));
+                let want = (exact_trust == PeerTrust::Blocked).then_some("blocked");
+                assert_eq!(remote_peer_state(None, "alice.k2.dev"), want, "{exact_trust:?}: the saved peer's state");
+            }
+            let mut store = PeerStore::default();
+            let evil = store.upsert(FederationPeer::pin("carol", "evil.k5.dev", key()).unwrap());
+            store.set_trust(&evil, PeerTrust::Trusted);
+            store.save().unwrap();
+            let other = if crate::hosts::ZONE_SUFFIX == ".k2.dev" { "carol.k5.dev" } else { "carol.k2.dev" };
+            assert_eq!(trusted_peer_fingerprint_for_host(other), None, "{other}: a display label never binds");
         });
     }
 

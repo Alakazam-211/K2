@@ -148,6 +148,8 @@ mod user_units;
 mod kernel_checks;
 /// The backup keeps the tunnel certificate and key from before the move.
 mod tunnel_files;
+/// The skin gateways: stopped before the restart, back from the new binary.
+mod gateways;
 
 /// The refusal while `--from-k2` is held ([`FROM_K2_OPEN`]).
 pub fn held_lines() -> Vec<String> {
@@ -1638,6 +1640,8 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let k5_there = std::fs::symlink_metadata(&k5_home).is_ok();
     check_homes(&k2_home, home_choice::k2_home_to_keep(&user.home), home_choice::decide(&user.home), k5_there, &k5_home)?;
     let cmds = commands::plan(&ctx, &user, &rel.version, &k5cli_path, helper_now.is_ok())?;
+    let gws = gateways::find(&unit.exec, user.uid);
+    let gw_apps: Vec<String> = gws.iter().map(|g| g.app.clone()).collect();
     let k2_id = dev_ino(&k2_home);
     let helper_action = match &helper_now {
         Ok(m) if m.file_type().is_symlink() => "left alone (a link: your package manager owns it)",
@@ -1691,6 +1695,9 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("  root helper:    {} v{} protocol {}: {helper_action}", helper_path.display(), rel.version, rel.helper_protocol));
         for (i, l) in cmds.lines(&user).iter().enumerate() {
             say(&format!("  {}{l}", if i == 0 { "commands:       " } else { "                " }));
+        }
+        for g in &gws {
+            say(&format!("  skin gateway:   App {} (pid {}, {}): stopped before the restart, started again by {PRODUCT} from its own binary", g.app, g.pid, g.listen));
         }
         say(&format!("  backup:         {backup_s} (root only)"));
         match &o.backup_done {
@@ -1770,11 +1777,14 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     }
     let added = add_dropin.then(|| dropin_dir.join(EXIT77_DROPIN).to_string_lossy().into_owned());
     let mut record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
+    // More keys, before the closing brace: the stale user units left, and
+    // the skin gateways the move stops and checks.
+    let mut extra = vec![format!("\"skinGateways\":{}", gateways::json(&gws))];
     if !ignored_units.is_empty() {
-        // One more key, before the closing brace: the stale user units left.
         let list: Vec<String> = ignored_units.iter().map(|p| jstr(p)).collect();
-        record = format!("{},\"ignoredUserUnits\":[{}]}}\n", record.trim_end().trim_end_matches('}'), list.join(","));
+        extra.push(format!("\"ignoredUserUnits\":[{}]", list.join(",")));
     }
+    record = format!("{},{}}}\n", record.trim_end().trim_end_matches('}'), extra.join(","));
     write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}. Nothing on the server was changed.")])?;
     say(&format!("  saved {} files and {} databases; {MOVE_JSON} written", saved.len(), dbs.len()));
 
@@ -1806,6 +1816,10 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("Commands: {l}"));
     }
 
+    for l in gateways::stop(&ctx, &user, &gws).map_err(failed)? {
+        say(&l);
+    }
+
     // 5. Restart, never stop; wait.
     say(&format!("Restarting {} ...", unit.name));
     let r = systemctl(&ctx, &["restart", unit.name.as_str()]);
@@ -1821,7 +1835,13 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let same = k2_id.is_some() && dev_ino(&k2_home) == k2_id && !std::fs::symlink_metadata(&k2_home).map(|m| m.file_type().is_symlink()).unwrap_or(true);
     let no_k5 = std::fs::symlink_metadata(&k5_home).is_err();
     let marked = matches!(read_place(&ctx, &user, w_daemon, &exec).map(|b| whose(&b)), Ok(AtTarget::Own));
-    if !(kept && same && no_k5 && marked) {
+    let gw_back = gateways::wait_back(&unit.exec, user.uid, &gw_apps, 120);
+    if let Ok(lines) = &gw_back {
+        for l in lines {
+            say(&format!("  {l}"));
+        }
+    }
+    if !(kept && same && no_k5 && marked && gw_back.is_ok()) {
         let mut l = vec!["THE MOVE DID NOT CHECK OUT after the restart:".to_string()];
         if !kept {
             l.push(format!("  {} wasn't written", keep.display()));
@@ -1834,6 +1854,9 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         }
         if !marked {
             l.push(format!("  {} isn't {PRODUCT}'s daemon", unit.exec));
+        }
+        if let Err(e) = &gw_back {
+            l.push(format!("  {e} (journalctl -u {} -n 80; {CLI} publish list)", unit.name));
         }
         l.push(hint);
         return Err(l);
@@ -1930,6 +1953,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         }
     }
     let backs = commands::read_back(get(pairs, "commands"), &sys)?;
+    let gw_recorded = gateways::apps_in(get(pairs, "skinGateways"));
     let Some(old_daemon) = saved.iter().find(|s| s.what == "k2-daemon").map(|s| s.bytes.clone()) else {
         return Err(vec!["The backup has no saved k2-daemon. Nothing was changed.".to_string()]);
     };
@@ -2110,12 +2134,28 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
             }
         }
     }
+    // The skin gateways running now (K5's, or K2's old ones after a move that
+    // stopped early): stopped, so K2 starts them again from its own binary.
+    let gws_now = gateways::find(&exec_s, user.uid);
+    for l in gateways::stop(&ctx, &user, &gws_now).map_err(|e| vec![e])? {
+        say(&l);
+    }
+    let mut gw_apps = gw_recorded.clone();
+    for g in &gws_now {
+        if !gw_apps.contains(&g.app) {
+            gw_apps.push(g.app.clone());
+        }
+    }
     say(&format!("Restarting {unit_name} ..."));
     let r = systemctl(&ctx, &["restart", unit_name.as_str()]);
     if !r.ok {
         return Err(vec![format!("systemctl restart {unit_name}: {}", r.why())]);
     }
     wait_ready(&ctx, &unit_name, &user.home, false, &k2v, o.wait).map_err(|e| vec![format!("K2 didn't come back: {e}"), format!("Its log: journalctl -u {unit_name} -n 80")])?;
+    let gw_lines = gateways::wait_back(&exec_s, user.uid, &gw_apps, 120).map_err(|e| vec![format!("{unit_name} runs {k2v} again, but {e}."), format!("Its log: journalctl -u {unit_name} -n 80")])?;
+    for l in gw_lines {
+        say(&format!("  {l}"));
+    }
     // Every saved file is as the backup has it now.
     for (s, w, _) in &plan {
         let dst = PathBuf::from(&s.from);
@@ -2557,7 +2597,7 @@ mod tests {
             assert!(at(check) < first_write, "{check} after the first write");
         }
         let record = at("write_new(&backup.join(MOVE_JSON)");
-        for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "commands::apply(", "systemctl(&ctx, &[\"restart\""] {
+        for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "commands::apply(", "gateways::stop(", "systemctl(&ctx, &[\"restart\""] {
             assert!(record < at(change), "{change} before move.json");
         }
         assert!(!body.contains("\"stop\""), "the move never stops the unit");

@@ -246,6 +246,28 @@ term_read() { # term_read <id> <marker> <seconds>: the terminal's screen shows t
     done
     return 1
 }
+gw_pid() { # the skin gateway's pid for App $gw_id (empty when none)
+    local p
+    for p in /proc/[0-9]*; do
+        tr '\0' ' ' <"$p/cmdline" 2>/dev/null | grep -qF -- "--skin-gateway" || continue
+        tr '\0' ' ' <"$p/cmdline" 2>/dev/null | grep -qF -- "--app $gw_id" || continue
+        echo "${p#/proc/}"; return 0
+    done
+    echo ""
+}
+gw_check() { # gw_check <who> <binary it must run> <a pid it must not be>: late on failure
+    local who="$1" bin="$2" old="$3" p="" i code
+    for i in $(seq 1 120); do
+        p="$(gw_pid)"
+        if [ -n "$p" ] && [ "$p" != "$old" ] && cmp -s "/proc/$p/exe" "$bin" && [ "$(readlink "/proc/$p/exe")" = "$H/.local/bin/k2-daemon" ]; then
+            code="$(curl -s --noproxy '*' --max-time 4 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$gw_port/" || true)"
+            case "$code" in 2*|3*) return 0 ;; esac
+        fi
+        sleep 1
+    done
+    late "$who: the skin gateway for App $gw_id isn't running from $bin and answering on 127.0.0.1:$gw_port (pid ${p:-none}, old ${old:-none}, exe $( [ -n "$p" ] && readlink "/proc/$p/exe"), http ${code:-none})"
+    return 1
+}
 dbs_sound() { # every database under ~/.k2 passes integrity_check
     python3 - "$H/.k2" <<'PY'
 import os, sqlite3, sys
@@ -322,7 +344,9 @@ UNIT
 
     # Real data, made with the real K2 CLI.
     ws1="$H/ws-one"
-    has "K2 $v: workspace create" "$(cli k2 workspace create "$ws1" 2>&1)" '"success":true'
+    local created
+    created="$(cli k2 workspace create "$ws1" 2>&1)"
+    has "K2 $v: workspace create" "$created" '"success":true'
     CWD="$ws1" cli k2 heartbeat schedule add --name nightly --daily --time 03:00 --instructions "made on K2 $v" >"$S/hb.out" 2>&1 \
         || { cat "$S/hb.out" >&2; fail "K2 $v: heartbeat schedule add"; }
     CWD="$ws1" cli k2 heartbeat schedule disable nightly >/dev/null 2>&1 || fail "K2 $v: heartbeat schedule disable"
@@ -353,6 +377,25 @@ except ValueError:
     }
     check_data "K2 $v" "made on K2 before the move"
     ok "K2 $v: real data made with its CLI: a workspace, a heartbeat (disabled), a reminder, a live terminal"
+
+    # A published --skin site, as existing servers still run from before
+    # --skin was retired: its row, then K2 starts its gateway at boot.
+    gw_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+    gw_port=$(( ${K2_JOB_PORT_BASE:-38700} + 88 ))
+    mkdir -p "$ws1/web"; printf '<html><body>site made on K2 %s</body></html>\n' "$v" >"$ws1/web/index.html"
+    python3 - "$H/.k2/k2.db" "$created" "$gw_id" "$ws1" "$gw_port" <<'PY2'
+import json, sqlite3, sys
+db, created, gid, cwd, port = sys.argv[1:]
+t = created[created.find("{"):]
+pid = json.JSONDecoder().raw_decode(t)[0]["projectId"]
+c = sqlite3.connect(db, timeout=15)
+c.execute("INSERT INTO published_services (id, project_id, name, cmd, cwd, port, expose, desired, kind, skin_root) VALUES (?, ?, 'site-e2e', '(skin)', ?, ?, 'local', 'running', 'skin', 'web')", (gid, pid, cwd, int(port)))
+c.commit()
+PY2
+    sc restart k2-daemon.service || fail "K2 $v didn't restart"
+    ready_as K2 "$v" 120 || fail "K2 $v: not ready after the restart"
+    gw_check "K2 $v" "$d/bin/k2-daemon" "" && ok "K2 $v: its skin gateway (App $gw_id, 127.0.0.1:$gw_port) runs from K2's binary and answers"
+    gw_before="$(gw_pid)"
     before="$(rootside)"
 
     # The move.
@@ -387,6 +430,15 @@ $err"; }
     has "K5 (from $v): reminders" "$(CWD="$ws1" cli k2 reminders --json 2>&1)" "made on K5 after the move"
     has "K5 (from $v): workspace list" "$(cli k2 workspace list --json 2>&1)" "$ws2"
     ok "K5 (from $v): new rows written (a reminder, a workspace)"
+    if [ -n "${gw_before:-}" ]; then
+        for want in "Stopped the skin gateway for App $gw_id" "The skin gateway for App $gw_id runs again from $H/.local/bin/k2-daemon"; do
+            printf '%s' "$out" | grep -qF -- "$want" || late "K5 (from $v): the move didn't say '$want'"
+        done
+        gw_check "K5 (from $v)" "$DAEMON" "$gw_before" && ok "K5 (from $v): the skin gateway was stopped and runs again from K5's binary (not K2's deleted one), and answers"
+        python3 -c "import json,glob,sys; j=json.load(open(glob.glob('$ROOT/var/backups/k2-to-k5/*/move.json')[0])); sys.exit(0 if [g['app'] for g in j.get('skinGateways',[])]==['$gw_id'] and '--skin-gateway' in j['skinGateways'][0]['argv'] else 1)" \
+            || late "K5 (from $v): move.json doesn't record the skin gateway's argv"
+        gw_before="$(gw_pid)"
+    fi
 
     # Back to the real K2.
     B="$(ls -d "$ROOT/var/backups/k2-to-k5/"* | head -n1)"
@@ -414,6 +466,9 @@ $(rootside)"
     n="$(dbs_sound)" || fail "K2 $v (back): a database under ~/.k2 fails integrity_check"
     ok "K2 $v (back): $n databases under ~/.k2 pass integrity_check"
     if [ -n "$tid" ] && term_read "$tid" "made-on-k2-$v" 20; then ok "K2 $v (back): the live terminal is still readable"; else late "K2 $v (back): the live terminal (${tid:-none}) isn't readable after going back"; fi
+    if [ -n "${gw_before:-}" ]; then
+        gw_check "K2 $v (back)" "$d/bin/k2-daemon" "$gw_before" && ok "K2 $v (back): the skin gateway runs again from K2's binary and answers"
+    fi
 
     # Stop this server before the next.
     kill "$(cat "$SD/pid")" 2>/dev/null || true

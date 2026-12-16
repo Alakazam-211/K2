@@ -39,7 +39,7 @@ vi.mock('@/lib/git-tools', async (importOriginal) => {
 })
 vi.mock('./useNotifyPrefs', () => ({ threadPushAvailable: () => false }))
 
-import { GeneralSection, GENERAL_MANIFEST } from './GeneralSection'
+import { agentsSurviveRestartsOffered, GeneralSection, GENERAL_MANIFEST } from './GeneralSection'
 import { POSTAL_SERVER_MANIFEST } from './PostalServerSwitch'
 import { CogRoleContext } from '../settings-cog-part'
 import { COG_ROLE_OFF, entriesForRole, type CogRole } from '../settings-role-filter'
@@ -209,5 +209,34 @@ describe('Settings → General tabs', () => {
     expect(screen.getByTestId('k5-cli-card').textContent).toContain('Off by default')
     expect(has('general.shell-script')).toBe(false)
     expect(screen.queryByRole('switch', { name: SHELL_SCRIPT_LABEL })).toBeNull()
+  })
+
+  // k2-ptyd runs on macOS and Linux only. The server says its OS (fs/info),
+  // so a Windows server's Advanced has no switch that does nothing there.
+  it('a Windows server shows no "Agents keep running through updates and restarts"', async () => {
+    routes.answers['fs/info'] = { home: 'C:\\Users\\pat', separator: '\\', os: 'windows' }
+    mount(as('owner'))
+    act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+    await settle()
+    expect(has('general.daemon')).toBe(true)
+    expect(has('general.agents-survive-restarts')).toBe(false)
+    expect(screen.queryByRole('switch', { name: 'Agents keep running through updates and restarts' })).toBeNull()
+    cleanup()
+
+    for (const os of ['macos', 'linux']) {
+      routes.answers['fs/info'] = { home: '/home/pat', separator: '/', os }
+      mount(as('owner'))
+      act(() => void fireEvent.click(screen.getByRole('tab', { name: 'Advanced' })))
+      await settle()
+      expect(has('general.agents-survive-restarts'), os).toBe(true)
+      cleanup()
+    }
+  })
+
+  it('the switch shows unless the server says Windows (an older server that says nothing keeps it)', () => {
+    expect(agentsSurviveRestartsOffered('windows')).toBe(false)
+    expect(agentsSurviveRestartsOffered('macos')).toBe(true)
+    expect(agentsSurviveRestartsOffered('linux')).toBe(true)
+    expect(agentsSurviveRestartsOffered(null)).toBe(true)
   })
 })

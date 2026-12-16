@@ -1372,7 +1372,38 @@ function SwitchError({ error }: { error: string | null }): React.JSX.Element | n
 
 const SURVIVE_LABEL = 'Agents keep running through updates and restarts'
 
-function AgentsSurviveRestartsRow(): React.JSX.Element {
+/** The focused server's OS as its daemon says (`GET /cli/fs/info` `os`,
+ *  Rust's `std::env::consts::OS`: "macos", "linux", "windows"). Null until it
+ *  answers, or when it can't (an older server): callers keep their row then. */
+export function useServerOs(): string | null {
+  const [os, setOs] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    daemonCliGet<{ os?: unknown }>(primaryScope(), 'fs/info')
+      .then((info) => {
+        if (!cancelled) setOs(typeof info?.os === 'string' ? info.os : null)
+      })
+      .catch((e: unknown) => console.warn('[fs/info]', e))
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return os
+}
+
+/** k2-ptyd runs on macOS and Linux only: a Windows server has no such
+ *  switch to show. */
+export function agentsSurviveRestartsOffered(serverOs: string | null): boolean {
+  return serverOs !== 'windows'
+}
+
+function AgentsSurviveRestartsRow(): React.JSX.Element | null {
+  const serverOs = useServerOs()
+  if (!agentsSurviveRestartsOffered(serverOs)) return null
+  return <AgentsSurviveRestartsSwitch />
+}
+
+function AgentsSurviveRestartsSwitch(): React.JSX.Element {
   const { on, saving, error, save, flip } = useDaemonSwitch(
     (s) => s.terminal?.ptyd !== 'off',
     // The daemon deep-merges `terminal`, so the font settings stay.

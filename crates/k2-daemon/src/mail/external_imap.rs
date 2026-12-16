@@ -763,6 +763,10 @@ fn list_on_session(
     let window = linked_list_search_window(filter, now_unix)?;
 
     let target = resolve_read_folder(session, &filter.folder)?;
+    if filter.folder == MailFolder::All {
+        // No `\All` folder: the search stays in the Inbox (said by the route).
+        remember_every_folder_scope(cache_key, target == "INBOX");
+    }
     let mailbox = session.select(&target).map_err(|e| imap_err("SELECT", e))?;
     let uidvalidity = mailbox.uid_validity.unwrap_or(0);
     let exists = mailbox.exists;
@@ -1201,6 +1205,39 @@ struct CachedValidity {
 fn validity_cache() -> &'static Mutex<HashMap<String, CachedValidity>> {
     static CACHE: OnceLock<Mutex<HashMap<String, CachedValidity>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Inboxes (by id) whose last every-folder search stayed in the Inbox
+/// because the server lists no `\All` folder, so the route can say so
+/// even when nothing was found (there is no result to carry it).
+fn inbox_only_searches() -> &'static Mutex<std::collections::HashSet<String>> {
+    static SET: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Whether this inbox's last every-folder search searched only its Inbox.
+pub fn searched_inbox_only(inbox_id: &str) -> bool {
+    inbox_only_searches().lock().map(|s| s.contains(inbox_id)).unwrap_or(false)
+}
+
+/// What an every-folder search on a linked inbox without an All Mail
+/// folder says (it searched only the Inbox).
+pub const INBOX_ONLY_NOTE: &str = "Only the Inbox was searched: this mailbox has no All Mail folder";
+
+/// [`INBOX_ONLY_NOTE`] when this inbox's last every-folder search stayed
+/// in the Inbox.
+pub fn inbox_only_note(inbox_id: &str) -> Option<String> {
+    searched_inbox_only(inbox_id).then(|| INBOX_ONLY_NOTE.to_string())
+}
+
+fn remember_every_folder_scope(inbox_id: &str, inbox_only: bool) {
+    if let Ok(mut s) = inbox_only_searches().lock() {
+        if inbox_only {
+            s.insert(inbox_id.to_string());
+        } else {
+            s.remove(inbox_id);
+        }
+    }
 }
 
 fn remember_validity(cache_key: &str, validity: u32, folder: &str) {
@@ -3302,6 +3339,32 @@ mod tests {
         let msgs = out.expect("search ok");
         assert_eq!(selected(&seen), vec!["INBOX".to_string()], "{seen:?}");
         assert_eq!(msgs[0].folder.as_deref(), Some("INBOX"));
+    }
+
+    #[test]
+    fn an_every_folder_search_remembers_when_only_the_inbox_was_searched() {
+        let f = ListFilter {
+            query: Some("nothing".to_string()),
+            after_unix: Some(1_800_000_000 - 86_400),
+            folder: MailFolder::All,
+            ..Default::default()
+        };
+        // Its own key: other tests' searches share run_list's.
+        let search = |all_mail: bool| {
+            let (port, handle) =
+                spawn_list_mock(ListMock { exists: 10, uidvalidity: 7, search_uids: Some(vec![]), all_mail });
+            let mut session = plaintext_session(port, "app-password").expect("login");
+            let out = list_on_session(&mut session, "inbox-only-test", &f, 20, 1_800_000_000);
+            let _ = session.logout();
+            handle.join().expect("mock thread");
+            out.expect("search ok")
+        };
+        // No \All folder, and nothing found: only the Inbox was searched.
+        assert!(search(false).is_empty());
+        assert!(searched_inbox_only("inbox-only-test"));
+        // With All Mail: every folder.
+        assert!(search(true).is_empty());
+        assert!(!searched_inbox_only("inbox-only-test"));
     }
 
     #[test]

@@ -553,6 +553,9 @@ pub fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
     // A single EXPLICIT address still surfaces its error directly (the
     // `explicit_address` early-returns below preserve S3 behavior).
     let mut inbox_errors: Vec<serde_json::Value> = Vec::new();
+    // An every-folder search that couldn't search every folder of an
+    // inbox says so per inbox, found or not (0.47.6).
+    let mut searched_folders: Vec<serde_json::Value> = Vec::new();
     // #38: track whether ANY backend list completed (Ok) so a total
     // failure cannot look like a successful empty inbox.
     let mut lists_ok: usize = 0;
@@ -582,6 +585,11 @@ pub fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
         };
         if summaries.len() >= limit {
             maybe_more = true;
+        }
+        if filter.folder == MailFolder::All {
+            if let Some(note) = backend.every_folder_note(&w.account_id) {
+                searched_folders.push(serde_json::json!({ "address": w.address, "folder": "INBOX", "note": note }));
+            }
         }
         for s in &summaries {
             shaped.push((
@@ -646,6 +654,9 @@ pub fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
     }
     if let Some(w) = search_window {
         body["searchWindow"] = w.to_json();
+    }
+    if !searched_folders.is_empty() {
+        body["searchedFolders"] = serde_json::json!(searched_folders);
     }
     ok_json(body)
 }

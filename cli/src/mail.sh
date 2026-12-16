@@ -756,7 +756,7 @@ elif verb == "messages":
             more = _scope_flags() + ["--offset %s" % next_offset]
             print("more:     k2 mail messages %s" % " ".join(more))
     if not as_json:
-        # D4: linked IMAP search-window hint prints on hit AND miss.
+        for s in (d.get("searchedFolders") or []): print("note:     %s: %s" % (s.get("address"), s.get("note")))
         hint = (d.get("searchWindow") or {}).get("hint")
         if hint:
             print(hint)

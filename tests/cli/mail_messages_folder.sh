@@ -65,6 +65,18 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         with open(os.path.join(root, "requests.log"), "a") as f:
             f.write(self.path + "\n")
+        if "query=nothing" in self.path:
+            # A linked IMAP inbox with no All Mail folder: only its Inbox
+            # was searched, and nothing was found.
+            body = json.dumps({"ok": True, "count": 0, "messages": [], "searchedFolders": [
+                {"address": "me@example.com", "folder": "INBOX",
+                 "note": "Only the Inbox was searched: this mailbox has no All Mail folder"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body = json.dumps({"ok": True, "count": 2, "messages": [
             {"id": "m_one", "address": "me@example.com",
              "from": {"name": "Supplier", "address": "sales@example.net"},
@@ -116,6 +128,11 @@ echo "== --folder narrows it, and passes the name as typed =="
 : > "$WORKDIR/requests.log"
 "${RUN[@]}" "$K2_CLI" mail messages --folder "Inbox/Quotes" --query x >/dev/null 2>&1
 assert_contains "the folder went to the daemon" "$(cat "$WORKDIR/requests.log")" "folder=Inbox%2FQuotes"
+
+echo "== a search that stayed in the Inbox says so, also when it finds nothing =="
+out="$("${RUN[@]}" "$K2_CLI" mail messages --query nothing 2>&1)"
+assert_contains "nothing found" "$out" "No messages matching the filters."
+assert_contains "the note names the inbox and says only its Inbox was searched" "$out" "note:     me@example.com: Only the Inbox was searched: this mailbox has no All Mail folder"
 
 echo "== --json carries the field as the daemon sent it =="
 out="$("${RUN[@]}" "$K2_CLI" mail messages --query x --json 2>&1)"

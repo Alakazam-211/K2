@@ -614,6 +614,10 @@ impl ReadBackend for ExternalImapBackend {
         Ok(out)
     }
 
+    fn every_folder_note(&self, _: &str) -> Option<String> {
+        crate::mail::external_imap::inbox_only_note(&self.inbox.id)
+    }
+
     fn fetch_full(&self, account_id: &str, email_id: &str) -> Result<Option<EmailFull>, String> {
         self.check_handle(account_id)?;
         let Some(raw) = self.ops.fetch_raw(&self.inbox, &self.password, email_id)? else {
@@ -2558,11 +2562,7 @@ pub(crate) mod tests {
                             }
                         })?,
                         MailFolder::Named(n) => named(n)?,
-                        MailFolder::All => {
-                            return Err(ListError::Usage(
-                                "a message moves to one folder, not every folder".to_string(),
-                            ))
-                        }
+                        MailFolder::All => return Err(ListError::Usage("a message moves to one folder, not every folder".into())),
                     };
                     rec.push(format!("move {uid_token} -> {folder}"));
                     Ok(ManageOutcome { folder: Some(folder), ..Default::default() })

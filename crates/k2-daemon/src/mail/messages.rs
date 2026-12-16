@@ -97,6 +97,12 @@ pub trait ReadBackend {
     ) -> Result<Vec<EmailSummary>, ListError>;
     /// One full message; `Ok(None)` = unknown id (the route masks it).
     fn fetch_full(&self, account_id: &str, email_id: &str) -> Result<Option<EmailFull>, String>;
+    /// After an every-folder search (`MailFolder::All`): a note when it
+    /// could not search every folder (linked IMAP without an All Mail
+    /// folder searches only the Inbox). `None` = every folder was searched.
+    fn every_folder_note(&self, _account_id: &str) -> Option<String> {
+        None
+    }
     fn mark_seen(&self, account_id: &str, email_id: &str) -> Result<(), String>;
     /// Fetch one message and mark it read. Linked IMAP overrides this
     /// so FETCH + STORE share one login/LIST/STATUS/SELECT; the default

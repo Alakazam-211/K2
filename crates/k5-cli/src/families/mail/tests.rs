@@ -1048,6 +1048,10 @@ fn the_lines_that_raise_are_the_shell_s() {
             "print(\"%s · %s · %s · %s%s\" % (m.get(\"id\", \"\"), ",
         ),
         (
+            super::reads::line::MESSAGES_SCOPE,
+            "for s in (d.get(\"searchedFolders\") or []): print(\"n",
+        ),
+        (
             super::reads::line::MESSAGES_WINDOW,
             "hint = (d.get(\"searchWindow\") or {}).get(\"hint\")",
         ),

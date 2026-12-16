@@ -95812,7 +95812,7 @@ elif verb == "messages":
             more = _scope_flags() + ["--offset %s" % next_offset]
             print("more:     k2 mail messages %s" % " ".join(more))
     if not as_json:
-        # D4: linked IMAP search-window hint prints on hit AND miss.
+        for s in (d.get("searchedFolders") or []): print("note:     %s: %s" % (s.get("address"), s.get("note")))
         hint = (d.get("searchWindow") or {}).get("hint")
         if hint:
             print(hint)
@@ -107972,8 +107972,9 @@ FLAGS
   --junk                 Read the Junk/Spam folder (shorthand for --folder)
   --query <text>         Match the subject or the body. Searches EVERY folder unless
                          --folder/--junk narrows it (linked IMAP: the server's
-                         All Mail folder when it has one, else the Inbox); each
-                         result names its folder (" · in Inbox/Quotes")
+                         All Mail folder when it has one, else the Inbox, with a
+                         note saying so); each result names its folder
+                         (" · in Inbox/Quotes")
   --from <substr>        Match the From header (address + display name)
   --json                 JSON output (carries "nextOffset" when more remain)
 

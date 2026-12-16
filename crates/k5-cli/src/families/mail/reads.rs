@@ -53,6 +53,7 @@ pub mod line {
     pub const MESSAGES_ATT: u32 = 635;
     pub const MESSAGES_UNREAD: u32 = 637;
     pub const MESSAGES_ROW: u32 = 639;
+    pub const MESSAGES_SCOPE: u32 = 647;
     pub const MESSAGES_WINDOW: u32 = 648;
     pub const MESSAGES_NOTE: u32 = 652;
     pub const READ_CALL: u32 = 662;
@@ -880,6 +881,16 @@ fn messages_py(py_: &mut Py) -> R<()> {
         }
     }
     if !py_.json {
+        // A linked IMAP search that stayed in the Inbox (no All Mail
+        // folder) says so per inbox, on a hit or a miss (0.47.6).
+        let l = line::MESSAGES_SCOPE;
+        let scopes = p::or(g(&d, "searchedFolders", l)?, empty_list());
+        for s in iter(&scopes).at(l, MODULE)? {
+            let said = |k: &str| -> R<String> {
+                Ok(attr_get(&s, k).at(l, MODULE)?.map_or_else(|| "None".to_string(), |v| py::str_of(&v)))
+            };
+            py_.print(&format!("note:     {}: {}", said("address")?, said("note")?));
+        }
         let l = line::MESSAGES_WINDOW;
         let sw = p::or(g(&d, "searchWindow", l)?, empty_dict());
         let hint = attr_get(&sw, "hint").at(l, MODULE)?;

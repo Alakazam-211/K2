@@ -203,12 +203,12 @@ mod tests {
 
     #[test]
     fn nested_label_only() {
-        let o = ordered(nested_origin("hearth", "tunnel", &own("sewlab")).into_iter().collect(), &[], None);
-        assert_eq!(o, vec![url("hearth.sewlab")]);
+        let o = ordered(nested_origin("hearth", "tunnel", &own("acme")).into_iter().collect(), &[], None);
+        assert_eq!(o, vec![url("hearth.acme")]);
         let env = env_pairs(&o);
         assert_eq!(
             env,
-            vec![(ORIGIN_ENV, url("hearth.sewlab")), (ORIGINS_ENV, url("hearth.sewlab"))]
+            vec![(ORIGIN_ENV, url("hearth.acme")), (ORIGINS_ENV, url("hearth.acme"))]
         );
     }
 
@@ -217,27 +217,27 @@ mod tests {
     #[test]
     fn the_picked_custom_domain_is_primary_and_the_label_stays_listed() {
         let live = ["Hearth.Example.com.".to_string(), "chat.example.com".to_string(), "hearth.example.com".to_string()];
-        let label = || nested_origin("hearth", "tunnel", &own("sewlab")).into_iter().collect::<Vec<_>>();
+        let label = || nested_origin("hearth", "tunnel", &own("acme")).into_iter().collect::<Vec<_>>();
         let o = ordered(label(), &live, Some("hearth.example.com"));
         assert_eq!(
             o,
             vec![
                 "https://hearth.example.com".to_string(),
-                url("hearth.sewlab"),
+                url("hearth.acme"),
                 "https://chat.example.com".to_string(),
             ]
         );
         let env = env_pairs(&o);
         assert_eq!(env[0], (ORIGIN_ENV, "https://hearth.example.com".to_string()));
-        assert_eq!(env[1], (ORIGINS_ENV, format!("https://hearth.example.com,{},https://chat.example.com", url("hearth.sewlab"))));
+        assert_eq!(env[1], (ORIGINS_ENV, format!("https://hearth.example.com,{},https://chat.example.com", url("hearth.acme"))));
         // No pick: the K2 label is primary, NOT `chat.` (first by name).
         let o = ordered(label(), &live, None);
-        assert_eq!(o[0], url("hearth.sewlab"));
+        assert_eq!(o[0], url("hearth.acme"));
         // A pick that is not among the live names is ignored.
         let o = ordered(label(), &["chat.example.com".to_string()], Some("hearth.example.com"));
-        assert_eq!(o, vec![url("hearth.sewlab"), "https://chat.example.com".to_string()]);
+        assert_eq!(o, vec![url("hearth.acme"), "https://chat.example.com".to_string()]);
         // A local-only App with a live custom domain: only the custom origin.
-        let local = ordered(nested_origin("hearth", "local", &own("sewlab")).into_iter().collect(), &["hearth.example.com".to_string()], None);
+        let local = ordered(nested_origin("hearth", "local", &own("acme")).into_iter().collect(), &["hearth.example.com".to_string()], None);
         assert_eq!(local, vec!["https://hearth.example.com".to_string()]);
     }
 
@@ -254,9 +254,9 @@ mod tests {
             let l = k2_core::published_services::insert(&conn, "ws-o", "quiet", "app", "/x", 0, "local", "running", "cmd", "").unwrap();
             (t.id, l.id)
         };
-        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("acme"), None, &[], &[]), vec![url("hearth.acme")]);
         assert!(for_service_on(&tunnel_id, "hearth", &own(""), None, &[], &[]).is_empty(), "no Connect subdomain");
-        assert!(for_service_on(&local_id, "quiet", &own("sewlab"), None, &[], &[]).is_empty(), "local-only, no custom domain");
+        assert!(for_service_on(&local_id, "quiet", &own("acme"), None, &[], &[]).is_empty(), "local-only, no custom domain");
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
@@ -265,7 +265,7 @@ mod tests {
             k2_core::domains::upsert_name(&conn, "aaa.example.com", "example.com", "app:hearth").unwrap();
         }
         // CD-A4: bound but not served yet → not an origin at all.
-        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("acme"), None, &[], &[]), vec![url("hearth.acme")]);
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
@@ -273,8 +273,8 @@ mod tests {
         }
         // Live: an origin, after the K2 label until it is picked as primary.
         assert_eq!(
-            for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]),
-            vec![url("hearth.sewlab"), "https://hearth.example.com".to_string()]
+            for_service_on(&tunnel_id, "hearth", &own("acme"), None, &[], &[]),
+            vec![url("hearth.acme"), "https://hearth.example.com".to_string()]
         );
         {
             let db = k2_core::db::shared();
@@ -282,23 +282,23 @@ mod tests {
             assert!(k2_core::domains::set_primary(&conn, "hearth", "hearth.example.com").unwrap());
         }
         assert_eq!(
-            for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]),
-            vec!["https://hearth.example.com".to_string(), url("hearth.sewlab")]
+            for_service_on(&tunnel_id, "hearth", &own("acme"), None, &[], &[]),
+            vec!["https://hearth.example.com".to_string(), url("hearth.acme")]
         );
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
             k2_core::domains::remove_name(&conn, "hearth.example.com").unwrap();
         }
-        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("acme"), None, &[], &[]), vec![url("hearth.acme")]);
         // The `meet` label bound to this App (K-M2) comes before its own;
         // bound to another App, it isn't this one's.
-        let meet = |app: &str| Some((app.to_string(), Some(url("meet.sewlab"))));
+        let meet = |app: &str| Some((app.to_string(), Some(url("meet.acme"))));
         assert_eq!(
-            for_service_on(&tunnel_id, "hearth", &own("sewlab"), meet("hearth"), &[], &[]),
-            vec![url("meet.sewlab"), url("hearth.sewlab")]
+            for_service_on(&tunnel_id, "hearth", &own("acme"), meet("hearth"), &[], &[]),
+            vec![url("meet.acme"), url("hearth.acme")]
         );
-        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), meet("other"), &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("acme"), meet("other"), &[], &[]), vec![url("hearth.acme")]);
     }
 
     /// A client (Vanilla, 2026-10-27): with a live custom primary, the App's
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn no_public_url_sets_nothing() {
-        assert_eq!(nested_origin("hearth", "local", &own("sewlab")), None, "local-only");
+        assert_eq!(nested_origin("hearth", "local", &own("acme")), None, "local-only");
         assert_eq!(nested_origin("hearth", "tunnel", &own("")), None, "no Connect subdomain");
         let o = ordered(nested_origin("hearth", "tunnel", &own("")).into_iter().collect(), &[], None);
         assert!(o.is_empty());

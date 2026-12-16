@@ -181,6 +181,7 @@ fn fast_schedule() -> RenewSchedule {
     RenewSchedule {
         check_every: Duration::from_secs(3600),
         retry_after_failure: vec![Duration::from_millis(50)],
+        names_poll: Duration::from_millis(50),
     }
 }
 
@@ -590,6 +591,74 @@ async fn brand_rule_a_cert_for_the_other_zone_is_never_reused() {
         "the box serves its brand's names"
     );
     retire_any();
+}
+
+/// A names list that arrives after the listener started, in our OTHER
+/// zone (a K5 server that kept K2's name: the first relay refresh writes
+/// its list after the boot cert check). The installed cert is months from
+/// expiry but no longer covers the box's names, so the renewer asks the
+/// broker for the names now held, soon, without a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_names_list_in_the_other_zone_renews_a_fresh_cert_that_no_longer_covers() {
+    if k2_core::hosts::PLATFORM_ZONE.is_none() {
+        return; // no legacy certificate in a brand that isn't ours
+    }
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let _home = crate::test_support::TempHome::new();
+    k2_core::tunnel::names::reset_for_test();
+    let other = other_zone();
+    let held = cert_signed_by_tunnel_key("rosita", 90);
+    let in_other = vec![format!("rosita.{other}"), format!("*.rosita.{other}")];
+    let renewed = cert_for_names_signed_by_tunnel_key(in_other.clone(), 90);
+    k2_core::tunnel::cert_broker::install_cert(&held).expect("install the held cert");
+    let broker = FakeBroker::start(vec![broker_ok(&renewed)]);
+    let _env = seed_e2e_config(&broker.url);
+    retire_any();
+
+    let port = spawn_listener_with(1, "rosita".to_string(), fast_schedule())
+        .await
+        .expect("a fresh cert for the box's names starts the listener");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(broker.hits(), 0, "a fresh cert that covers the box's names is not renewed");
+
+    let cfg = k2_core::tunnel::config::load().expect("the seeded tunnel.json");
+    let body = format!(
+        r#"{{"names":[{{"zone":"{other}","fqdn":"rosita.{other}","features":{{"e2e":true}}}}],"primaryZone":"{other}","namesVersion":7,"namesStatus":"ok"}}"#
+    );
+    assert_eq!(
+        k2_core::tunnel::names::apply_json_for_test(&body, &cfg),
+        k2_core::tunnel::names::ApplyOutcome::Replaced,
+        "the names list arrives"
+    );
+    assert_eq!(tunnel_cert_names("rosita"), in_other, "the box's names are now in the other zone");
+
+    wait_for("the renewer's request for the names now held", || broker.hits() >= 1).await;
+    wait_for("the renewed cert on disk", || {
+        std::fs::read_to_string(k2_core::tunnel::tls::cert_path()).ok().as_deref() == Some(renewed.as_str())
+    })
+    .await;
+    let (_, sans) = csr_names(
+        serde_json::from_str::<serde_json::Value>(&broker.bodies()[0]).expect("json")["csr"]
+            .as_str()
+            .expect("a csr"),
+    );
+    assert_eq!(sans, in_other, "the renewal asks for the names now held");
+    let mut swapped = false;
+    for _ in 0..100 {
+        if tokio::time::timeout(Duration::from_secs(5), served_leaf_or_none(&renewed, port, &in_other[0]))
+            .await
+            .expect("handshake timeout")
+            == Some(leaf_der(&renewed))
+        {
+            swapped = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(swapped, "the renewed cert serves {}", in_other[0]);
+    assert_eq!(broker.hits(), 1, "a cert that covers the names is not asked again");
+    retire_any();
+    k2_core::tunnel::names::reset_for_test();
 }
 
 async fn served_leaf_or_none(trust_pem: &str, port: u16, sni: &str) -> Option<Vec<u8>> {

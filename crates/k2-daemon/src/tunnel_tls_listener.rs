@@ -794,6 +794,9 @@ pub(crate) async fn accept_loop(
 pub(crate) struct RenewSchedule {
     pub check_every: Duration,
     pub retry_after_failure: Vec<Duration>,
+    /// How often a fresh cert's wait looks for a new names list (memory
+    /// only), so names that arrive in another zone are renewed for soon.
+    pub names_poll: Duration,
 }
 
 impl RenewSchedule {
@@ -807,6 +810,7 @@ impl RenewSchedule {
                 .into_iter()
                 .map(Duration::from_secs)
                 .collect(),
+            names_poll: Duration::from_secs(60),
         }
     }
 
@@ -844,11 +848,30 @@ fn renewal_started_line(label: &str, schedule: &RenewSchedule) -> String {
     )
 }
 
+/// Wait `d`, or less: until the held names list changes (looked at every
+/// `poll`, memory only).
+async fn sleep_unless_names_change(d: Duration, poll: Duration) {
+    let start = k2_core::tunnel::names::version();
+    let until = tokio::time::Instant::now() + d;
+    loop {
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        tokio::time::sleep(left.min(poll)).await;
+        if k2_core::tunnel::names::version() != start {
+            return;
+        }
+    }
+}
+
 /// Daemon-owned cert-renewal loop (mirrors `tunnel::lease`'s daemon-side
 /// scheduling). Checks the installed leaf's `notAfter` AT ONCE and then
-/// every `schedule.check_every`; when it's within
-/// [`k2_core::tunnel::cert_broker::RENEWAL_WINDOW`] of expiry, re-runs the
-/// broker client and hot-swaps the rustls config in place.
+/// every `schedule.check_every` (sooner when the names list changes); when
+/// it's within [`k2_core::tunnel::cert_broker::RENEWAL_WINDOW`] of expiry,
+/// or no longer covers the box's names ([`tunnel_cert_names`], the names
+/// list held now), re-runs the broker client and hot-swaps the rustls
+/// config in place.
 ///
 /// Fully fault-isolated: a failed renewal is logged and retried on the
 /// backoff in `schedule.retry_after_failure` (the OLD cert keeps serving
@@ -904,20 +927,30 @@ async fn cert_renewal_loop(
                 String::new()
             }
         };
-        if !cert_broker::cert_needs_renewal(
-            &installed,
-            cert_broker::RENEWAL_WINDOW,
-            cert_broker::now_unix(),
-        ) {
+        // The names now held (a names list that arrived after the start,
+        // in another of our zones) must be covered too, not only the date.
+        let names = tunnel_cert_names(&subdomain);
+        let covers = cert_broker::cert_covers(&installed, &names);
+        if covers
+            && !cert_broker::cert_needs_renewal(&installed, cert_broker::RENEWAL_WINDOW, cert_broker::now_unix())
+        {
             failures = 0;
-            tokio::time::sleep(schedule.check_every).await;
+            sleep_unless_names_change(schedule.check_every, schedule.names_poll).await;
             continue; // still fresh — quiet on the happy path.
         }
 
-        log_debug!(
-            "[daemon/e2e] cert for {host} is within the renewal window — \
-             requesting a fresh chain from the broker"
-        );
+        if covers {
+            log_debug!(
+                "[daemon/e2e] cert for {host} is within the renewal window — \
+                 requesting a fresh chain from the broker"
+            );
+        } else {
+            log_debug!(
+                "[daemon/e2e] installed cert does not cover this server's names now ({}) — \
+                 requesting a fresh chain from the broker",
+                names.join(", ")
+            );
+        }
 
         // Re-provision via the broker. Blocking reqwest under the hood, so
         // run it off the async runtime.
@@ -937,7 +970,7 @@ async fn cert_renewal_loop(
                 log_debug!(
                     "[daemon/e2e] cert for {host} renewed + hot-swapped (no listener restart)"
                 );
-                tokio::time::sleep(schedule.check_every).await;
+                sleep_unless_names_change(schedule.check_every, schedule.names_poll).await;
             }
             Err(e) => {
                 failures = failures.saturating_add(1);

@@ -435,6 +435,9 @@ struct State {
     /// Learned from this box's own earlier list, never from a `none`
     /// answer.
     revoked_from: Option<String>,
+    /// While no list is held: the zone a server that kept K2's home is
+    /// under ([`super::kept_home_zone`]), learned with the store read.
+    unnamed_zone: Option<&'static str>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -443,6 +446,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     logged: None,
     shadow_logged: Vec::new(),
     revoked_from: None,
+    unnamed_zone: None,
 });
 
 fn lock() -> MutexGuard<'static, State> {
@@ -559,6 +563,7 @@ fn sync_locked(st: &mut State, cfg: &TunnelConfig) {
         Some((names, from)) => (Some(names), from),
         None => (None, None),
     };
+    st.unnamed_zone = if st.held.is_none() { super::kept_home_zone::unnamed_zone_here() } else { None };
     st.loaded_for = Some(owner);
 }
 
@@ -842,10 +847,20 @@ fn mode_from_zone(env: Option<&str>, stored: Option<&str>, zone: Option<&str>) -
 /// request; TURN asks the relay in [`box_turn_zone`]): the held list's primary zone when it is one of
 /// our platform zones (`hosts::PLATFORM_ZONES`), so a K5 box that kept its
 /// k2.dev names (or a K2 box moved to k5.dev) keeps them; else the build's
-/// platform zone (`hosts::PLATFORM_ZONE`). None in a brand that isn't ours,
-/// whose names all come from the list. Memory only: the list held now.
+/// platform zone (`hosts::PLATFORM_ZONE`), except on a server that kept
+/// K2's home and has no names file yet: the zone K2 named it under
+/// ([`super::kept_home_zone`]). None in a brand that isn't ours, whose
+/// names all come from the list. Memory only: the list held now.
 pub fn box_platform_zone() -> Option<String> {
-    box_platform_zone_in(current().as_ref()).map(str::to_string)
+    let st = lock();
+    if let (None, Some(z)) = (&st.held, st.unnamed_zone) {
+        return Some(z.to_string());
+    }
+    let names = match &st.held {
+        Some(BoxNames::Active(n)) => Some(n),
+        _ => None,
+    };
+    box_platform_zone_in(names).map(str::to_string)
 }
 
 /// Load the stored names list for the box's tunnel token once, when none

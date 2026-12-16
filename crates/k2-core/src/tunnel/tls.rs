@@ -1001,6 +1001,78 @@ mod tests {
         });
     }
 
+    /// A server moved in place from K2 to K5 (it kept K2's home) with no
+    /// names file yet: at K5's first boot, before any relay refresh, its
+    /// zone is the one K2 named it under, and the valid cert K2 left for
+    /// that name is served as is. The broker is dead: any call to it (a
+    /// cert for the build's zone written over K2's) fails the test.
+    #[cfg(all(unix, k2_bridge_receive))]
+    #[test]
+    fn a_kept_k2_home_with_no_names_file_keeps_its_zone_and_its_cert() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let home = crate::paths::home_dir().expect("the test home");
+            let k2 = home.join(crate::paths::HOME_DIR_NAME);
+            fs::create_dir_all(&k2).expect("K2's home");
+            fs::write(k2.join("projects.json"), b"[]").expect("something of K2's in it");
+            // SAFETY: getuid has no preconditions.
+            let uid = unsafe { libc::getuid() };
+            crate::k5_bridge::home_choice::keep_k2_home(&home, uid).expect("the server keeps K2's home");
+            assert!(crate::tunnel::kept_home_zone::kept_k2_home(), "a server's kept K2 home");
+            assert_eq!(crate::paths::k2_home(), k2, "the kept home is the one in use");
+
+            let _broker = dead_broker();
+            let zone = crate::hosts::FIRST_ZONE;
+            let kp = load_or_generate_keypair().expect("keypair");
+            let mut params = CertificateParams::new(sans_in("myserver", zone)).expect("params");
+            let now = time::OffsetDateTime::now_utc();
+            params.not_before = now - time::Duration::days(1);
+            params.not_after = now + time::Duration::days(80);
+            let installed = params.self_signed(&kp).expect("sign").pem();
+            crate::tunnel::cert_broker::install_cert(&installed).expect("install");
+            assert!(
+                fs::symlink_metadata(crate::tunnel::names::store_path()).is_err(),
+                "no names file: the control plane hasn't answered with names yet"
+            );
+
+            crate::tunnel::names::reset_for_test(); // a daemon start
+            let (cert, key) = load_or_provision_cert("myserver")
+                .expect("K2's cert for the box's name must be served without the broker");
+            assert_eq!(cert, installed, "the installed cert must be served unchanged");
+            assert_eq!(fs::read_to_string(cert_path()).expect("the cert file"), installed, "never written over");
+            server_config(&cert, &key).expect("installed cert + persisted key must build");
+            assert_eq!(crate::tunnel::names::box_zone(), zone, "the zone K2 named the box under");
+            assert_eq!(sans_for("myserver"), sans_in("myserver", zone));
+            assert_eq!(crate::tunnel::cert_broker::request_zone(), None, "the broker's default zone");
+
+            // A names file exists (another token's here): its list rules,
+            // never the kept home's default.
+            fs::write(crate::tunnel::names::store_path(), b"{}").expect("a names file");
+            crate::tunnel::names::reset_for_test();
+            crate::tunnel::names::ensure_loaded();
+            assert_eq!(crate::tunnel::names::box_platform_zone().as_deref(), crate::hosts::PLATFORM_ZONE);
+            crate::tunnel::names::reset_for_test();
+        });
+    }
+
+    /// A home that isn't a server's kept K2 home, with no names file: the
+    /// box's zone is the build's platform zone, as before.
+    #[test]
+    fn a_home_that_was_not_kept_with_no_names_file_is_under_the_build_s_zone() {
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let _broker = dead_broker();
+            assert!(!crate::tunnel::kept_home_zone::kept_k2_home(), "the test home is no kept K2 home");
+            assert!(fs::symlink_metadata(crate::tunnel::names::store_path()).is_err(), "no names file");
+            crate::tunnel::names::ensure_loaded();
+            assert_eq!(crate::tunnel::names::box_platform_zone().as_deref(), crate::hosts::PLATFORM_ZONE);
+            assert_eq!(crate::tunnel::names::box_zone(), crate::hosts::ZONE);
+            assert_eq!(sans_for("myserver"), sans_in("myserver", crate::hosts::ZONE));
+            crate::tunnel::names::reset_for_test();
+        });
+    }
+
     /// An expired cert is not usable: the broker must issue a new one, and
     /// a broker failure is an error (nothing to serve).
     #[test]

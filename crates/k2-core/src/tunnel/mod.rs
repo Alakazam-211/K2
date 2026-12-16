@@ -60,6 +60,7 @@ pub mod failover;
 pub(crate) mod frpc_proc;
 pub mod identity;
 pub mod ingress;
+pub mod kept_home_zone;
 pub mod lease;
 pub mod names;
 pub mod names_release;

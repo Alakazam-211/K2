@@ -85,6 +85,10 @@ pub fn backend_for_address(address: &str) -> MailBackend {
 /// [`StalwartReadBackend`]; tests use recording fakes. `account_id` is
 /// the backend-side mailbox handle (`mail_addresses.
 /// stalwart_account_id` for the local backend).
+/// A list and, when the search couldn't cover every folder, a note
+/// saying so ([`ReadBackend::list_inbox_scoped`]).
+pub type ScopedList = Result<(Vec<EmailSummary>, Option<String>), ListError>;
+
 pub trait ReadBackend {
     /// Inbox summaries, newest first, server-side filtered. The target
     /// mailbox (`filter.folder`) and the pagination window
@@ -97,11 +101,11 @@ pub trait ReadBackend {
     ) -> Result<Vec<EmailSummary>, ListError>;
     /// One full message; `Ok(None)` = unknown id (the route masks it).
     fn fetch_full(&self, account_id: &str, email_id: &str) -> Result<Option<EmailFull>, String>;
-    /// After an every-folder search (`MailFolder::All`): a note when it
-    /// could not search every folder (linked IMAP without an All Mail
-    /// folder searches only the Inbox). `None` = every folder was searched.
-    fn every_folder_note(&self, _account_id: &str) -> Option<String> {
-        None
+    /// [`Self::list_inbox`] with a note when the search couldn't cover
+    /// every folder it was asked to (linked IMAP without an All Mail
+    /// folder searches only the Inbox), returned with the results.
+    fn list_inbox_scoped(&self, account_id: &str, filter: &ListFilter, limit: usize) -> ScopedList {
+        self.list_inbox(account_id, filter, limit).map(|v| (v, None))
     }
     fn mark_seen(&self, account_id: &str, email_id: &str) -> Result<(), String>;
     /// Fetch one message and mark it read. Linked IMAP overrides this

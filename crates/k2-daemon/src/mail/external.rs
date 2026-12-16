@@ -35,7 +35,7 @@ use base64::Engine as _;
 use crate::mail::addresses::{self, AddrError};
 use crate::mail::jmap::{AttachmentMeta, EmailFull, EmailSummary, MailAddr};
 use crate::mail::messages::{
-    ListError, ListFilter, MailFolder, ManageBackend, ManageOutcome, ReadBackend,
+    ListError, ListFilter, MailFolder, ManageBackend, ManageOutcome, ReadBackend, ScopedList,
 };
 use crate::mail::secrets::SecretStore;
 use k2_core::db::schema::MailExternalInbox;
@@ -476,6 +476,11 @@ pub trait ImapOps: Send + Sync {
         filter: &ListFilter,
         limit: usize,
     ) -> Result<Vec<EmailSummary>, ListError>;
+    /// [`Self::list_inbox`] with a note when the search couldn't cover
+    /// every folder (`ReadBackend::list_inbox_scoped`).
+    fn list_inbox_scoped(&self, inbox: &MailExternalInbox, password: &str, filter: &ListFilter, limit: usize) -> ScopedList {
+        self.list_inbox(inbox, password, filter, limit).map(|v| (v, None))
+    }
     fn fetch_raw(
         &self,
         inbox: &MailExternalInbox,
@@ -598,24 +603,19 @@ impl ReadBackend for ExternalImapBackend {
     fn auth_authority(&self) -> crate::mail::messages::AuthAuthority {
         crate::mail::messages::AuthAuthority::Provider
     }
-    fn list_inbox(
-        &self,
-        account_id: &str,
-        filter: &ListFilter,
-        limit: usize,
-    ) -> Result<Vec<EmailSummary>, ListError> {
+    fn list_inbox(&self, account_id: &str, filter: &ListFilter, limit: usize) -> Result<Vec<EmailSummary>, ListError> {
+        self.list_inbox_scoped(account_id, filter, limit).map(|(v, _)| v)
+    }
+
+    fn list_inbox_scoped(&self, account_id: &str, filter: &ListFilter, limit: usize) -> ScopedList {
         self.check_handle(account_id)?;
-        let out = self.ops.list_inbox(&self.inbox, &self.password, filter, limit)?;
+        let out = self.ops.list_inbox_scoped(&self.inbox, &self.password, filter, limit)?;
         // A successful LIST is a genuine backend round-trip (connect +
         // login + SELECT/SEARCH all succeeded) — clear any stale `error`
         // health so `k2 mail inboxes` reflects reality. Best-effort: a
         // failed status write must never fail the read.
         record_check(&self.inbox.id, Ok(()));
         Ok(out)
-    }
-
-    fn every_folder_note(&self, _: &str) -> Option<String> {
-        crate::mail::external_imap::inbox_only_note(&self.inbox.id)
     }
 
     fn fetch_full(&self, account_id: &str, email_id: &str) -> Result<Option<EmailFull>, String> {

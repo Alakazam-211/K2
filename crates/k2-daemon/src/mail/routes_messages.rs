@@ -570,7 +570,7 @@ pub fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
                 continue;
             }
         };
-        let summaries = match backend.list_inbox(&w.account_id, &filter, limit) {
+        let (summaries, scope_note) = match backend.list_inbox_scoped(&w.account_id, &filter, limit) {
             Ok(s) => {
                 lists_ok += 1;
                 s
@@ -586,10 +586,8 @@ pub fn handle_messages(params: &HashMap<String, String>) -> CliResponse {
         if summaries.len() >= limit {
             maybe_more = true;
         }
-        if filter.folder == MailFolder::All {
-            if let Some(note) = backend.every_folder_note(&w.account_id) {
-                searched_folders.push(serde_json::json!({ "address": w.address, "folder": "INBOX", "note": note }));
-            }
+        if let Some(note) = scope_note {
+            searched_folders.push(serde_json::json!({ "address": w.address, "folder": "INBOX", "note": note }));
         }
         for s in &summaries {
             shaped.push((

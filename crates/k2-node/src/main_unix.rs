@@ -498,16 +498,24 @@ async fn cmd_enroll(a: &Args) -> Result<(), String> {
     if done.state == "active" {
         println!("Enrolled as {} (active). Code: {}", done.pin.name, done.sas);
         if let Some(n) = pin_note {
-            eprintln!("{n}");
+            enroll_note(&n);
         }
         return Ok(());
     }
     println!("Enrolled as {} (pending). Code: {}", done.pin.name, done.sas);
     if let Some(n) = pin_note {
-        eprintln!("{n}");
+        enroll_note(&n);
     }
     println!("{}", branded(&format!("Confirm it on the controller: k2 compute node confirm {} {}", done.pin.name, done.sas.replace(' ', ""))));
     Ok(())
+}
+
+/// An enrol note on stderr, after stdout's first line is out (stdout is
+/// block-buffered when it isn't a terminal; `2>&1` must keep the order).
+fn enroll_note(n: &str) {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    eprintln!("{n}");
 }
 
 fn cmd_status(a: &Args) -> Result<(), String> {

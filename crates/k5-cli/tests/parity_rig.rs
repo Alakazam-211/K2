@@ -45,3 +45,99 @@ fn the_binary_talking_to_bash_s_stub_fails_the_case() {
     rig.cross(Side::Rust, Side::Bash);
     rig.check(&update());
 }
+
+#[test]
+fn shell_cli_caches_and_reuses_one_copy_without_temp_leaks() {
+    let first = shell_cli();
+    let second = shell_cli();
+    assert_eq!(first, second);
+    assert!(first.is_file(), "cached shell CLI must exist at {}", first.display());
+    if k2_client::brand::BRAND_ID != "k2" && std::env::var_os("K5_PARITY_SHELL_CLI").is_none() {
+        let root = common::cli_src().join("../..");
+        let root = root.canonicalize().unwrap_or(root);
+        let cache_root = parity_shell_cache_root(&root);
+        let dir = first.parent().expect("cached shell parent dir");
+        assert!(
+            dir.starts_with(&cache_root),
+            "cached shell {} must live under target cache {}",
+            dir.display(),
+            cache_root.display()
+        );
+        let pid_prefix = format!(
+            "k5-parity-shell-{}-{}-",
+            k2_client::brand::BRAND_ID,
+            std::process::id()
+        );
+        let leaked = std::fs::read_dir(std::env::temp_dir())
+            .expect("read temp_dir")
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().starts_with(&pid_prefix));
+        assert!(!leaked, "shell_cli leaked a per-PID temp dir matching {pid_prefix}*");
+        let leftover_tmp: Vec<String> = std::fs::read_dir(dir)
+            .expect("read cache entry dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("k2.tmp."))
+            .collect();
+        assert!(
+            leftover_tmp.is_empty(),
+            "leftover temporary build files in {}: {:?}",
+            dir.display(),
+            leftover_tmp
+        );
+    }
+}
+
+#[test]
+fn resolve_shell_cli_honors_override_and_deduplicates_concurrent_builds() {
+    let root = common::cli_src().join("../..");
+    let scratch = std::env::temp_dir().join(format!("k5-shell-cache-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).expect("create scratch dir");
+
+    // Explicit override file is returned verbatim.
+    let fake_cli = scratch.join("override-cli");
+    std::fs::write(&fake_cli, b"#!/bin/sh\necho ok\n").expect("write fake cli");
+    let got_override = resolve_shell_cli_with("k5", Some(fake_cli.as_os_str().to_os_string()), &root, &scratch);
+    assert_eq!(got_override, fake_cli);
+
+    // Concurrent builders racing on an empty cache root converge on one cached file
+    // with no leftover temporary files or lockfiles.
+    let cache_root = scratch.join("cache");
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let r = root.clone();
+        let c = cache_root.clone();
+        handles.push(std::thread::spawn(move || {
+            resolve_shell_cli_with("k5", None, &r, &c)
+        }));
+    }
+    let paths: Vec<std::path::PathBuf> = handles
+        .into_iter()
+        .map(|h| h.join().expect("builder thread succeeded"))
+        .collect();
+    for p in &paths[1..] {
+        assert_eq!(p, &paths[0], "every caller must get the same cached path");
+    }
+    let entry_dir = paths[0].parent().expect("entry dir");
+    let entries: Vec<String> = std::fs::read_dir(entry_dir)
+        .expect("read entry dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["k2".to_string()], "only the renamed k2 binary remains");
+
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+#[should_panic(expected = "K5_PARITY_SHELL_CLI points to a missing file")]
+fn resolve_shell_cli_rejects_missing_override() {
+    let root = common::cli_src().join("../..");
+    let missing = std::env::temp_dir().join(format!("k5-missing-shell-cli-{}", std::process::id()));
+    let _ = std::fs::remove_file(&missing);
+    let _ = resolve_shell_cli_with(
+        "k5",
+        Some(missing.as_os_str().to_os_string()),
+        &root,
+        &std::env::temp_dir(),
+    );
+}

@@ -91,40 +91,256 @@ pub fn cli_k2() -> PathBuf {
 /// runs: brand k2's is `cli/k2` itself; every other brand's is
 /// `scripts/build-cli.sh --brand <id>`'s copy (the k5-bridge section
 /// swapped for its stand-in, as the k5 program, the daemon and the app
-/// bundle carry it), written once per test program. So a brand k5 build's
-/// k5 is held to K5's own shell, never to K2's.
+/// bundle carry it).
+///
+/// To avoid running `build-cli.sh` once per nextest test process (which
+/// would otherwise spawn ~1,500 redundant builds and leak gigabytes into
+/// `/tmp`), non-k2 copies are cached by a BLAKE3 fingerprint of all inputs
+/// under `<target>/k5-parity-shell-cache/k5-parity-shell-<brand>-<hash>/k2`
+/// with a cross-process lockfile and atomic rename. Set
+/// `K5_PARITY_SHELL_CLI` to a prebuilt file to bypass building entirely.
 pub fn shell_cli() -> PathBuf {
     static COPY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     COPY.get_or_init(|| {
-        let repo = cli_k2();
-        let brand = k2_client::brand::BRAND_ID;
-        if brand == "k2" {
-            return repo;
-        }
-        let dir = std::env::temp_dir().join(format!(
-            "k5-parity-shell-{brand}-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        let out = dir.join("k2");
-        let run = Command::new("bash")
-            .arg(super::cli_src().join("../../scripts/build-cli.sh"))
-            .args(["--brand", brand, "--out"])
-            .arg(&out)
-            .output()
-            .expect("run scripts/build-cli.sh");
-        assert!(
-            run.status.success(),
-            "build-cli --brand {brand}: {}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-        let copy = std::fs::read(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
-        let repo_bytes = std::fs::read(&repo).unwrap_or_else(|e| panic!("{}: {e}", repo.display()));
-        assert!(copy != repo_bytes, "brand {brand}'s shell is cli/k2 itself");
-        out
+        let override_path = std::env::var_os("K5_PARITY_SHELL_CLI");
+        let root = repo_root();
+        let cache_root = parity_shell_cache_root(&root);
+        resolve_shell_cli_with(k2_client::brand::BRAND_ID, override_path, &root, &cache_root)
     })
     .clone()
+}
+
+fn repo_root() -> PathBuf {
+    let root = super::cli_src().join("../..");
+    root.canonicalize().unwrap_or(root)
+}
+
+/// Cache root for built parity shell copies: prefers `CARGO_TARGET_DIR`,
+/// then the target directory inferred from the running test binary
+/// (`<target>/<profile>/deps/<exe>`), then `<repo_root>/target`.
+pub fn parity_shell_cache_root(root: &std::path::Path) -> PathBuf {
+    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(target).join("k5-parity-shell-cache");
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(deps) = exe.parent().filter(|p| p.file_name().is_some_and(|n| n == "deps")) {
+            if let Some(target) = deps.parent().and_then(|p| p.parent()) {
+                return target.join("k5-parity-shell-cache");
+            }
+        }
+    }
+    root.join("target").join("k5-parity-shell-cache")
+}
+
+/// Resolve or build the parity shell CLI for `brand`, honoring an explicit
+/// `override_path` (`K5_PARITY_SHELL_CLI`) first and otherwise caching under
+/// `cache_root` by content fingerprint.
+pub fn resolve_shell_cli_with(
+    brand: &str,
+    override_path: Option<OsString>,
+    root: &std::path::Path,
+    cache_root: &std::path::Path,
+) -> PathBuf {
+    if let Some(raw) = override_path.filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(raw);
+        assert!(
+            p.is_file(),
+            "K5_PARITY_SHELL_CLI points to a missing file: {}",
+            p.display()
+        );
+        return p;
+    }
+    let repo = root.join("cli/k2");
+    assert!(repo.is_file(), "no shell CLI at {}", repo.display());
+    if brand == "k2" {
+        return repo;
+    }
+    let hash = shell_cli_inputs_hash(root, brand);
+    let entry_dir = cache_root.join(format!("k5-parity-shell-{brand}-{}", &hash[..24]));
+    let out = entry_dir.join("k2");
+    if is_nonempty_file(&out) {
+        return out;
+    }
+
+    std::fs::create_dir_all(&entry_dir)
+        .unwrap_or_else(|e| panic!("create {}: {e}", entry_dir.display()));
+    let lock_path = entry_dir.join(".lock");
+    let _lock = match acquire_shell_lock(&lock_path, &out) {
+        LockOutcome::Ready => return out,
+        LockOutcome::Acquired(guard) => guard,
+    };
+
+    if is_nonempty_file(&out) {
+        return out;
+    }
+
+    let tmp = entry_dir.join(format!(
+        "k2.tmp.{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let mut tmp_guard = FileCleanupGuard::new(tmp.clone());
+    let run = Command::new("bash")
+        .arg(root.join("scripts/build-cli.sh"))
+        .args(["--brand", brand, "--out"])
+        .arg(&tmp)
+        .output()
+        .expect("run scripts/build-cli.sh");
+    assert!(
+        run.status.success(),
+        "build-cli --brand {brand}: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let copy = std::fs::read(&tmp).unwrap_or_else(|e| panic!("{}: {e}", tmp.display()));
+    let repo_bytes = std::fs::read(&repo).unwrap_or_else(|e| panic!("{}: {e}", repo.display()));
+    assert!(copy != repo_bytes, "brand {brand}'s shell is cli/k2 itself");
+    std::fs::rename(&tmp, &out)
+        .unwrap_or_else(|e| panic!("rename {} -> {}: {e}", tmp.display(), out.display()));
+    tmp_guard.disarm();
+    out
+}
+
+fn is_nonempty_file(path: &std::path::Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
+enum LockOutcome {
+    Ready,
+    Acquired(FileCleanupGuard),
+}
+
+struct FileCleanupGuard {
+    path: Option<PathBuf>,
+}
+
+impl FileCleanupGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for FileCleanupGuard {
+    fn drop(&mut self) {
+        if let Some(p) = self.path.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn acquire_shell_lock(lock_path: &std::path::Path, ready_out: &std::path::Path) -> LockOutcome {
+    const WAIT_LIMIT: Duration = Duration::from_secs(180);
+    const STALE_AFTER: Duration = Duration::from_secs(120);
+    let started = Instant::now();
+    loop {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(lock_path)
+        {
+            Ok(mut f) => {
+                use std::io::Write as _;
+                let _ = writeln!(f, "{}", std::process::id());
+                return LockOutcome::Acquired(FileCleanupGuard::new(lock_path.to_path_buf()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if is_nonempty_file(ready_out) {
+                    return LockOutcome::Ready;
+                }
+                if started.elapsed() > WAIT_LIMIT {
+                    panic!(
+                        "timed out waiting for parity shell build lock {}",
+                        lock_path.display()
+                    );
+                }
+                let stale = std::fs::metadata(lock_path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > STALE_AFTER);
+                if stale {
+                    let _ = std::fs::remove_file(lock_path);
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("lock {}: {e}", lock_path.display()),
+        }
+    }
+}
+
+/// Deterministic BLAKE3 hex digest over every input `scripts/build-cli.sh --brand <brand>`
+/// reads: brand id, build script, brand helper scripts, default and target brand.toml,
+/// `cli/k2`, and every file under `cli/src/` and `cli/text/`.
+fn shell_cli_inputs_hash(root: &std::path::Path, brand: &str) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"brand\0");
+    hasher.update(brand.as_bytes());
+    hasher.update(b"\0");
+
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    for rel in [
+        "scripts/build-cli.sh",
+        "scripts/brand/page_slots.py",
+        "scripts/brand/shell_words.py",
+        "brand/k2/brand.toml",
+        "cli/k2",
+    ] {
+        files.push((rel.to_string(), root.join(rel)));
+    }
+
+    let in_repo_brand = root.join("brand").join(brand).join("brand.toml");
+    if in_repo_brand.is_file() {
+        files.push((format!("brand/{brand}/brand.toml"), in_repo_brand));
+    } else if let Some(raw) = std::env::var_os("K2_BRAND_DIR").filter(|v| !v.is_empty()) {
+        let dir = root.join(raw);
+        let toml = dir.join("brand.toml");
+        if toml.is_file() {
+            files.push((format!("env-brand/{brand}/brand.toml"), toml));
+        }
+    }
+
+    for dir_rel in ["cli/src", "cli/text"] {
+        collect_files_sorted(&root.join(dir_rel), root, &mut files);
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (label, path) in files {
+        let bytes = std::fs::read(&path)
+            .unwrap_or_else(|e| panic!("hash input {}: {e}", path.display()));
+        hasher.update(label.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(&(bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+fn collect_files_sorted(
+    dir: &std::path::Path,
+    root: &std::path::Path,
+    out: &mut Vec<(String, PathBuf)>,
+) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("read dir {}: {e}", dir.display()))
+        .map(|e| e.unwrap_or_else(|e| panic!("read entry {}: {e}", dir.display())).path())
+        .collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            collect_files_sorted(&p, root, out);
+        } else if p.is_file() {
+            let rel = p
+                .strip_prefix(root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, p));
+        }
+    }
 }
 
 /// The one line brand k5's shell answers a verb that downloads from a

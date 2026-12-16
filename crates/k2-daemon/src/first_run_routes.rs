@@ -1634,7 +1634,7 @@ mod tests {
                 k2_core::cli_name!(),
                 " git-tools install)\n  [ ] Sign in to an AI tool\n  [ ] Agent reports: not answered, so agents send none. Answer: ",
                 k2_core::cli_name!(),
-                " setup agent-reports --agents off|cli|all\n  [ ] Make your first agent\n  [ ] Link your subdomain\n  [ ] Connect your phone (Away from home, your phone needs your subdomain first.)\n  [ ] Make your own sign-in\nThe app does not show setup lists on this server yet.\n"
+                " setup agent-reports --agents off|cli|all\n  [ ] Make your first agent\n  [ ] Choose your server handle\n  [ ] Connect your phone (Away from home, your phone needs your server handle first.)\n  [ ] Make your own sign-in\nThe app does not show setup lists on this server yet.\n"
             )
         );
         let r = handle_as(true, SKIP_PATH, br#"{"row": "dev_tools"}"#, &Actor::owner_token(), true);

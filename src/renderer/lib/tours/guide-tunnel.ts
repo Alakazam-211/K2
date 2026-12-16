@@ -1,4 +1,4 @@
-// The guide on the "Link your subdomain" row (Settings → Tunnel), for the
+// The guide on the "Choose your server handle" row (Settings → Server handle), for the
 // owner, as the row is.
 //
 // The page has no free name to pick: the server's address is one bought on

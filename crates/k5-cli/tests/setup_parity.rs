@@ -36,7 +36,7 @@ use common::parity::*;
 use common::stub::Reply;
 
 const VERB: &str = "setup";
-const LIST: &str = "Setup: 1 of 3 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n  [x] Sign in to an AI tool\n  [-] Link your subdomain\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\n";
+const LIST: &str = "Setup: 1 of 3 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n  [x] Sign in to an AI tool\n  [-] Choose your server handle\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\n";
 const STATUS: &str = r#"{"enabled":true,"hidden":false,"finished":false,"rows":[{"id":"dev_tools","state":"todo","opens":"dev_tools"}],"offer":"meet_kessel"}"#;
 const PERSON_ONLY: &str = r#"{"ok":false,"error":{"code":"first_run_person_only","hint":"the setup list belongs to a person: sign in with your own login (agents, app passes and API keys have none)"}}"#;
 

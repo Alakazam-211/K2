@@ -49,7 +49,7 @@ fn first_run_text_each_state_and_the_count() {
     ]);
     assert_eq!(
         render_text(&s),
-        "Setup: 1 of 3 done\n  [x] Sign in to an AI tool\n  [ ] Make your first agent\n  [-] Link your subdomain\n"
+        "Setup: 1 of 3 done\n  [x] Sign in to an AI tool\n  [ ] Make your first agent\n  [-] Choose your server handle\n"
     );
 }
 
@@ -59,7 +59,7 @@ fn first_run_text_every_label_and_an_unknown_id() {
     let s = status(ids.iter().map(|id| row(id, State::Done, None, None)).collect());
     assert_eq!(
         render_text(&s),
-        "Setup: 9 of 9 done\n  [x] Install developer tools\n  [x] Sign in to an AI tool\n  [x] Agent reports\n  [x] Make your first agent\n  [x] Hire your Chief of Staff\n  [x] Link your subdomain\n  [x] Connect your phone\n  [x] Make your own sign-in\n  [x] k2_cli\n"
+        "Setup: 9 of 9 done\n  [x] Install developer tools\n  [x] Sign in to an AI tool\n  [x] Agent reports\n  [x] Make your first agent\n  [x] Hire your Chief of Staff\n  [x] Choose your server handle\n  [x] Connect your phone\n  [x] Make your own sign-in\n  [x] k2_cli\n"
     );
 }
 
@@ -72,7 +72,7 @@ fn first_run_text_notes_show_until_done() {
     ]);
     assert_eq!(
         render_text(&s),
-        "Setup: 0 of 3 done\n  [ ] Hire your Chief of Staff (You will meet Kessel first.)\n  [ ] Connect your phone (Away from home, your phone needs your subdomain first.)\n  [-] Make your own sign-in\n"
+        "Setup: 0 of 3 done\n  [ ] Hire your Chief of Staff (You will meet Kessel first.)\n  [ ] Connect your phone (Away from home, your phone needs your server handle first.)\n  [-] Make your own sign-in\n"
     );
     // A done row prints no note; a skipped one still does.
     let s = status(vec![

@@ -68,7 +68,7 @@ MODE_FILE, LOG_FILE, AUTH_FILE = os.environ["MODE_FILE"], os.environ["LOG_FILE"]
 LIST = ("Setup: 1 of 3 done\n"
         "  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n"
         "  [x] Sign in to an AI tool\n"
-        "  [-] Link your subdomain\n"
+        "  [-] Choose your server handle\n"
         "Next: meet Kessel, the agent that runs K2: k2 setup kessel\n")
 STATUS = {"enabled": True, "hidden": False, "finished": False,
           "rows": [{"id": "dev_tools", "state": "todo", "opens": "dev_tools"}], "offer": "meet_kessel"}
@@ -195,7 +195,7 @@ LIST="$(printf '%s\n' \
     "Setup: 1 of 3 done" \
     "  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)" \
     "  [x] Sign in to an AI tool" \
-    "  [-] Link your subdomain" \
+    "  [-] Choose your server handle" \
     "Next: meet Kessel, the agent that runs K2: k2 setup kessel")"
 
 echo "== the list =="

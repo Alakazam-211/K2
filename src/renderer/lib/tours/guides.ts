@@ -1,4 +1,4 @@
-// Short guides on two setup rows (Link your subdomain, Connect your phone).
+// Short guides on two setup rows (Choose your server handle, Connect your phone).
 // Each row already opens its Settings page; the guide then rings the one or
 // two controls on that page that do the step.
 //

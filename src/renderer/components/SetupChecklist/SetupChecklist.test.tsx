@@ -241,10 +241,10 @@ describe('SetupChecklist', () => {
       line: 'Claude, Codex or Grok. Your agents think with it.',
     })
     expect(SETUP_CHECKLIST_COPY.tunnel).toEqual({
-      label: 'Link your subdomain',
-      line: 'Gives this server an address of its own at k2.dev, so your phone and other people can reach it.',
+      label: 'Choose your server handle',
+      line: 'Gives this server a handle of its own at k2.dev, so your phone, other people and agents can reach it.',
     })
-    expect(NEEDS_TUNNEL_NOTE).toBe('Away from home, your phone needs your subdomain first.')
+    expect(NEEDS_TUNNEL_NOTE).toBe('Away from home, your phone needs your server handle first.')
     const first = screen.getByTestId('setup-row-llm_sign_in')
     expect(first.textContent).toContain('Sign in to an AI tool')
     expect(first.textContent).toContain('Claude, Codex or Grok. Your agents think with it.')
@@ -484,7 +484,7 @@ describe('SetupChecklist', () => {
 
   it("the subdomain step names the brand's zone, never a spelled-out one", async () => {
     expect(SETUP_CHECKLIST_COPY.tunnel.line).toBe(
-      `Gives this server an address of its own at ${INFRA_ZONE}, so your phone and other people can reach it.`,
+      `Gives this server a handle of its own at ${INFRA_ZONE}, so your phone, other people and agents can reach it.`,
     )
     render(<SetupChecklist />)
     const row = await screen.findByTestId('setup-row-tunnel')

@@ -25,7 +25,7 @@ pub fn label(id: &str) -> &str {
         "agent_reports" => "Agent reports",
         "first_agent" => "Make your first agent",
         "chief_of_staff" => "Hire your Chief of Staff",
-        "tunnel" => "Link your subdomain",
+        "tunnel" => "Choose your server handle",
         "phone" => "Connect your phone",
         "own_sign_in" => "Make your own sign-in",
         other => other,
@@ -34,7 +34,7 @@ pub fn label(id: &str) -> &str {
 
 fn note_text(note: &str) -> Option<String> {
     match note {
-        NOTE_NEEDS_TUNNEL => Some("Away from home, your phone needs your subdomain first.".into()),
+        NOTE_NEEDS_TUNNEL => Some("Away from home, your phone needs your server handle first.".into()),
         NOTE_NEEDS_KESSEL => Some(format!("You will meet {AGENT} first.")),
         NOTE_INSTALLING => Some("The Apple installer is open. Follow it, and this step finishes by itself.".into()),
         _ => None,

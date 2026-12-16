@@ -171,7 +171,7 @@ TICKET = json.dumps({"id": "fb_000001aa", "status": "waiting", "title": "Ship it
     "comments": [{"author": "perf", "at": 1763400061, "body": "See the log.",
                   "attachments": [{"path": "out/log.txt", "size": 4096}]}]}).encode()
 SETUP = (b"Setup: 1 of 3 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n"
-         b"  [x] Sign in to an AI tool\n  [-] Link your subdomain\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\n")
+         b"  [x] Sign in to an AI tool\n  [-] Choose your server handle\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\n")
 BODIES = {"/cli/permission/enabled": b'{"enabled":true}', "/cli/whoami": WHOAMI, "/cli/heartbeat/list": b"[]", "/cli/inbox/list": INBOX, "/cli/terminal/read": LINES,
           "/cli/feed": FEED, "/cli/sessions/roster": ROSTER, "/cli/connections": CONNECTIONS,
           "/cli/feedback/list": TICKETS, "/cli/feedback/show": TICKET,

@@ -1176,7 +1176,7 @@ const LABELS: [(&str, &str); 7] = [
     ("llm_sign_in", "Sign in to an AI tool"),
     ("first_agent", "Make your first agent"),
     ("chief_of_staff", "Hire your Chief of Staff"),
-    ("tunnel", "Link your subdomain"),
+    ("tunnel", "Choose your server handle"),
     ("phone", "Connect your phone"),
     ("own_sign_in", "Make your own sign-in"),
 ];
@@ -1186,7 +1186,7 @@ const LABELS: [(&str, &str); 7] = [
 const NOTES: [(&str, &str); 3] = [
     (
         "needs_tunnel",
-        "Away from home, your phone needs your subdomain first.",
+        "Away from home, your phone needs your server handle first.",
     ),
     ("needs_kessel", "You will meet Kessel first."),
     (

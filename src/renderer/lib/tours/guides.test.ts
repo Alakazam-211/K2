@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The two setup-row guides: Link your subdomain (sign in, then choose an
+// The two setup-row guides: Choose your server handle (sign in, then choose an
 // address you've bought; the owner's, as the row is) and Connect your phone
 // (Pair a phone, then the code). Their steps and words, that they wait for
 // their page and start where the page is, that they run untracked (no
@@ -75,7 +75,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('Link your subdomain', () => {
+describe('Choose your server handle', () => {
   it('rings the sign-in, then the address choice, in words that say what the page does', () => {
     const tour = tunnelGuide()
     expect(tour.id).toBe(GUIDE_TUNNEL_ID)

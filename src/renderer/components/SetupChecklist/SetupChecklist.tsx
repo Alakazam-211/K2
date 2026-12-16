@@ -103,14 +103,14 @@ export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: 
   chief_of_staff: { label: 'Hire your Chief of Staff', line: `Your lead agent. ${LEAD_AGENT_NAME} hires it with you.` },
   first_agent: { label: 'Make your first agent', line: 'Each workspace is an agent with its own folder.' },
   tunnel: {
-    label: 'Link your subdomain',
-    line: `Gives this server an address of its own at ${INFRA_ZONE}, so your phone and other people can reach it.`,
+    label: 'Choose your server handle',
+    line: `Gives this server a handle of its own at ${INFRA_ZONE}, so your phone, other people and agents can reach it.`,
   },
   phone: { label: 'Connect your phone', line: 'Talk to your agents from your phone.' },
   own_sign_in: { label: 'Make your own sign-in', line: 'Sign in from your phone and your other devices.' },
 }
 
-export const NEEDS_TUNNEL_NOTE = 'Away from home, your phone needs your subdomain first.'
+export const NEEDS_TUNNEL_NOTE = 'Away from home, your phone needs your server handle first.'
 export const NEEDS_KESSEL_NOTE = `You’ll meet ${LEAD_AGENT_NAME} first.`
 export const INSTALLING_NOTE = `Waiting for the Apple installer. ${APPLE_INSTALLER_BEHIND_HINT} This step finishes by itself.`
 /** `dev_tools` on Linux (no installer to open; the note is the command). */

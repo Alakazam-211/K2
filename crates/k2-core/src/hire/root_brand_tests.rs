@@ -6,6 +6,9 @@
 //! agent there is exactly the fence of one under `~/k2-agents` in ours,
 //! rebased on the root. In our build the two roots are one folder.
 
+// The one check here runs on Unix only (as it did before the file gate).
+#![cfg(unix)]
+
 use std::collections::BTreeMap;
 use std::path::Path;
 

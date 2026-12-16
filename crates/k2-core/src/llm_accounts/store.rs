@@ -981,7 +981,7 @@ fn write_private_owned(path: &Path, bytes: &[u8], owner: Option<(u32, u32)>) -> 
 }
 
 /// The live file's write, for tests: how it names and opens its temp file.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn write_private_owned_for_tests(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     write_private_owned(path, bytes, None)
 }

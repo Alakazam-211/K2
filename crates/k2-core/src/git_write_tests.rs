@@ -113,6 +113,7 @@ fn commit_matches_git_and_needs_an_identity() {
 }
 
 const CHILD_REPO_ENV: &str = "K2_GIT_WRITE_CHILD_REPO";
+#[cfg(unix)]
 const CHILD_MARK_ENV: &str = "K2_GIT_WRITE_CHILD_MARK";
 
 #[test]

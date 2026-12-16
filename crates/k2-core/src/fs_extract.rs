@@ -629,6 +629,7 @@ mod tests {
 
     /// A zip with a link entry `link -> target` and then a file written
     /// through it (`link/through.txt`).
+    #[cfg(unix)]
     fn write_link_then_file_through(zip_path: &Path, target: &str) {
         let f = fs::File::create(zip_path).unwrap();
         let mut zip = zip::ZipWriter::new(f);

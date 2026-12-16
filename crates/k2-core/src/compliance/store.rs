@@ -464,11 +464,11 @@ fn names_in(dir: &std::fs::File) -> Vec<std::ffi::OsString> {
 
 /// Tests: runs between the sweep's open of a shard folder and its listing,
 /// for shards under the given root.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[allow(clippy::type_complexity)]
 pub(crate) static SWEEP_OPEN_HOOK: std::sync::Mutex<Option<(PathBuf, Box<dyn Fn(&Path) + Send>)>> = std::sync::Mutex::new(None);
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn sweep_open_hook(shard: &Path) {
     let g = SWEEP_OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((root, hook)) = g.as_ref() {

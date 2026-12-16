@@ -45,6 +45,7 @@ fn the_line_holds_no_code() {
 
 /// Run the served script under `sh` with `env` and `args` (no root, so a
 /// code it accepts stops at "Run it with sudo"). `(status, stderr)`.
+#[cfg(unix)]
 fn run_script(env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
     let script = script_for("https://acme.k2.dev");
     let mut cmd = std::process::Command::new("sh");
@@ -61,6 +62,7 @@ fn run_script(env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
 /// never from its arguments or the environment (Steward r2 Q3:
 /// `sudo K2_JOIN_CODE=… sh` would put it in sudo's argv and log); a file
 /// others can read is refused.
+#[cfg(unix)]
 #[test]
 fn the_script_never_takes_the_code_from_argv() {
     assert!(!is_root(), "these checks need a non-root test user (the script stops at the root check)");
@@ -178,6 +180,7 @@ fn an_interrupted_prompt_gives_the_echo_back() {
     unsafe { libc::close(master) };
 }
 
+#[cfg(unix)]
 fn is_root() -> bool {
     std::process::Command::new("id").arg("-u").output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0").unwrap_or(false)
 }

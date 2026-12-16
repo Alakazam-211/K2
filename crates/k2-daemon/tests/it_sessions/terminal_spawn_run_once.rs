@@ -16,6 +16,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex as StdMutex;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use k2_core::db::init_for_tests;
@@ -75,6 +76,7 @@ fn terminal_spawn(ws: &Ws, command: &str, title: &str) -> Value {
 
 /// What a client's tab sends for the spawn: `/cli/sessions/v2/spawn` under
 /// the spawn's key, with whatever command that client holds.
+#[cfg(unix)]
 fn client_spawn(key: &str, ws: &Ws, command: Option<&str>) -> (String, Value) {
     let body = serde_json::json!({
         "agent_name": key,
@@ -132,6 +134,7 @@ fn tabs_holding(layout: &Value, pg: &str) -> Vec<Value> {
     out
 }
 
+#[cfg(unix)]
 fn marker_lines(marker: &Path) -> usize {
     std::fs::read_to_string(marker).map(|s| s.lines().count()).unwrap_or(0)
 }

@@ -32,6 +32,7 @@ impl TempHome {
         Self(k2_core::test_env::TempHome::new())
     }
 
+    #[cfg(unix)]
     pub(crate) fn short() -> Self {
         crate::sql::init_host();
         Self(k2_core::test_env::TempHome::short())

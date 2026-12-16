@@ -894,7 +894,7 @@ pub(crate) fn restore(db: &Arc<DbLock>, rows: Vec<journal::JournalRow>) -> usize
     n
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) mod testing {
     use super::*;
 

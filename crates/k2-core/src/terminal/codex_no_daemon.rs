@@ -513,6 +513,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     fn write_exec(path: &Path, body: &str) {
         crate::test_env::write_executable(path, body);
     }

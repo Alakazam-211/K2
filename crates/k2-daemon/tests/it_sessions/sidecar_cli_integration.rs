@@ -246,6 +246,7 @@ fn error_code(r: &Resp) -> String {
 /// The owner's `/cli/agent-access/set` body for `toggle`: turning a switch
 /// on takes the owner's confirm (the vault's `agent-access-on`, bound to
 /// `<workspace id>:<toggle>`); off takes none.
+#[cfg(unix)]
 fn owner_switch(ws: &Ws, toggle: &str, value: bool) -> Value {
     let mut body = serde_json::json!({ "workspace": ws.handle, "toggle": toggle, "value": value });
     if value {

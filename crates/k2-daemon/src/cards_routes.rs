@@ -37,6 +37,7 @@ pub(crate) const PENDING: &str = "/cli/cards/pending";
 pub(crate) const ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS, PENDING];
 /// 0.47.2 (C-155): the reads an agent makes for its own workspace, on the
 /// cell socket too (`k2 permission answers` asks the socket first).
+#[cfg(unix)]
 pub(crate) const AGENT_ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS];
 
 /// `cards.pending` (§10.2): the general cards waiting on this caller,

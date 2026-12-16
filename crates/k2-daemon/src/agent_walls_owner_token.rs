@@ -383,12 +383,14 @@ pub(crate) fn find(p: &Probe<'_>, peer: SocketAddr, local: SocketAddr, deadline:
 
 // ── the two sockets ─────────────────────────────────────────────────────
 
+#[cfg(unix)]
 fn ct_eq(a: &str, b: &str) -> bool {
     use subtle::ConstantTimeEq;
     a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
 }
 
 /// The owner token as the daemon wrote it at boot (`~/.k2/daemon.token`).
+#[cfg(unix)]
 fn disk_owner_token() -> Option<String> {
     std::fs::read_to_string(k2_core::paths::k2_home().join("daemon.token")).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
 }

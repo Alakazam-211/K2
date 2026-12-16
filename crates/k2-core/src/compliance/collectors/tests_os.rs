@@ -175,11 +175,14 @@ fn os_updates_gap_after_os_patch_days_kept_across_runs() {
     assert_eq!(head(&stored_run(&rig), PATCH).0, Status::Pass);
 }
 
+#[cfg(unix)]
 const DNF4_OUT: &str = "FEDORA-2026-1a2b3c4d5e Important/Sec. openssl-libs-1:3.2.2-3.fc40.x86_64\n\
 FEDORA-2026-1a2b3c4d5e Important/Sec. openssl-1:3.2.2-3.fc40.x86_64\n";
+#[cfg(unix)]
 const DNF5_OUT: &str = "Name                   Type     Severity Package                    Issued\n\
 FEDORA-2026-9f8e7d6c5b security Moderate glibc-2.40-9.fc41.x86_64 2026-11-20 01:43:40\n";
 
+#[cfg(unix)]
 fn dnf_host(rig: &mut Rig, five: bool, days: i64) {
     let root = rig.reads.sys_root.clone();
     let cache = if five { "/var/cache/libdnf5" } else { "/var/cache/dnf" };
@@ -198,6 +201,7 @@ fn dnf_host(rig: &mut Rig, five: bool, days: i64) {
 /// own exact cache-only argv; T-PAT-13: with no cache for the daemon user,
 /// `dnf -C` fails and the line reads unknown (dnf is never run without
 /// `-C`).
+#[cfg(unix)]
 #[test]
 fn os_updates_dnf4_dnf5_and_no_cache() {
     let mut rig = Rig::new();
@@ -408,6 +412,7 @@ fn disk_filevault() {
     assert!(evidence(&out, "host.disk_encryption").error.is_none(), "unknown, not a collector error");
 }
 
+#[cfg(unix)]
 const LSBLK_CRYPT: &str = r#"{"blockdevices": [
   {"name": "/dev/mapper/luks-1", "kname": "/dev/dm-0", "type": "crypt", "children": [
     {"name": "/dev/nvme0n1p3", "kname": "/dev/nvme0n1p3", "type": "part", "children": [
@@ -416,6 +421,7 @@ const LSBLK_CRYPT: &str = r#"{"blockdevices": [
       {"name": "/dev/nvme0n1", "kname": "/dev/nvme0n1", "type": "disk"}]}
 ]}"#;
 
+#[cfg(unix)]
 fn linux_disk(rig: &mut Rig, source: &str, lsblk: Option<&str>) {
     file(
         &rig.reads.sys_root.clone(),
@@ -433,6 +439,7 @@ fn linux_disk(rig: &mut Rig, source: &str, lsblk: Option<&str>) {
 /// Linux: the filesystem holding the K2 folder on a crypt device passes;
 /// on a plain partition is a gap; a device lsblk doesn't list, a missing
 /// lsblk or no mount info read unknown.
+#[cfg(unix)]
 #[test]
 fn disk_linux_lsblk() {
     let mut rig = Rig::new();

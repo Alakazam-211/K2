@@ -2148,6 +2148,7 @@ fn bypass_menu_on_screen_holds_every_inject_and_types_nothing() {
 
 /// Claude Code 2.1.332's folder trust dialog: "No, exit" first with the
 /// cursor on it, so an Enter answers it.
+#[cfg(unix)]
 fn claude_trust_dialog_rows() -> Vec<String> {
     [
         "╭──────────────────────────────────────────────────────────────╮",

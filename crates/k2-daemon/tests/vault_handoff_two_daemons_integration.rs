@@ -25,7 +25,9 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
-use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+use k2_core::brand::CLI_NAME;
+#[cfg(unix)]
+use k2_core::brand::PRODUCT_NAME;
 
 struct KillOnDrop(std::process::Child);
 

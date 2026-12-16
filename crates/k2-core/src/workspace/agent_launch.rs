@@ -716,6 +716,9 @@ mod tests {
     /// another user could write).
     fn mkdirs_0755(root: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
+        // No modes to set off Unix: `root` only bounds the chmod walk.
+        #[cfg(not(unix))]
+        let _ = root;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

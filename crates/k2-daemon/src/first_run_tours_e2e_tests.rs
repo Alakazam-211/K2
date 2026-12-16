@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::test_harness;
 
 const OWNER: &str = "owner-token-first-run-tours-e2e";
+#[cfg(unix)]
 const PW: &str = "s3cret-horse-staple";
 const STATUS: &str = "/cli/first-run/status";
 const TOUR: &str = "/cli/first-run/tour";

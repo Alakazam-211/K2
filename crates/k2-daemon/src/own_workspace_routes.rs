@@ -657,6 +657,7 @@ fn run(path: &str, params: &HashMap<String, String>, body: &[u8]) -> CliResponse
 /// too), a remote-session grant shell or a `k2 job` run's passport never
 /// changes its workspace's own agent; the workspace's own sessions on this
 /// computer do.
+#[cfg(any(unix, test))]
 pub(crate) fn serve_cell(
     path: &str,
     is_post: bool,

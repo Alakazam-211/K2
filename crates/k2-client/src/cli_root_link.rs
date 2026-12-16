@@ -132,10 +132,12 @@ impl Rules {
         Rules { dir: PathBuf::from(SYSTEM_BIN), owner_uid: 0, app: own_app() }
     }
 
+    #[cfg(unix)]
     fn target(&self) -> PathBuf {
         self.app.join(CLI_IN_BUNDLE)
     }
 
+    #[cfg(unix)]
     fn app_name(&self) -> String {
         self.app.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }

@@ -2045,15 +2045,19 @@ mod tests {
             "a folder outside every root, named as the session's own, opens nothing"
         );
         // A link in the hooks folder: the folder stays out.
-        std::os::unix::fs::symlink(home.join(".ssh"), k2.join("hooks/x")).unwrap();
-        let v = default_view_in(&i, &[]).unwrap();
-        assert!(!covers(&v.ro, &k2.join("hooks")), "{:?}", v.ro);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(home.join(".ssh"), k2.join("hooks/x")).unwrap();
+            let v = default_view_in(&i, &[]).unwrap();
+            assert!(!covers(&v.ro, &k2.join("hooks")), "{:?}", v.ro);
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Review V1: a link in a carved folder (as a fenced session can plant
     /// in /dev/shm) is never a rule: one to the owner's keys, one into
     /// another session's secrets folder; a real folder beside them is.
+    #[cfg(unix)]
     #[test]
     fn a_link_planted_in_a_carved_folder_is_never_a_rule() {
         let root = canon(&std::env::temp_dir()).join(format!("k2-carvelink-{}", std::process::id()));
@@ -2079,6 +2083,7 @@ mod tests {
     /// Re-review R1: a base rule that is a link is resolved before the carve;
     /// the carved children are its real folder's, listed as they are, and a
     /// child that is a link is left out (never resolved again).
+    #[cfg(unix)]
     #[test]
     fn base_rules_resolve_before_the_carve() {
         let root = canon(&std::env::temp_dir()).join(format!("k2-r1-{}", std::process::id()));
@@ -2297,6 +2302,7 @@ mod tests {
     /// Review F2: a link the agent plants in its own (read-write) slot, a
     /// harness home pointing anywhere else, or a workspace that is a link to
     /// the home never widens the fence.
+    #[cfg(unix)]
     #[test]
     fn planted_links_and_odd_harness_homes_never_widen_the_fence() {
         let root = std::env::temp_dir().join(format!("k2-f2-{}", uuid::Uuid::new_v4().simple()));

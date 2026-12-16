@@ -61,7 +61,9 @@ pub(crate) struct Route {
     /// `true`: POST only; `false`: GET only.
     pub post: bool,
     pub view: View,
-    /// Also served on the cell socket (an agent verb).
+    /// Also served on the cell socket (an agent verb). The cell socket is
+    /// Unix-only, so off Unix only the tests read it.
+    #[cfg_attr(not(any(unix, test)), allow(dead_code))]
     pub cell: bool,
     /// The audit row it comes from (for people reading the table; the
     /// tests check every route names one).
@@ -153,6 +155,7 @@ pub(crate) fn is_route(path: &str) -> bool {
 }
 
 /// Whether the cell socket serves `path` from here (an agent verb).
+#[cfg(any(unix, test))]
 pub(crate) fn on_cell(path: &str) -> bool {
     ROUTES.iter().any(|r| r.path == path && r.cell)
 }
@@ -235,6 +238,7 @@ pub(crate) fn serve_request(
 
 /// The cell socket's arm: its params are already stamped (the request's
 /// own `project=` kept under `caller_workspace::CLIENT_PROJECT_KEY`).
+#[cfg(any(unix, test))]
 pub(crate) fn serve_cell(path: &str, is_post: bool, params: &HashMap<String, String>, principal: &HookPrincipal) -> CliResponse {
     let Some(route) = route(path, is_post).filter(|r| r.cell) else {
         return wrong_method(path);

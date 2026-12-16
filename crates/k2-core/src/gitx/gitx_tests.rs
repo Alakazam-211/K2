@@ -6,6 +6,7 @@ use crate::git_fixture::{self as fx, write};
 use std::path::Path;
 
 /// Push a file's mtime forward so a status must re-read its content.
+#[cfg(unix)]
 fn bump_mtime(p: &Path, secs: u64) {
     let f = std::fs::OpenOptions::new().write(true).open(p).expect("open for mtime");
     let t = std::time::SystemTime::now() + std::time::Duration::from_secs(secs);
@@ -14,6 +15,7 @@ fn bump_mtime(p: &Path, secs: u64) {
 
 /// Every read K2 does, once, on `d` (a repo with tracked, modified,
 /// staged and untracked files).
+#[cfg(unix)]
 fn exercise_every_read(d: &Path) {
     let repo = discover(d).expect("discover");
     let _ = open(d).expect("open");
@@ -37,6 +39,7 @@ fn exercise_every_read(d: &Path) {
     let _ = resolve_commit(&repo, "HEAD");
 }
 
+#[cfg(unix)]
 fn armed_repo(tag: &str) -> std::path::PathBuf {
     let d = fx::init(tag);
     write(&d, "a.txt", "one\ntwo\n");

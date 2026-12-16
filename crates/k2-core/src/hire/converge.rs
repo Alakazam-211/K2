@@ -919,7 +919,9 @@ pub(crate) mod test_hook {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
-    /// Set (or clear, with `None`) this thread's hook.
+    /// Set (or clear, with `None`) this thread's hook. Only the Unix
+    /// hire tests set one.
+    #[cfg(unix)]
     pub(crate) fn set(hook: Option<Hook>) {
         HOOK.with(|h| *h.borrow_mut() = hook);
     }

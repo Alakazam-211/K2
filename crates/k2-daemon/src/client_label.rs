@@ -192,7 +192,7 @@ pub fn note_adopted(meta: &serde_json::Value, key: &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn mapped(project_id: &str, label: &str) -> Option<String> {
     LABELS.lock().get(&(project_id.to_string(), label.to_string())).cloned()
 }

@@ -4,6 +4,7 @@
 # A made-up part (exported as part_selftest) stands in for web or rust-test:
 # no bun, no cargo, no network.
 set -euo pipefail
+unset K2_CHECKS_WEB_JOBS K2_CI_PARALLEL_JOBS K2_JOB_CPUS K2_CHECKS_SKIP_VITEST || true
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 pass=0 fail=0
 ok() { echo "  PASS: $1"; pass=$((pass + 1)); }

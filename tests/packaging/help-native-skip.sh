@@ -4,6 +4,7 @@
 # Works on both macOS (bash 3.2) and Linux (bash 4.1+): uses a stub python3
 # so full-run paths terminate immediately without tracing cli/k2.
 set -euo pipefail
+unset HELP_NATIVE_JOBS HELP_NATIVE_BASE_SHA HELP_NATIVE_CAPTURED HELP_NATIVE_DUMP HELP_NATIVE_WHY K2_JOB_CPUS || true
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

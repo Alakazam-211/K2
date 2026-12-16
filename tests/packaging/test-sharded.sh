@@ -2,6 +2,7 @@
 # Offline stubbed tests for scripts/ci/test-sharded.sh.
 # Uses a stub compute CLI in a temp directory — submits zero real jobs.
 set -euo pipefail
+unset K2_COMPUTE_AVOID K2_BIN TEST_SHARDED_POLL_SLEEP K2_JOB_CPUS || true
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

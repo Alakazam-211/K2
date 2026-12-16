@@ -481,6 +481,70 @@ describe('Thread sync: a Thread that moves on adoption (Codex/Hermes)', () => {
     expect(live()).toContain(sock)
   })
 })
+// Field report (agy chat tab, 0.47.5): the person opened the Thread of a
+// chat whose conversation K2 had not found yet (agy mints its own id), so
+// the view read the empty Thread under the pane key and subscribed there.
+// K2 then found the conversation while the Thread was still empty: nothing
+// to move, so no `moved` frame. Their first message and the agent's reply
+// were filed under the conversation's id, and the open view showed neither
+// until it was reopened.
+describe('Thread sync: an empty Thread whose chat found its conversation after the view opened', () => {
+  // Views from earlier tests in this file are still mounted, some on the
+  // same address: they would follow this send too and open sockets of
+  // their own. Only this test's view counts.
+  beforeEach(() => cleanup())
+
+  it('this window’s first send shows at once, and the view follows to the new key for the reply', async () => {
+    server.conv = 'pane-1'
+    const { view, sock } = await mountLive(null)
+    expect(view.result.current.conversationId).toBe('pane-1')
+    expect(view.result.current.items).toEqual([])
+
+    // The chat's conversation is found: the address resolves there now.
+    server.conv = 'agy-1'
+    const sent = await postThreadCompose(primaryScope(), 'sales', 'hello agy')
+    expect(sent.ok).toBe(true)
+
+    // The person's own message is on screen without a reopen.
+    await waitFor(() => expect(ids(view.result.current.items)).toEqual(['own-1']))
+    expect(view.result.current.conversationId).toBe('agy-1')
+
+    // The view moved its socket to the conversation's key.
+    await waitFor(() => expect(live().some((s) => s.url.includes('conversation=agy-1'))).toBe(true))
+    expect(sock.readyState).toBe(3)
+    const next = live().find((s) => s.url.includes('conversation=agy-1'))
+    if (!next) throw new Error('no socket on the conversation key')
+    const catchUpsBefore = server.catchUps.length
+    act(() => next.open())
+    // The whole Thread is read again on the new key.
+    await waitFor(() => expect(server.catchUps.slice(catchUpsBefore)).toEqual([0]))
+    await waitFor(() => expect(ids(view.result.current.items)).toEqual(['own-1']))
+
+    // The agent's reply arrives live on the new socket.
+    act(() => next.frame(write('a2', 'sales', 'hi from agy')))
+    expect(ids(view.result.current.items)).toEqual(['own-1', 'a2'])
+  })
+
+  it('a send to another address under another conversation is not this view’s', async () => {
+    server.conv = 'pane-1'
+    const { view } = await mountLive(null)
+    act(() => {
+      ingestOverlayThreadItem(
+        {
+          collection: 'thread',
+          seq: 1,
+          id: 'other-1',
+          conversation_id: 'conv-other',
+          doc: { id: 'other-1', kind: 'text', from: 'rosita', body: 'to someone else', via: 'compose' },
+        },
+        'support',
+      )
+    })
+    expect(view.result.current.items).toEqual([])
+    expect(view.result.current.conversationId).toBe('pane-1')
+    expect(live().some((s) => s.url.includes('conversation=conv-other'))).toBe(false)
+  })
+})
 
 // prd-daemon-activity-and-thread-working-v1 S7 (TW9, TW11, T-S7b, T-S7c):
 // the working strip's turn rides the same socket and never touches items.

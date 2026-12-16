@@ -90,7 +90,7 @@ fn setup() -> TestEnv {
     let home = std::env::temp_dir().join(format!("k2ta-{:x}", nanos % 0xffff_ffff));
     let shim_dir = home.join("shim");
     std::fs::create_dir_all(&shim_dir).expect("shim dir");
-    for name in ["claude", "grok", "codex", "hermes", "cat"] {
+    for name in ["claude", "grok", "codex", "hermes", "agy", "cat"] {
         let p = shim_dir.join(name);
         k2_core::test_env::write_executable(&p, "#!/bin/sh\nexec /bin/cat\n");
     }
@@ -306,6 +306,36 @@ async fn moved_frame(ws: &mut Ws, what: &str) -> J {
     }
 }
 
+/// Frames until the `thread` one carrying `body`. Fails loudly after 10 s.
+async fn thread_frame(ws: &mut Ws, what: &str, body: &str) -> J {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let msg = timeout(left, ws.next())
+            .await
+            .unwrap_or_else(|_| panic!("{what}: no Thread frame for {body:?} within 10 s"))
+            .unwrap_or_else(|| panic!("{what}: overlay WS closed before {body:?}"))
+            .unwrap_or_else(|e| panic!("{what}: overlay WS error: {e}"));
+        match msg {
+            Message::Text(t) => {
+                let f: J = serde_json::from_str(&t).unwrap_or_else(|e| panic!("frame JSON ({e}): {t}"));
+                if f["collection"] == "thread" && f["doc"]["body"] == body {
+                    return f;
+                }
+            }
+            Message::Ping(_) | Message::Pong(_) => {}
+            other => panic!("{what}: unexpected overlay message {other:?}"),
+        }
+    }
+}
+
+fn get_json(port: u16, path_and_query: &str) -> J {
+    let sep = if path_and_query.contains('?') { '&' } else { '?' };
+    let r = http(port, "GET", &format!("{path_and_query}{sep}token={OWNER}"), None);
+    assert_eq!(r.status, 200, "GET {path_and_query}: {}", r.body);
+    json(&r)
+}
+
 /// The shared contract once the tab's first message is in the pane-keyed
 /// Thread and both sockets are open: adopt, follow, reply, read.
 #[allow(clippy::too_many_arguments)]
@@ -469,4 +499,139 @@ async fn codex_sidecar_thread_keeps_first_message_and_reply_through_adoption() {
         k2_core::workspace_session_handles::resolve_handle(&conn, &ws.id, "scout").expect("handle"),
         codex_id
     );
+}
+
+// ── 3. a fresh agy chat whose Thread is open before its id is known ──
+
+/// Field report (K5 0.47.5, macOS): a person opened a new chat tab running
+/// agy and named it. Its Thread view opened at once, on the pane key (agy
+/// mints its own id, so K2 didn't know it yet), and read an empty Thread.
+/// K2 then paired the chat with agy's conversation while that Thread was
+/// still empty: nothing to move, so no `moved` frame, and the open view
+/// stayed on the pane key. The person's first message and the agent's reply
+/// were filed under the conversation's id and showed only after a reopen;
+/// `k2 sessions` showed the chat with no address and no conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fresh_agy_chat_thread_open_before_pairing_gets_first_message_and_reply_live() {
+    let env = setup();
+    let d = futures_block(test_harness::start(OWNER));
+    let ws = seed_ws(&env, "agych");
+    let pg = format!("pane{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let agent = format!("tab-{pg}");
+
+    let spawned = post(
+        d.port,
+        "/cli/sessions/v2/spawn",
+        serde_json::json!({
+            "agent_name": agent,
+            "cwd": ws.path.to_string_lossy(),
+            "command": "agy",
+            "args": [],
+            "cols": 80,
+            "rows": 24,
+        }),
+    );
+    assert!(spawned.get("sessionId").is_some() || spawned.get("session_id").is_some(), "{spawned}");
+    assert_eq!(tab_session_id(&ws, &pg), None, "agy mints its own id: nothing known yet");
+
+    // The person names the chat (a Chats name on the pane key, as a rename
+    // before the id is known stores it).
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO chat_session_names (provider, session_id, custom_name, pinned, updated_at) \
+             VALUES ('agy', ?1, 'scientist-agy', 0, unixepoch())",
+            params![pg],
+        )
+        .expect("name the chat");
+    }
+    let addr = format!("{}/scientist-agy", ws.handle);
+
+    // The tab's Thread asks the daemon for its address (the desktop's
+    // `useSidecarOverlayAddr`): the named handle.
+    let rows = get_json(d.port, &format!("/cli/sessions/list-for-workspace?path={}", enc(&ws.path.to_string_lossy())));
+    let row = rows
+        .as_array()
+        .unwrap_or_else(|| panic!("list-for-workspace: {rows}"))
+        .iter()
+        .find(|r| r["agentName"] == agent.as_str())
+        .unwrap_or_else(|| panic!("the chat is listed: {rows}"))
+        .clone();
+    assert_eq!(row["handle"], addr.as_str(), "{row}");
+
+    // The view opens: an empty Thread, under the pane key.
+    let opened = get_thread(d.port, &addr);
+    assert_eq!(opened["conversation_id"], pg.as_str(), "{opened}");
+    assert!(bodies(&opened).is_empty(), "{opened}");
+    let mut view = futures_block(open_ws(d.port, &pg));
+
+    // K2 pairs the chat with agy's conversation (agy_pairing's call), the
+    // Thread still empty.
+    let agy_id = uuid::Uuid::new_v4().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::sidecar::adopt_conversation(&conn, &ws.id, &pg, "agy", &agy_id).expect("pair");
+    }
+    assert_eq!(tab_session_id(&ws, &pg).as_deref(), Some(agy_id.as_str()));
+
+    // The open view is told to follow the conversation's key.
+    let f = futures_block(moved_frame(&mut view, "view on the pane key"));
+    assert_eq!(f["to"], agy_id.as_str(), "{f}");
+    assert_eq!(f["from"], pg.as_str(), "{f}");
+    let mut followed = futures_block(open_ws(d.port, &agy_id));
+
+    // The person's first message, from the Thread they have open.
+    let first = post(
+        d.port,
+        "/cli/thread/post",
+        serde_json::json!({ "addr": addr, "text": "hello agy", "via": "compose" }),
+    );
+    assert_eq!(first["conversation_id"], agy_id.as_str(), "{first}");
+    futures_block(thread_frame(&mut followed, "followed view", "hello agy"));
+
+    // The agent answers in Thread (`k2 thread <addr> "..."`).
+    let reply = post(
+        d.port,
+        "/cli/thread/post",
+        serde_json::json!({ "addr": addr, "text": "hi from agy", "from": addr }),
+    );
+    assert_eq!(reply["conversation_id"], agy_id.as_str(), "{reply}");
+    futures_block(thread_frame(&mut followed, "followed view", "hi from agy"));
+
+    // Read again (a reopen): both, once each, under one key.
+    let thread = get_thread(d.port, &addr);
+    assert_eq!(thread["conversation_id"], agy_id.as_str(), "{thread}");
+    assert_eq!(bodies(&thread), ["hello agy", "hi from agy"], "{thread}");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        assert!(k2_core::overlay::catalog::get(&conn, &pg).expect("catalog").is_none(), "no Thread on the pane key");
+    }
+
+    // The desktop's address lookup still answers the same address.
+    let rows = get_json(d.port, &format!("/cli/sessions/list-for-workspace?path={}", enc(&ws.path.to_string_lossy())));
+    let row = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|r| r["agentName"] == agent.as_str())
+        .unwrap_or_else(|| panic!("the chat is listed: {rows}"))
+        .clone();
+    assert_eq!(row["handle"], addr.as_str(), "{row}");
+    assert_eq!(row["conversationId"], agy_id.as_str(), "{row}");
+
+    // `k2 sessions`: the chat has its address and its conversation.
+    let roster = get_json(d.port, &format!("/cli/sessions/roster?workspace={}&all=1", enc(&ws.handle)));
+    let mine = roster["sessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("roster: {roster}"))
+        .iter()
+        .find(|r| r["agentName"] == agent.as_str())
+        .unwrap_or_else(|| panic!("the chat is in k2 sessions: {roster}"))
+        .clone();
+    assert_eq!(mine["address"], addr.as_str(), "{mine}");
+    assert_eq!(mine["conversationId"], agy_id.as_str(), "{mine}");
+    assert_eq!(mine["role"], "chat", "{mine}");
 }

@@ -1497,6 +1497,7 @@ impl Node {
             *cg = self.unit_status(unit).await.and_then(|s| s.control_group).map(|c| PathBuf::from("/sys/fs/cgroup").join(c.trim_start_matches('/')));
         }
         let mut usage = crate::jobstat::ResWatch::new(proc.usage_source());
+        self.stuck_track.note_source(t.slot, &job, gen, usage.source.clone());
         let watch_usage = usage.source != crate::jobstat::Source::None;
         // GPU jobs S4: the job's GPU, read with the usage tick (the whole
         // device: memory counts from what it held as the job started).

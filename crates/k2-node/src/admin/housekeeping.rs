@@ -59,9 +59,39 @@ fn running_rows(node: &Node) -> Vec<(std::sync::Arc<Tenant>, crate::ledger::Row,
 }
 
 /// Tracks CPU per job between calls (for the stuck watch), by
-/// `(slot, job_id, generation)`.
+/// `(slot, job_id, generation)`, and where each running job's CPU is read
+/// (the run loop says so when it starts watching: a Linux job unit's
+/// cgroup has no process group of the node's, 0.47.6).
 #[derive(Default)]
-pub struct StuckTrack(std::sync::Mutex<HashMap<StuckKey, (u64, i64)>>);
+pub struct StuckTrack {
+    seen: std::sync::Mutex<HashMap<StuckKey, (u64, i64)>>,
+    sources: std::sync::Mutex<HashMap<StuckKey, crate::jobstat::Source>>,
+}
+
+impl StuckTrack {
+    /// The run loop's usage source for one attempt (a unit's cgroup, a
+    /// leaf, a process group).
+    pub fn note_source(&self, slot: u8, job_id: &str, generation: u32, source: crate::jobstat::Source) {
+        self.sources.lock().unwrap().insert((slot, job_id.to_string(), generation), source);
+    }
+
+    fn source(&self, key: &StuckKey) -> Option<crate::jobstat::Source> {
+        self.sources.lock().unwrap().get(key).cloned()
+    }
+}
+
+/// A running job's CPU so far (ms): from where the run loop reads it (a
+/// cgroup's `cpu.stat`, or its process group), else from the ledger's pid
+/// (an adopted job before its loop said). `None`: unreadable (a job unit
+/// has pid 0 in the ledger, so the pid alone never reads it).
+pub fn job_cpu_ms(source: Option<&crate::jobstat::Source>, pid: Option<u32>) -> Option<u64> {
+    use crate::jobstat::Source;
+    match source {
+        Some(Source::Cgroup(d)) => crate::jobstat::read_cgroup(d).cpu_usec.map(|u| u / 1000),
+        Some(Source::Group(g)) if *g > 1 => group_cpu_ms(*g),
+        Some(Source::Group(_)) | Some(Source::None) | None => pid.filter(|p| *p > 1).and_then(|p| group_cpu_ms(p as i32)),
+    }
+}
 
 /// `(slot, job_id, generation)`.
 type StuckKey = (u8, String, u32);
@@ -99,15 +129,18 @@ pub fn stuck_jobs(node: &Node) -> Vec<StuckJob> {
     let now = node.now();
     let rows = running_rows(node);
     if rows.is_empty() {
-        node.stuck_track.0.lock().unwrap().clear();
+        node.stuck_track.seen.lock().unwrap().clear();
+        node.stuck_track.sources.lock().unwrap().clear();
         return vec![];
     }
-    let mut track = node.stuck_track.0.lock().unwrap();
-    track.retain(|k, _| rows.iter().any(|(t, r, _)| t.slot == k.0 && r.job_id == k.1 && r.generation == k.2));
+    let live = |k: &StuckKey| rows.iter().any(|(t, r, _)| t.slot == k.0 && r.job_id == k.1 && r.generation == k.2);
+    node.stuck_track.sources.lock().unwrap().retain(|k, _| live(k));
+    let mut track = node.stuck_track.seen.lock().unwrap();
+    track.retain(|k, _| live(k));
     let mut out = Vec::new();
     for (t, r, pid) in rows {
         let key = (t.slot, r.job_id.clone(), r.generation);
-        let cpu = pid.and_then(|p| group_cpu_ms(p as i32));
+        let cpu = job_cpu_ms(node.stuck_track.source(&key).as_ref(), pid);
         let last_out = mtime(&t.paths.journal(&r.job_id, r.generation)).or(r.started_at).unwrap_or(now);
         let (seen, stuck) = stuck_check(track.get(&key).copied(), cpu, now, last_out, r.plan.stall_secs);
         match seen {
@@ -432,6 +465,24 @@ mod tests {
         assert_eq!(stuck_window(Some(60)), Some(STUCK_SECS));
         assert_eq!(stuck_window(Some(7200)), Some(7200));
         assert_eq!(stuck_window(None), None);
+    }
+
+    /// 0.47.6: a Linux job unit's ledger pid is 0, so its CPU is read from
+    /// the cgroup the run loop watches; a pid of 0 or 1 alone reads
+    /// nothing (never this node's own group).
+    #[test]
+    fn a_job_units_cpu_is_read_from_its_cgroup() {
+        use crate::jobstat::Source;
+        let cg = crate::util::temp_dir("stuck-unit-cg");
+        std::fs::write(cg.join("cpu.stat"), "usage_usec 5000000\nuser_usec 4000000\nsystem_usec 1000000\n").unwrap();
+        assert_eq!(job_cpu_ms(Some(&Source::Cgroup(cg.clone())), Some(0)), Some(5000), "the unit's cgroup");
+        assert_eq!(job_cpu_ms(None, Some(0)), None, "pid 0 alone reads nothing");
+        assert_eq!(job_cpu_ms(Some(&Source::None), Some(1)), None);
+        assert_eq!(job_cpu_ms(Some(&Source::Cgroup(cg.join("gone"))), Some(0)), None, "a gone cgroup is unreadable, never 0");
+        let t = StuckTrack::default();
+        t.note_source(0, "j1", 2, Source::Cgroup(cg.clone()));
+        assert_eq!(t.source(&(0, "j1".into(), 2)), Some(Source::Cgroup(cg)));
+        assert_eq!(t.source(&(0, "j1".into(), 1)), None, "per attempt");
     }
 
     /// A group's CPU comes from the system's own tables, with no `ps`

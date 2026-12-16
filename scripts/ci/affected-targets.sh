@@ -216,10 +216,15 @@ sorted_shell_tests = sorted(shell_tests)
 dual_brand_needed = brand_changed or cli_changed
 help_native_needed = cli_changed
 
-# Build recommended tier-0 commands (never flipping RUSTFLAGS mid-job).
+tests_by_crate = {}
+for pkg, bin_name in sorted(integration_tests):
+    tests_by_crate.setdefault(pkg, []).append(bin_name)
+
+# Build recommended tier-0 commands (targeted targets instead of --all-targets
+# for single-crate edits, and never flipping RUSTFLAGS mid-job).
 commands = {
-    "cargo_check": None,
-    "cargo_clippy": None,
+    "cargo_check": [],
+    "cargo_clippy": [],
     "cargo_nextest": [],
     "vitest": None,
     "typecheck": None,
@@ -227,20 +232,29 @@ commands = {
 }
 
 if workspace_wide:
-    commands["cargo_check"] = "cargo check --locked --workspace --exclude k2 --all-targets"
+    commands["cargo_check"].append("cargo check --locked --workspace --exclude k2 --all-targets")
     if sorted_crates:
         p_flags = " ".join(f"-p {c}" for c in sorted_crates)
-        commands["cargo_clippy"] = f"cargo clippy --locked {p_flags} --all-targets --no-deps -- -D warnings"
+        commands["cargo_clippy"].append(
+            f"cargo clippy --locked {p_flags} --all-targets --no-deps -- -D warnings"
+        )
     else:
-        commands["cargo_clippy"] = "cargo clippy --locked --workspace --exclude k2 --all-targets --no-deps -- -D warnings"
+        commands["cargo_clippy"].append(
+            "cargo clippy --locked --workspace --exclude k2 --all-targets --no-deps -- -D warnings"
+        )
 elif sorted_crates:
-    p_flags = " ".join(f"-p {c}" for c in sorted_crates)
-    commands["cargo_check"] = f"cargo check --locked {p_flags} --all-targets"
-    commands["cargo_clippy"] = f"cargo clippy --locked {p_flags} --all-targets --no-deps -- -D warnings"
-
-tests_by_crate = {}
-for pkg, bin_name in sorted(integration_tests):
-    tests_by_crate.setdefault(pkg, []).append(bin_name)
+    for pkg in sorted_crates:
+        if pkg in shared_test_harness_crates:
+            target_flags = "--all-targets"
+        else:
+            parts = ["--lib"]
+            for bin_name in tests_by_crate.get(pkg, []):
+                parts.extend(["--test", bin_name])
+            target_flags = " ".join(parts)
+        commands["cargo_check"].append(f"cargo check --locked -p {pkg} {target_flags}")
+        commands["cargo_clippy"].append(
+            f"cargo clippy --locked -p {pkg} {target_flags} --no-deps -- -D warnings"
+        )
 
 for pkg in sorted_crates:
     if pkg == "k2":
@@ -251,8 +265,8 @@ for pkg in sorted_crates:
         args.extend(["--test", bin_name])
     commands["cargo_nextest"].append(" ".join(args))
 
-if help_native_needed and not any("k5-cli" in c and "help_native" in c for c in commands["cargo_nextest"]):
-    commands["cargo_nextest"].append("cargo nextest run --locked -p k5-cli --test help_native")
+if help_native_needed and "bash tests/cli/help_native.sh" not in commands["shell_tests"]:
+    commands["shell_tests"].append("bash tests/cli/help_native.sh")
 
 if sorted_vitest:
     commands["vitest"] = "npx vitest run " + " ".join(sorted_vitest)
@@ -302,10 +316,10 @@ active_flags = [k for k, v in result["flags"].items() if v]
 print("Flags:", ", ".join(active_flags) if active_flags else "none")
 print("")
 print("Tier-0 commands:")
-if commands["cargo_check"]:
-    print(f"  {commands['cargo_check']}")
-if commands["cargo_clippy"]:
-    print(f"  {commands['cargo_clippy']}")
+for cmd in commands["cargo_check"]:
+    print(f"  {cmd}")
+for cmd in commands["cargo_clippy"]:
+    print(f"  {cmd}")
 for cmd in commands["cargo_nextest"]:
     print(f"  {cmd}")
 if commands["typecheck"]:

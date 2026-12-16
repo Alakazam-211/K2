@@ -107,11 +107,14 @@ assert f["help_native_needed"] is True, f
 assert f["web_typecheck"] is True, f
 assert f["workspace_wide"] is False, f
 cmds = d["commands"]
-assert "-- -D warnings" in cmds["cargo_clippy"], cmds["cargo_clippy"]
-assert "RUSTFLAGS=" not in cmds["cargo_clippy"], cmds["cargo_clippy"]
+assert "cargo check --locked -p k2-daemon --lib --test it_compute" in cmds["cargo_check"], cmds["cargo_check"]
+assert "cargo clippy --locked -p k2-daemon --lib --test it_compute --no-deps -- -D warnings" in cmds["cargo_clippy"], cmds["cargo_clippy"]
+assert "cargo clippy --locked -p k5-cli --all-targets --no-deps -- -D warnings" in cmds["cargo_clippy"], cmds["cargo_clippy"]
+assert all("RUSTFLAGS=" not in c for c in cmds["cargo_clippy"]), cmds["cargo_clippy"]
 assert "cargo nextest run --locked -p k2-daemon --lib --test it_compute" in cmds["cargo_nextest"], cmds["cargo_nextest"]
 assert "cargo nextest run --locked -p k5-cli --lib --test msg_parity" in cmds["cargo_nextest"], cmds["cargo_nextest"]
-assert "cargo nextest run --locked -p k5-cli --test help_native" in cmds["cargo_nextest"], cmds["cargo_nextest"]
+assert "bash tests/cli/help_native.sh" in cmds["shell_tests"], cmds["shell_tests"]
+assert not any("--test help_native" in c for c in cmds["cargo_nextest"]), cmds["cargo_nextest"]
 assert cmds["vitest"] == "npx vitest run src/renderer/components/Foo.test.tsx", cmds["vitest"]
 assert cmds["typecheck"] == "npx tsc -p tsconfig.web.json --noEmit", cmds["typecheck"]
 PY

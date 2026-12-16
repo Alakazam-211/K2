@@ -184,7 +184,7 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     let backs = read_back(Some(&v), &sys_dir).expect("read back");
     assert_eq!(backs.len(), 3);
     assert!(backs.iter().all(|x| !is_back(&b.ctx, &b.user, x)), "every path changed");
-    assert!(backs.iter().all(|x| is_as_left(&b.ctx, &b.user, x)), "every path as the move left it");
+    assert!(backs.iter().all(|x| is_as_left(&b.ctx, &b.user, x, &b.ub("k5-cli"))), "every path as the move left it");
     let stage = b.dir.join("stage");
     std::fs::create_dir(&stage).expect("mkdir");
     std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -194,7 +194,7 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     std::fs::remove_file(b.ub(K2_NAME)).expect("rm");
     std::os::unix::fs::symlink(&elsewhere, b.ub(K2_NAME)).expect("repoint");
     for x in &backs {
-        let (line, back) = restore(&b.ctx, &b.user, &stage, x).expect("restore");
+        let (line, back) = restore(&b.ctx, &b.user, &stage, x, &b.ub("k5-cli")).expect("restore");
         if x.path == b.ub(K2_NAME) {
             assert!(!back && line.contains("changed after the move"), "{line}");
         } else {
@@ -204,11 +204,13 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     assert_eq!(std::fs::read_link(b.ub(K2_NAME)).expect("still repointed"), elsewhere, "a link changed after the move is left");
     let mine: Vec<&Back> = backs.iter().filter(|x| x.path != b.ub(K2_NAME)).collect();
     assert!(mine.iter().all(|x| is_back(&b.ctx, &b.user, x)), "every other path is as it was");
-    // With it as the move left it, it goes back too (owner, group, mode).
+    // K5's daemon itself repoints its k2 alias at the k5 program beside it:
+    // that is the move's (K5's) link still, and it goes back too (owner,
+    // group, mode as before the move).
     std::fs::remove_file(b.ub(K2_NAME)).expect("rm");
-    std::os::unix::fs::symlink(&cmd, b.ub(K2_NAME)).expect("as left");
+    std::os::unix::fs::symlink(b.ub("k5-cli"), b.ub(K2_NAME)).expect("K5's alias link");
     let user_k2 = backs.iter().find(|x| x.path == b.ub(K2_NAME)).expect("entry");
-    let (line, back) = restore(&b.ctx, &b.user, &stage, user_k2).expect("restore");
+    let (line, back) = restore(&b.ctx, &b.user, &stage, user_k2, &b.ub("k5-cli")).expect("restore");
     assert!(back, "{line}");
     assert!(backs.iter().all(|x| is_back(&b.ctx, &b.user, x)), "every path is as it was");
     assert!(std::fs::symlink_metadata(&cmd).is_err(), "k5 was not there before");

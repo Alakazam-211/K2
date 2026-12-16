@@ -273,6 +273,9 @@ run_version() {
     mkdir -p "$ROOT/etc/systemd/system" "$ROOT/usr/local/bin" "$ROOT/usr/local/libexec" "$H/.local/bin" \
         "$SD" "$SHIMS" "$S/rt/run" "$S/rt/tmp" "$S/callerhome" "$S/agentshim"
     chmod 0700 "$S/rt/run"
+    # The daemons here refuse to find an agent's program on PATH (the test
+    # safeguard, K2_TEST_AGENT_SHIM_DIR): the terminal's bash is named.
+    ln -s "$(command -v bash)" "$S/agentshim/bash"
     make_shims
     echo "== K2 $v: a provisioned server running the real K2 $v =="
     cp "$d/bin/k2-daemon" "$d/bin/k5-cli" "$H/.local/bin/"

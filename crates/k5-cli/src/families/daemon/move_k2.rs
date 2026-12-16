@@ -2069,7 +2069,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     }
     let mut cmd_left: Vec<&Path> = Vec::new();
     for b in &cmd_todo {
-        let (line, back) = commands::restore(&ctx, &user, &scratch.0, b).map_err(|e| vec![e])?;
+        let (line, back) = commands::restore(&ctx, &user, &scratch.0, b, &k5_path).map_err(|e| vec![e])?;
         say(&line);
         if !back {
             cmd_left.push(&b.path);

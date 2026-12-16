@@ -584,12 +584,19 @@ pub(super) fn is_back(ctx: &Ctx, user: &User, b: &Back) -> bool {
     }
 }
 
-/// True when the path still holds exactly what the move left there (the
-/// link's target; the file's bytes by sha256, owner, group and mode).
-pub(super) fn is_as_left(ctx: &Ctx, user: &User, b: &Back) -> bool {
+/// True when the path still holds what the move left there (the link's
+/// target; the file's bytes by sha256, owner, group and mode), or, where
+/// the move left a link, a link K5 itself made after the move to `program`
+/// (the k5 program beside the unit's daemon: K5's daemon tends its `k2`
+/// alias in ~/.local/bin that way). Anything else was changed by someone,
+/// and the move back leaves it.
+pub(super) fn is_as_left(ctx: &Ctx, user: &User, b: &Back, program: &Path) -> bool {
     let Ok(m) = std::fs::symlink_metadata(&b.path) else { return false };
     match &b.left {
-        Left::Link(t) => m.file_type().is_symlink() && std::fs::read_link(&b.path).ok().as_ref() == Some(t),
+        Left::Link(t) => {
+            m.file_type().is_symlink()
+                && std::fs::read_link(&b.path).ok().is_some_and(|now| now == *t || b.path.parent().is_some_and(|dir| is_program_link(dir, &now, program)))
+        }
         Left::File { sha256, uid, gid, mode } => {
             m.is_file()
                 && m.uid() == *uid
@@ -603,9 +610,9 @@ pub(super) fn is_as_left(ctx: &Ctx, user: &User, b: &Back) -> bool {
 /// Puts one path back: the line to say, and whether it is back (`false`
 /// for a path someone changed after the move: it is left as it is, and
 /// said, never removed or overwritten).
-pub(super) fn restore(ctx: &Ctx, user: &User, stage_dir: &Path, b: &Back) -> Result<(String, bool), String> {
+pub(super) fn restore(ctx: &Ctx, user: &User, stage_dir: &Path, b: &Back, program: &Path) -> Result<(String, bool), String> {
     let shown = b.path.display().to_string();
-    if !is_as_left(ctx, user, b) {
+    if !is_as_left(ctx, user, b, program) {
         let left = match &b.left {
             Left::Link(t) => format!("a link to {}", t.display()),
             Left::File { .. } => format!("{PRODUCT}'s {CLI} CLI as the move wrote it"),

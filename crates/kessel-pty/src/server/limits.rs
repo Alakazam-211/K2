@@ -6,9 +6,9 @@
 //!
 //! | Budget | Refusal |
 //! |---|---|
-//! | sessions (running and exited-unacked) | `spawn` → `too_many_sessions` |
+//! | sessions (running, exited-unacked, and terminals still held after an acknowledged exit) | `spawn` → `too_many_sessions` |
 //! | the whole `list` reply fits in one frame | `spawn` / `update_meta` → `list_full` |
-//! | named held fds | `hold_fd` / `hold_unix_listener` → `too_many_held` |
+//! | named held fds | `hold_fd` / `hold_unix_listener` → `too_many_held`; a `pty:` name is the host's own (`reserved_name`) |
 //! | connections | accepted and closed at once |
 //! | pending input per session | the data connection is not read (backpressure) |
 //! | bytes in all rings | the largest ring loses its oldest bytes (an `overrun` for a stream behind) |
@@ -59,12 +59,16 @@ impl Default for Limits {
             max_conns: 1024 + 64,
             max_input: 1 << 20,
             ring_total: TOTAL_CAP,
-            max_held: 256,
+            // One listener per session and a few more.
+            max_held: 1024 + 64,
             list_budget: proto::MAX_FRAME - (64 << 10),
             hello_timeout_ms: 10_000,
         }
     }
 }
+
+/// The fewest connections a host may be configured for.
+pub const MIN_CONNS: usize = 4;
 
 impl Limits {
     /// Check that every budget can hold at least one of its unit (a host
@@ -90,6 +94,16 @@ impl Limits {
         }
         if self.hello_timeout_ms == 0 {
             return Err("hello_timeout_ms must be at least 1".into());
+        }
+        // An upgrade's new image reads at most this much pending input per
+        // session; a larger budget could queue a state it can't resume.
+        if self.max_input > super::input::MAX_INPUT_LIMIT {
+            return Err(format!("max_input must be at most {} bytes", super::input::MAX_INPUT_LIMIT));
+        }
+        // An owner, a data stream and a takeover (or a stalled handshake)
+        // must always fit.
+        if self.max_conns < MIN_CONNS {
+            return Err(format!("max_conns must be at least {MIN_CONNS}"));
         }
         Ok(())
     }
@@ -138,8 +152,22 @@ impl Server {
         self.held.keys().filter(|n| !n.starts_with(&pty)).count()
     }
 
-    /// `None` when one more named fd fits (or `name` replaces one).
+    /// Sessions charged against `max_sessions`: every record, plus every
+    /// terminal still held for a session whose record was acknowledged
+    /// (it holds a PTY until `release_pty`).
+    pub(super) fn charged_sessions(&self) -> usize {
+        let pty = proto::held_pty_name("");
+        let orphan_holds = self.held.keys().filter_map(|n| n.strip_prefix(&pty)).filter(|sid| !self.sessions.contains_key(*sid)).count();
+        self.sessions.len() + orphan_holds
+    }
+
+    /// `None` when one more named fd fits (or `name` replaces one). A
+    /// `pty:` name is the host's own (held terminals): never the owner's to
+    /// hold, replace or release by name.
     pub(super) fn admit_held(&self, name: &str) -> Option<Reply> {
+        if name.starts_with(&proto::held_pty_name("")) {
+            return Some(err("reserved_name", "pty: names are the host's held terminals"));
+        }
         if self.held.contains_key(name) || self.named_held() < self.cfg.limits.max_held {
             return None;
         }
@@ -178,6 +206,9 @@ mod tests {
     fn the_defaults_are_valid_and_keep_a_list_in_one_frame() {
         let l = Limits::default();
         l.validate().unwrap();
+        // The largest input budget an upgrade can carry is allowed.
+        Limits { max_input: super::super::input::MAX_INPUT_LIMIT, ..l }.validate().unwrap();
+        assert!(l.max_held > l.max_sessions, "a listener per session fits");
         assert!(l.max_conns > l.max_sessions);
         assert!(l.list_budget < proto::MAX_FRAME);
         assert_eq!(l.ring_total, TOTAL_CAP);
@@ -192,6 +223,8 @@ mod tests {
             Limits { ring_total: 1, ..Limits::default() },
             Limits { list_budget: proto::MAX_FRAME, ..Limits::default() },
             Limits { hello_timeout_ms: 0, ..Limits::default() },
+            Limits { max_input: super::super::input::MAX_INPUT_LIMIT + 1, ..Limits::default() },
+            Limits { max_conns: MIN_CONNS - 1, ..Limits::default() },
         ] {
             assert!(bad.validate().is_err(), "{bad:?}");
         }

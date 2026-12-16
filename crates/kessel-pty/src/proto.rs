@@ -46,6 +46,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// Parse a ptyd version `MAJOR.MINOR.PATCH` (a `-suffix` or `+build` is
 /// ignored). `None` for anything else. Used for the owner's upgrade decision
 /// and the self-upgrade downgrade guard.
@@ -264,6 +268,11 @@ pub enum Request {
         sid: String,
         /// The first offset wanted.
         from: u64,
+        /// The owner epoch this stream is for (the owner's `welcome`). When
+        /// given, an attach for an epoch other than the current owner's is
+        /// refused (`stale_owner`). Absent (an older client): not checked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_epoch: Option<u64>,
     },
 }
 
@@ -331,6 +340,11 @@ pub enum Reply {
         proto: u32,
         /// Sessions the host keeps.
         sessions: usize,
+        /// For an owner: its epoch (each owner the host welcomes starts a
+        /// new one). Its data streams pass it in `attach`. Absent from an
+        /// older host and on data connections.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<u64>,
     },
     /// The handshake failed; the host closes the connection. Codes:
     /// `bad_mac`, `proto`, `busy`.
@@ -389,6 +403,10 @@ pub enum Reply {
         /// Additive.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         env_keys: Vec<String>,
+        /// Input bytes the host holds for all sessions, not yet written to
+        /// their PTYs (diagnostics). Additive.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        input_queued: u64,
     },
     /// The answer to `attach`; raw session bytes follow from `start`.
     Attached {

@@ -86,14 +86,15 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             let v = value()?;
             v.parse::<u64>().map_err(|_| format!("{flag}: {v:?} is not a number"))
         };
+        let size = |n: u64| usize::try_from(n).map_err(|_| format!("{flag}: {n} is too large"));
         match flag.as_str() {
             "--home" => o.home = Some(PathBuf::from(value()?)),
             "--orphan-secs" => o.orphan_secs = Some(number()?),
-            "--max-sessions" => o.limits.max_sessions = number()? as usize,
-            "--max-conns" => o.limits.max_conns = number()? as usize,
-            "--max-input-bytes" => o.limits.max_input = number()? as usize,
-            "--ring-total-bytes" => o.limits.ring_total = number()? as usize,
-            "--max-held" => o.limits.max_held = number()? as usize,
+            "--max-sessions" => o.limits.max_sessions = size(number()?)?,
+            "--max-conns" => o.limits.max_conns = size(number()?)?,
+            "--max-input-bytes" => o.limits.max_input = size(number()?)?,
+            "--ring-total-bytes" => o.limits.ring_total = size(number()?)?,
+            "--max-held" => o.limits.max_held = size(number()?)?,
             "--hello-timeout-ms" => o.limits.hello_timeout_ms = number()?,
             other => return Err(format!("unknown option {other:?}")),
         }

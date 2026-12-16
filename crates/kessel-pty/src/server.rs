@@ -18,6 +18,7 @@ use crate::spawn::{spawn, SpawnSpec};
 use crate::sys::{self, cvt, now_secs, set_cloexec, set_nonblocking};
 use limits::record_bound;
 
+mod input;
 mod limits;
 mod owner;
 mod upgrade;
@@ -237,6 +238,12 @@ struct Conn {
     /// When it was accepted (the handshake timeout counts from here, and
     /// for a data connection again from its handshake).
     since: Instant,
+    /// Input read from this data connection that its session had no room
+    /// for yet (see `server/input.rs`).
+    held_input: VecDeque<u8>,
+    /// The peer hung up while the connection couldn't be read: left out of
+    /// the poll set until its session has room.
+    hup_parked: bool,
 }
 
 impl Conn {
@@ -252,6 +259,8 @@ impl Conn {
             written: 0,
             rfds: VecDeque::new(),
             closing: false,
+            held_input: VecDeque::new(),
+            hup_parked: false,
         }
     }
 
@@ -537,13 +546,15 @@ impl Server {
             add(&mut fds, &mut slots, self.listener.as_raw_fd(), libc::POLLIN, Slot::Listener);
             add(&mut fds, &mut slots, self.sig_r.as_raw_fd(), libc::POLLIN, Slot::Signals);
             for (id, c) in &self.conns {
-                // Backpressure: a session whose input queue is full doesn't
-                // read its data connection until the child reads.
-                let full = match &c.kind {
-                    Kind::Data { sid: Some(sid), .. } => self.input_room(sid) == 0,
-                    _ => false,
-                };
-                let mut ev = if full { 0 } else { libc::POLLIN };
+                // Backpressure: a data connection whose session is full (or
+                // that holds bytes it couldn't pass on) isn't read until the
+                // child reads. A closing connection is never read: it only
+                // flushes what is queued for it.
+                let stalled = matches!(c.kind, Kind::Data { sid: Some(_), .. }) && self.read_room(*id) == 0;
+                if stalled && c.hup_parked {
+                    continue;
+                }
+                let mut ev = if stalled || c.closing { 0 } else { libc::POLLIN };
                 if !c.wbuf.is_empty() || self.stream_pending(*id) {
                     ev |= libc::POLLOUT;
                 }
@@ -579,6 +590,12 @@ impl Server {
                     Slot::Listener => self.accept_all(),
                     Slot::Signals => self.on_signals(),
                     Slot::Conn(id) => {
+                        let closing = self.conns.get(&id).is_some_and(|c| c.closing);
+                        if closing && re & (libc::POLLHUP | libc::POLLERR) != 0 {
+                            // Its peer is gone: nothing left to flush to.
+                            self.drop_conn(id);
+                            continue;
+                        }
                         if re & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
                             self.conn_readable(id, re & (libc::POLLHUP | libc::POLLERR) != 0);
                         }
@@ -598,6 +615,7 @@ impl Server {
                 }
             }
             self.flush_streams();
+            self.pump_all_input();
             self.timers();
             self.reap_closed_conns();
         }
@@ -692,17 +710,23 @@ impl Server {
     }
 
     /// Read what a connection sent. An attached data connection is read
-    /// only as far as its session's input queue has room, unless the peer
-    /// hung up (`hup`): then what it sent before closing is taken, bounded
-    /// by the socket's own buffer.
+    /// only as far as its session has room (`server/input.rs`); a closing
+    /// connection is not read at all. `hup`: the peer hung up.
     fn conn_readable(&mut self, id: u64, hup: bool) {
         let mut buf = [0u8; READ_CHUNK];
         loop {
-            let want = match self.conns.get(&id).map(|c| &c.kind) {
-                Some(Kind::Data { sid: Some(sid), .. }) if !hup => self.input_room(sid).min(READ_CHUNK),
-                _ => READ_CHUNK,
-            };
+            let Some(c) = self.conns.get(&id) else { return };
+            if c.closing {
+                return;
+            }
+            let attached = matches!(c.kind, Kind::Data { sid: Some(_), .. });
+            let want = self.read_room(id);
             if want == 0 {
+                if hup {
+                    if let Some(c) = self.conns.get_mut(&id) {
+                        c.hup_parked = true;
+                    }
+                }
                 return;
             }
             let Some(c) = self.conns.get_mut(&id) else { return };
@@ -713,16 +737,11 @@ impl Server {
                 }
                 Ok((n, fds)) => {
                     c.rfds.extend(fds);
-                    let attached = match &c.kind {
-                        Kind::Data { sid: Some(sid), .. } => Some(sid.clone()),
-                        _ => None,
-                    };
-                    match attached {
-                        Some(sid) => self.input_to(&sid, id, &buf[..n]),
-                        None => {
-                            c.dec.push(&buf[..n]);
-                            self.process_frames(id);
-                        }
+                    if attached {
+                        self.take_input(id, &buf[..n]);
+                    } else {
+                        c.dec.push(&buf[..n]);
+                        self.process_frames(id);
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return,
@@ -733,21 +752,6 @@ impl Server {
                 }
             }
         }
-    }
-
-    fn input_to(&mut self, sid: &str, conn: u64, bytes: &[u8]) {
-        // A data connection from before the current owner never writes
-        // (it is being closed; this is the backstop).
-        let current = matches!(self.conns.get(&conn).map(|c| &c.kind), Some(Kind::Data { epoch, .. }) if *epoch == self.owner_epoch);
-        if !current {
-            return;
-        }
-        if let Some(s) = self.sessions.get_mut(sid) {
-            if s.stream == Some(conn) && s.running() && s.master.is_some() {
-                s.input.extend(bytes);
-            }
-        }
-        self.master_writable(sid);
     }
 
     fn conn_writable(&mut self, id: u64) {
@@ -857,14 +861,17 @@ impl Server {
     fn process_frames(&mut self, id: u64) {
         loop {
             let Some(c) = self.conns.get_mut(&id) else { return };
+            // A closing connection (an evicted owner, a refused hello) is
+            // never served again.
+            if c.closing {
+                return;
+            }
             if matches!(c.kind, Kind::Data { sid: Some(_), .. }) {
-                // Bytes after `attach` in the same read are raw input.
+                // Bytes after `attach` in the same read are raw input, held
+                // to the session's budget like any other.
                 let rest = c.dec.take_rest();
-                if let Kind::Data { sid: Some(sid), .. } = &c.kind {
-                    let sid = sid.clone();
-                    if !rest.is_empty() {
-                        self.input_to(&sid, id, &rest);
-                    }
+                if !rest.is_empty() {
+                    self.take_input(id, &rest);
                 }
                 return;
             }
@@ -916,15 +923,18 @@ impl Server {
                 c.queue(None, Reply::Refused { code: "proto".into(), detail: "expected hello".into() });
                 c.closing = true;
             }
-            (Kind::Data { sid: None, epoch }, Request::Attach { sid, from }) => {
+            (Kind::Data { sid: None, epoch }, Request::Attach { sid, from, owner_epoch }) => {
                 let epoch = *epoch;
-                self.on_attach(id, frame.id, sid, from, epoch)
+                self.on_attach(id, frame.id, sid, from, epoch, owner_epoch)
             }
             (Kind::Data { .. }, _) => self.reply(id, frame.id, err("data_connection", "only attach is allowed")),
             (Kind::Owner, Request::Hello { .. }) | (Kind::Owner, Request::Attach { .. }) => {
                 self.reply(id, frame.id, err("bad_request", "not on an owner connection"))
             }
-            (Kind::Owner, body) => self.on_request(id, frame.id, body),
+            // Only the current owner is served: an evicted one is closing,
+            // and this is the backstop.
+            (Kind::Owner, body) if self.owner == Some(id) => self.on_request(id, frame.id, body),
+            (Kind::Owner, _) => {}
         }
     }
 
@@ -964,7 +974,7 @@ impl Server {
                 let n = self.sessions.len();
                 let c = self.conns.get_mut(&id).unwrap();
                 c.kind = Kind::Owner;
-                c.queue(None, Reply::Welcome { proto, sessions: n });
+                c.queue(None, Reply::Welcome { proto, sessions: n, epoch: Some(self.owner_epoch) });
                 if let Some(left) = warn {
                     c.queue(None, Reply::OrphanWarning { seconds_left: left });
                 }
@@ -976,7 +986,7 @@ impl Server {
                 let c = self.conns.get_mut(&id).unwrap();
                 c.kind = Kind::Data { sid: None, epoch };
                 c.since = Instant::now();
-                c.queue(None, Reply::Welcome { proto, sessions: n });
+                c.queue(None, Reply::Welcome { proto, sessions: n, epoch: None });
             }
         }
     }
@@ -994,8 +1004,8 @@ impl Server {
         }
     }
 
-    fn on_attach(&mut self, id: u64, rid: Option<u64>, sid: String, from: u64, epoch: u64) {
-        if epoch != self.owner_epoch {
+    fn on_attach(&mut self, id: u64, rid: Option<u64>, sid: String, from: u64, epoch: u64, owner_epoch: Option<u64>) {
+        if epoch != self.owner_epoch || owner_epoch.is_some_and(|e| e != self.owner_epoch) {
             return self.reply(id, rid, err("stale_owner", "a newer owner connected"));
         }
         let Some(s) = self.sessions.get_mut(&sid) else {
@@ -1177,6 +1187,9 @@ impl Server {
                 Some(Err(e)) => self.reply(id, rid, err("dup_failed", &e.kind().to_string())),
                 None => self.reply(id, rid, err("unknown", "")),
             },
+            Request::ReleaseFd { name } if name.starts_with(&proto::held_pty_name("")) => {
+                self.reply(id, rid, err("reserved_name", "release a held terminal with release_pty"));
+            }
             Request::ReleaseFd { name } => {
                 if let Some(h) = self.held.remove(&name) {
                     if let Some(p) = h.unlink {
@@ -1211,7 +1224,8 @@ impl Server {
                 let dumpable = None;
                 let mut env_keys: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
                 env_keys.sort();
-                self.reply(id, rid, Reply::Pong { sessions: n, owner_since: since, dumpable, env_keys });
+                let input_queued = self.input_queued();
+                self.reply(id, rid, Reply::Pong { sessions: n, owner_since: since, dumpable, env_keys, input_queued });
             }
             Request::Hello { .. } | Request::Attach { .. } => unreachable!("filtered by handle_frame"),
         }
@@ -1242,7 +1256,7 @@ impl Server {
         if meta_too_big(&meta) {
             return err("meta_too_large", "");
         }
-        if self.sessions.len() >= self.cfg.limits.max_sessions {
+        if self.charged_sessions() >= self.cfg.limits.max_sessions {
             return err("too_many_sessions", &self.cfg.limits.max_sessions.to_string());
         }
         let list_bound = record_bound(&sid, &meta);

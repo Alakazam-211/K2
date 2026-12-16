@@ -222,12 +222,15 @@ impl Server {
             _ => return fail(self, format!("unparsable version {to_version:?}")),
         }
         // Input the owner already wrote to a data stream is part of the
-        // state (it would otherwise die with the socket).
-        let data: Vec<u64> = self.conns.iter().filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_), .. })).map(|(i, _)| *i).collect();
-        for c in data {
-            // All of it, as if the peer had hung up: it dies with the
-            // socket otherwise (bounded by the socket's buffer).
-            self.conn_readable(c, true);
+        // state, within the budget; input that can't be taken yet would
+        // die with the socket, so the upgrade waits for it.
+        if self.input_pending_for_upgrade() {
+            return fail(self, "busy: input pending (a child isn't reading its input)".into());
+        }
+        // The new image must be able to read the state back, or every
+        // session is lost after the exec: check before answering.
+        if let Err(e) = self.state_resumable() {
+            return fail(self, format!("state: {e}"));
         }
         let prep = match self.prepare_exec(&exe, to_version, verified) {
             Ok(p) => p,
@@ -300,8 +303,16 @@ impl Server {
         }
     }
 
-    fn write_state(&self) -> io::Result<OwnedFd> {
-        let mut f = std::fs::File::from(state_file(&self.cfg.paths.dir, self.cfg.paths.names.program)?);
+    /// Whether a new image (with this build's reader) can read the state
+    /// this host would hand over.
+    fn state_resumable(&self) -> Result<(), String> {
+        let sizes: Vec<(usize, usize, usize)> = self.sessions.values().map(|s| (s.ring.cap(), s.ring.len(), s.input.len())).collect();
+        let header = serde_json::to_vec(&self.state_header().1).map_err(|e| e.to_string())?.len() as u64;
+        state_fits(&sizes, header)
+    }
+
+    /// The state's header (sessions in id order) and that order.
+    fn state_header(&self) -> (Vec<&String>, State) {
         let mut sids: Vec<&String> = self.sessions.keys().collect();
         sids.sort();
         let sessions = sids
@@ -343,6 +354,12 @@ impl Server {
             held,
             limits: Some(self.cfg.limits),
         };
+        (sids, st)
+    }
+
+    fn write_state(&self) -> io::Result<OwnedFd> {
+        let mut f = std::fs::File::from(state_file(&self.cfg.paths.dir, self.cfg.paths.names.program)?);
+        let (sids, st) = self.state_header();
         let hdr = serde_json::to_vec(&st).map_err(io::Error::other)?;
         {
             let mut w = BufWriter::with_capacity(1 << 20, &mut f);
@@ -512,6 +529,25 @@ fn take_inherited(fd: RawFd) -> io::Result<OwnedFd> {
 
 type Payload = Vec<(Vec<u8>, Vec<u8>)>;
 
+/// What [`read_state`] accepts: each session's ring within its cap and
+/// [`crate::ring::MAX_RING`], its pending input within
+/// [`super::input::MAX_INPUT_LIMIT`], and the header within its cap.
+/// `sizes`: (ring cap, ring bytes, input bytes) per session.
+fn state_fits(sizes: &[(usize, usize, usize)], header: u64) -> Result<(), String> {
+    if header > MAX_HEADER {
+        return Err(format!("a header of {header} bytes (at most {MAX_HEADER})"));
+    }
+    for (i, (cap, ring, input)) in sizes.iter().enumerate() {
+        if ring > cap || *cap > crate::ring::MAX_RING {
+            return Err(format!("session {i}: ring {ring} of {cap}"));
+        }
+        if *input > super::input::MAX_INPUT_LIMIT {
+            return Err(format!("session {i}: {input} bytes of pending input (at most {})", super::input::MAX_INPUT_LIMIT));
+        }
+    }
+    Ok(())
+}
+
 fn read_state(fd: OwnedFd, names: &Names) -> io::Result<(State, Payload)> {
     let bad = |m: String| io::Error::new(io::ErrorKind::InvalidData, m);
     let mut f = std::fs::File::from(fd);
@@ -536,7 +572,7 @@ fn read_state(fd: OwnedFd, names: &Names) -> io::Result<(State, Payload)> {
     }
     let mut payload = Vec::with_capacity(st.sessions.len());
     for s in &st.sessions {
-        if s.ring_len > s.ring_cap || s.ring_cap > crate::ring::MAX_RING || s.input_len > CTRL_WBUF_MAX {
+        if state_fits(&[(s.ring_cap, s.ring_len, s.input_len)], len).is_err() {
             return Err(bad(format!("session {} sizes", s.sid)));
         }
         let mut ring = vec![0u8; s.ring_len];
@@ -650,6 +686,20 @@ fn resume_server(mut cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The writer checks the same bounds the reader enforces, at and past
+    /// each boundary, so an upgrade is refused before the exec rather than
+    /// failing after it.
+    #[test]
+    fn a_state_the_reader_would_refuse_is_refused_before_the_exec() {
+        let max_in = super::super::input::MAX_INPUT_LIMIT;
+        let ring = crate::ring::MAX_RING;
+        assert!(state_fits(&[(ring, ring, max_in)], MAX_HEADER).is_ok());
+        assert!(state_fits(&[(ring, ring, max_in + 1)], 10).is_err());
+        assert!(state_fits(&[(ring + 1, 0, 0)], 10).is_err());
+        assert!(state_fits(&[(100, 101, 0)], 10).is_err());
+        assert!(state_fits(&[], MAX_HEADER + 1).is_err());
+    }
 
     #[test]
     fn selftest_reply_accepts_only_this_format() {

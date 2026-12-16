@@ -430,7 +430,7 @@ describe('autoPairWithHost', () => {
     // Remote must still be a signed-in address-book host (rpm.k2.dev).
     installFetch({ localPeers: [], remotePeers: [], localSubdomain: '' })
     await expect(autoPairWithHost('rpm.k2.dev')).rejects.toThrow(
-      /no K2 Connect tunnel|purchased <subdomain>\.k2\.dev/i,
+      /has no server handle|own server handle \(<name>\.k2\.dev\)/i,
     )
   })
 
@@ -707,7 +707,7 @@ describe('addRemoteConnection reverse row', () => {
     // (not "pair forward, skip reverse").
     installFetch({ localPeers: [], remotePeers: [], localSubdomain: '' })
     await expect(addRemoteConnection('/Users/me/corvina', 'ai@rpm.k2.dev')).rejects.toThrow(
-      /no K2 Connect tunnel|purchased <subdomain>\.k2\.dev/i,
+      /has no server handle|own server handle \(<name>\.k2\.dev\)/i,
     )
   })
 

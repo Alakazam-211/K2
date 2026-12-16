@@ -34,8 +34,8 @@ export const PHONE_NEEDS_ATTR = 'data-pair-needs'
  *  product's. */
 export const GUIDE_PHONE_COPY = {
   tunnelOff:
-    'Your phone reaches this server through its tunnel, which is off. Open Tunnel and turn it on, then choose Connect your phone again.',
-  tunnelOffMember: 'Your phone reaches this server through its tunnel, which is off. Ask an Owner or Admin to turn it on.',
+    'Your phone reaches this server at its server handle, and its connection is off. Open Server handle and turn it on, then choose Connect your phone again.',
+  tunnelOffMember: 'Your phone reaches this server at its server handle, and its connection is off. Ask an Owner or Admin to turn it on.',
   pair: 'A one-time code signs your phone in to this server. Choose Pair a phone to make one.',
   pairPassword: 'A one-time code signs your phone in to this server. Type your password, then choose Pair a phone.',
   code: `Scan this with your phone’s camera, or type the code in the ${PRODUCT_NAME} app.`,

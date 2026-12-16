@@ -60,12 +60,12 @@ describe('Settings → K2 Companion', () => {
     expect(document.body.textContent).not.toMatch(/daemon|one tunnel, both clients/)
   })
 
-  it('with the tunnel off says a phone can’t reach it and opens Tunnel', async () => {
+  it('with the connection off says a phone can’t reach it and opens Server handle', async () => {
     tunnel = { status: 200, body: STOPPED }
     render(<CompanionSection />)
     await waitFor(() => expect(within(statusCard()).getByText('Not reachable from a phone')).toBeTruthy())
-    expect(statusCard().textContent).toContain('which is off')
-    fireEvent.click(within(statusCard()).getByRole('button', { name: 'Open Tunnel' }))
+    expect(statusCard().textContent).toContain('its connection is off')
+    fireEvent.click(within(statusCard()).getByRole('button', { name: 'Open Server handle' }))
     expect(setSection).toHaveBeenCalledWith('k2-connect')
   })
 
@@ -76,8 +76,8 @@ describe('Settings → K2 Companion', () => {
     await screen.findByText('Not reachable from a phone')
     expect(off()).toBeNull()
     act(() => setLocalFlag(TOURS_SWITCH_KEY, true))
-    expect(off()!.contains(screen.getByRole('button', { name: 'Open Tunnel' }))).toBe(true)
-    expect(screen.getByRole('button', { name: 'Open Tunnel' }).getAttribute('data-tour')).toBe('phone-open-tunnel')
+    expect(off()!.contains(screen.getByRole('button', { name: 'Open Server handle' }))).toBe(true)
+    expect(screen.getByRole('button', { name: 'Open Server handle' }).getAttribute('data-tour')).toBe('phone-open-tunnel')
     cleanup()
     tunnel = { status: 200, body: RUNNING }
     render(<CompanionSection />)

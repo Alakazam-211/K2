@@ -1214,7 +1214,7 @@ function ActiveHostPeersPanel({
               }
             >
               Connect agents across servers may be off there, or you may not be its owner or an admin. To turn it on,
-              open {isAirgap() ? 'Servers' : 'Tunnel'} while you’re using this server.
+              open {isAirgap() ? 'Servers' : 'Server handle'} while you’re using this server.
             </SettingsLoadState>
           ) : peers.length === 0 ? (
             <SettingsLoadState kind="empty" title="No paired servers yet">
@@ -1850,10 +1850,10 @@ function HostTile({
             id: 'pair',
             label: pairBusy ? 'Pairing…' : peerPaired === 'checking' ? 'Checking…' : 'Pair',
             disabled: pairBusy || reconnecting || federation === 'off',
-            hint: federation === 'off' ? `First turn on Connect agents across servers (in Tunnel) on ${peerSide} and on this server` : undefined,
+            hint: federation === 'off' ? `First turn on Connect agents across servers (in Server handle → Policies) on ${peerSide} and on this server` : undefined,
             title:
               federation === 'off'
-                ? `First turn on Connect agents across servers (in Tunnel) on ${peerSide} and on this server`
+                ? `First turn on Connect agents across servers (in Server handle → Policies) on ${peerSide} and on this server`
                 : `Let ${peerSide} and this server trust each other, so their agents can work together`,
             onSelect: () => void doPairPeer(),
           }
@@ -2058,7 +2058,7 @@ function HostTile({
       {pairMsg && !pairMsg.ok && (
         <ProblemNote
           what={`Couldn’t pair with ${label}.`}
-          next="Both servers need Connect agents across servers turned on (in Tunnel). Try again once they do."
+          next="Both servers need Connect agents across servers turned on (in Server handle → Policies). Try again once they do."
           detail={pairMsg.text}
         />
       )}

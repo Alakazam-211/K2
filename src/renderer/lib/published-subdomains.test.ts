@@ -324,7 +324,7 @@ describe('controlPlaneErrorMessage (cli/k2 table)', () => {
     )
     expect(controlPlaneErrorMessage(404, { error: 'not_found' })).toBe('No such subdomain.')
     expect(controlPlaneErrorMessage(401, { error: 'invalid_token' })).toBe(
-      'Tunnel token rejected — re-select your subdomain in Settings -> K2 Connect to refresh it.',
+      "This server's token was refused. Choose its handle again in Settings → Server handle to refresh it.",
     )
   })
 
@@ -342,7 +342,7 @@ describe('controlPlaneErrorMessage (cli/k2 table)', () => {
   })
 
   it('falls back like the CLI', () => {
-    expect(controlPlaneErrorMessage(401, {})).toBe('Unauthorized — your tunnel token is missing or expired.')
+    expect(controlPlaneErrorMessage(401, {})).toBe('This server’s token is missing or expired. Choose its handle again in Settings → Server handle.')
     expect(controlPlaneErrorMessage(400, { error: 'reserved_label', detail: 'skin needs loopback' })).toBe(
       'Control plane error (reserved_label): skin needs loopback',
     )

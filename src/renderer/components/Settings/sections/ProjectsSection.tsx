@@ -2256,7 +2256,7 @@ export function DnsManageToggle({
           {!enabled && globalAllow && !readOnly && (
             <div className="type-hint text-[var(--color-status-warn-text)] mt-1 leading-relaxed">
               Currently allowed anyway: &ldquo;Agents can change DNS records&rdquo; (Settings →
-              Tunnel → Policies) is on for every workspace.
+              Server handle → Policies) is on for every workspace.
             </div>
           )}
       <SaveError state={save.state} />
@@ -3505,7 +3505,7 @@ export function AgentsCreateConnectionsToggle({
           {!enabled && globalAllow && !readOnly && (
             <div className="type-hint text-[var(--color-status-warn-text)] mt-1 leading-relaxed">
               Currently allowed anyway: &ldquo;Agents can add connections&rdquo; (Settings →
-              Tunnel → Policies) is on for every workspace.
+              Server handle → Policies) is on for every workspace.
             </div>
           )}
       <SaveError state={save.state} />

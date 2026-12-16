@@ -63,7 +63,7 @@ describe('Email Reader Log', () => {
     fireEvent.click(within(screen.getByTestId('reader-log-row-7')).getByRole('button'))
     const d = screen.getByTestId('reader-log-details-7').textContent ?? ''
     expect(d).toContain('ann, Admin')
-    expect(d).toContain('The internet, through the tunnel (203.0.113.5)')
+    expect(d).toContain('The internet, through the relay (203.0.113.5)')
     expect(d).toContain('Allowed')
     fireEvent.click(within(screen.getByTestId('reader-log-row-8')).getByRole('button'))
     const r = screen.getByTestId('reader-log-details-8').textContent ?? ''

@@ -188,7 +188,7 @@ export function AddPersonDialog({
           <ol className={`${MUTED} list-decimal pl-5 space-y-0.5`}>
             <li>In {PRODUCT_NAME} on their computer or phone, they add a server{serverAddress ? ' with the address above' : ''}.</li>
             {serverAddress ? null : (
-              <li>This server has no internet address yet: turn on Settings → Tunnel, or give them its address on your network.</li>
+              <li>This server has no server handle yet: set one up in Settings → Server handle, or give them its address on your network.</li>
             )}
             <li>They sign in with this username and password.</li>
             {added.temporary ? <li>{PRODUCT_NAME} then asks them to choose their own password.</li> : null}

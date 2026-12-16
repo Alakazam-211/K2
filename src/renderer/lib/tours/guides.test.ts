@@ -84,10 +84,10 @@ describe('Link your subdomain', () => {
       ['address', 'tunnel-address'],
     ])
     expect(GUIDE_TUNNEL_COPY.signIn).toBe(
-      `Your phone and other people reach this server at an address you buy at ${ACCOUNT_SITE}. If you have one, sign in to choose it. If not, buy one there first.`,
+      `Your phone, other people and agents reach this server at a server handle you get at ${ACCOUNT_SITE}. If you have one, sign in to choose it. If not, get one there first.`,
     )
     expect(GUIDE_TUNNEL_COPY.address).toBe(
-      'Choose the address this server uses. Your phone and other people reach the server there once the tunnel is on.',
+      'Choose this server’s handle. Your phone, other people and agents reach the server there once its connection is on.',
     )
     expect(tour.steps[0].advance).not.toBe('next')
     expect(tour.steps[1].advance).toBe('next')
@@ -177,7 +177,7 @@ describe('Connect your phone', () => {
     expect(calls).toEqual([])
   })
 
-  it.each(['owner', 'admin'] as const)('the tunnel is off: an %s is taken to Open Tunnel, and the guide ends there', async (role) => {
+  it.each(['owner', 'admin'] as const)('the tunnel is off: an %s is taken to Open Server handle, and the guide ends there', async (role) => {
     h.role = role
     off()
     anchor('phone-pair')
@@ -185,7 +185,7 @@ describe('Connect your phone', () => {
     expect(steps()).toEqual(['tunnel-off'])
     expect(currentTourStep()).toMatchObject({ target: 'phone-open-tunnel', advance: 'click' })
     expect(words()).toBe(
-      'Your phone reaches this server through its tunnel, which is off. Open Tunnel and turn it on, then choose Connect your phone again.',
+      'Your phone reaches this server at its server handle, and its connection is off. Open Server handle and turn it on, then choose Connect your phone again.',
     )
     document.querySelector<HTMLElement>('[data-tour="phone-open-tunnel"]')!.click()
     await vi.advanceTimersByTimeAsync(50)
@@ -198,7 +198,7 @@ describe('Connect your phone', () => {
     expect(await startPhoneGuide()).toBe(true)
     expect(steps()).toEqual(['tunnel-off-member'])
     expect(currentTourStep()).toMatchObject({ target: 'phone-tunnel-off', advance: 'next' })
-    expect(words()).toBe('Your phone reaches this server through its tunnel, which is off. Ask an Owner or Admin to turn it on.')
+    expect(words()).toBe('Your phone reaches this server at its server handle, and its connection is off. Ask an Owner or Admin to turn it on.')
   })
 
   it('waits until the page has read the tunnel, whichever part draws first', async () => {

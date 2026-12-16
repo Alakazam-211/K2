@@ -100,7 +100,7 @@ describe('Connected Servers row actions', () => {
     await menuLabels()
     const pair = screen.getAllByRole('menuitem')[0]
     expect(pair.getAttribute('aria-disabled')).toBe('true')
-    expect(pair.textContent).toContain('First turn on Connect agents across servers (in Tunnel) on this computer and on this server')
+    expect(pair.textContent).toContain('First turn on Connect agents across servers (in Server handle → Policies) on this computer and on this server')
   })
 
   it('signed out: Sign in is the button; only Edit and Remove are in the menu', async () => {

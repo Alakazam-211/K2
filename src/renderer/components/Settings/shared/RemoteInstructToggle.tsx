@@ -16,7 +16,7 @@ export const AGENT_SWITCH_ON_TEXT =
   'On: this agent is listed to connected servers and their agents can message it. People who log in here can always message it.'
 /** Shown under an OFF per-agent switch while the app master is on. */
 export const AGENT_SWITCH_OVERRIDE_TEXT =
-  'On anyway: "Let agents on other servers message every agent" (Settings → Tunnel) is on, so this agent is listed to connected servers and their agents can message it.'
+  'On anyway: "Let agents on other servers message every agent" (Settings → Server handle → Policies) is on, so this agent is listed to connected servers and their agents can message it.'
 
 // ── #67 per-agent "Let agents on other servers message this agent" ────
 // Internal name: remote-instruct (`projects.allow_remote_instruct`, written

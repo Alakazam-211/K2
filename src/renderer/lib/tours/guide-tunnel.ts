@@ -18,9 +18,9 @@ export const TUNNEL_ADDRESS_ANCHOR = 'tunnel-address'
 
 /** Every word the guide shows (purpose only; names from the brand). */
 export const GUIDE_TUNNEL_COPY = {
-  signIn: `Your phone and other people reach this server at an address you buy at ${ACCOUNT_SITE}. If you have one, sign in to choose it. If not, buy one there first.`,
+  signIn: `Your phone, other people and agents reach this server at a server handle you get at ${ACCOUNT_SITE}. If you have one, sign in to choose it. If not, get one there first.`,
   address:
-    'Choose the address this server uses. Your phone and other people reach the server there once the tunnel is on.',
+    'Choose this server’s handle. Your phone, other people and agents reach the server there once its connection is on.',
 } as const
 
 const ownerOnly = (ctx: TourContext): boolean => ctx.role === 'owner'

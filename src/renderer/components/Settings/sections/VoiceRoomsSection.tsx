@@ -430,7 +430,7 @@ export function VoiceRoomsSection({ joinMuted: joinMutedShown = true }: { joinMu
               hint={
                 <span data-testid="voice-rooms-media">
                   {status.mediaTier === 'tunnel'
-                    ? `Through ${PRODUCT_NAME}’s tunnel, so this server’s address isn’t published.`
+                    ? `Through ${PRODUCT_NAME}’s relay, so this server’s own IP address isn’t published.`
                     : 'Directly. This server’s public address is in DNS and in every join answer, so people in a call can see it.'}
                 </span>
               }

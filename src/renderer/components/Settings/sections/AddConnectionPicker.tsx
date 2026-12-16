@@ -301,7 +301,7 @@ export function AddConnectionPicker({
         status: hasQuery ? undefined : (
           <AgentListStatus
             marker="federation-off"
-            text={`Connect agents across servers is off on this server. Turn it on under ${isAirgap() ? 'Servers → Policies' : 'Tunnel → Policies'} to connect to agents on paired servers.`}
+            text={`Connect agents across servers is off on this server. Turn it on under ${isAirgap() ? 'Servers → Policies' : 'Server handle → Policies'} to connect to agents on paired servers.`}
           />
         ),
         rows: [],

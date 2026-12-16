@@ -186,7 +186,7 @@ export function emptyRosterNote(answered: boolean, server: string): string {
   if (!answered) {
     return `Couldn't reach ${server}: it's offline or unreachable, or no longer trusts this server. Try again later; Settings → ${PRODUCT_NAME} Server → Connections shows its pairing.`
   }
-  return 'No connectable agents on this server. On their side, turn on "Let agents on other servers message this agent" for an agent, or "Let agents on other servers message every agent" in Settings → Tunnel.'
+  return 'No connectable agents on this server. On their side, turn on "Let agents on other servers message this agent" for an agent, or "Let agents on other servers message every agent" in Settings → Server handle → Policies.'
 }
 
 /** A server's agents A to Z: name shown (workspace name, else handle),
@@ -938,7 +938,7 @@ export async function autoPairWithHost(
     const inner = e instanceof Error ? e.message : String(e)
     const lead = isAuthErr(inner)
       ? `You must be an owner or admin on this server to connect across servers.`
-      : `This server isn't ready for cross-server connections — enable ${PRODUCT_NAME} Connect federation in Settings.`
+      : `This server isn't ready for cross-server connections — turn on Connect agents across servers in Settings → Server handle → Policies.`
     throw new Error(`${lead} (${inner})`)
   })
   const remotePub = await getPubkeyFor(remoteC).catch((e: unknown) => {
@@ -959,9 +959,9 @@ export async function autoPairWithHost(
   // "buy a subdomain" copy when pairing over a saved http host:port.
   if (!localSub && !remoteIsLan && !localLanUrl) {
     throw new Error(
-      `Can't pair with "${host}": this server has no ${PRODUCT_NAME} Connect tunnel.\n\n` +
-        `Each paired server needs its own purchased <subdomain>${ZONE_SUFFIX} so the other can reach it. ` +
-        `Buy a subdomain at ${ACCOUNT_SITE}, bind it under Settings → Tunnel, ` +
+      `Can't pair with "${host}": this server has no server handle.\n\n` +
+        `Each paired server needs its own server handle (<name>${ZONE_SUFFIX}) so the other can reach it. ` +
+        `Get one at ${ACCOUNT_SITE}, choose it under Settings → Server handle, ` +
         `then try Pair again.`,
     )
   }

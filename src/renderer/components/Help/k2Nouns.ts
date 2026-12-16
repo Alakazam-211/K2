@@ -270,7 +270,7 @@ export const K2_NOUN_GROUPS: K2NounGroup[] = [
       { noun: 'cert', blurb: 'TLS certificates for attached hostnames.', example: `${CLI_NAME} cert list` },
       { noun: 'firewall', blurb: 'The ports this server serves publicly, who applies the list, and the App guard.', example: `${CLI_NAME} firewall` },
       { noun: 'front', blurb: `${PRODUCT_NAME}'s front on this box's port 443: passes each name, still encrypted, to its server (Linux).`, example: `${CLI_NAME} front status` },
-      { noun: 'tunnel', blurb: `The tunnel to your *${ZONE_SUFFIX} address.`, example: `${CLI_NAME} tunnel status` },
+      { noun: 'tunnel', blurb: `The connection behind this server's handle (*${ZONE_SUFFIX}): status, on and off.`, example: `${CLI_NAME} tunnel status` },
       { noun: 'connect', blurb: `Pair a ${ZONE} subdomain to this device (headless login).`, example: `${CLI_NAME} connect status` },
       { noun: 'remote', blurb: `Sign this computer out of another ${PRODUCT_NAME} server.`, example: `${CLI_NAME} remote logout --host <server>` },
       { noun: 'remote-session', blurb: 'Owner/admin remote shells behind grants.', example: `${CLI_NAME} remote-session status` },

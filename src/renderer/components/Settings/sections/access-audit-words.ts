@@ -390,7 +390,7 @@ export function routeWords(ingress: string): string {
   const ing = ingress.trim()
   if (ing === 'loopback') return 'this computer'
   if (ing === 'lan') return 'the local network'
-  if (ing === 'tunnel') return 'the tunnel'
+  if (ing === 'tunnel') return 'the relay'
   if (ing.startsWith('edge:')) return 'the web address'
   return ''
 }

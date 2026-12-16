@@ -146,7 +146,7 @@ export const CONTROL_PLANE_MESSAGES: Record<string, string> = {
   primary_undeletable: 'Your primary subdomain cannot be removed.',
   not_found: 'No such subdomain.',
   invalid_token:
-    `Tunnel token rejected — re-select your subdomain in Settings -> ${PRODUCT_NAME} Connect to refresh it.`,
+    "This server's token was refused. Choose its handle again in Settings → Server handle to refresh it.",
 }
 
 /** The daemon's answer when it has no such route (older daemon). */
@@ -168,7 +168,7 @@ export function controlPlaneErrorMessage(status: number, body: unknown): string 
   }
   const known = CONTROL_PLANE_MESSAGES[err]
   if (known) return detail ? `${known} (${detail})` : known
-  if (status === 401) return 'Unauthorized — your tunnel token is missing or expired.'
+  if (status === 401) return 'This server’s token is missing or expired. Choose its handle again in Settings → Server handle.'
   if (err) return `Control plane error (${err})${detail ? `: ${detail}` : ''}`
   const raw = typeof body === 'string' ? body.trim() : obj ? JSON.stringify(obj) : ''
   return `Control plane returned HTTP ${status}${raw ? `: ${raw.slice(0, 200)}` : ''}`

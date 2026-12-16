@@ -135,7 +135,7 @@ export function readerFromText(hint: string | null | undefined): string {
   const h = (hint ?? '').trim()
   if (!h) return 'Not recorded'
   const [door, ip] = h.split(/\s+/, 2)
-  const where = door === 'loopback' ? 'This computer' : door === 'lan' ? 'The local network' : door === 'tunnel' ? 'The internet, through the tunnel' : null
+  const where = door === 'loopback' ? 'This computer' : door === 'lan' ? 'The local network' : door === 'tunnel' ? 'The internet, through the relay' : null
   if (!where) return h
   return ip && ip !== '-' ? `${where} (${ip})` : where
 }

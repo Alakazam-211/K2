@@ -1806,7 +1806,7 @@ function EnableSheet({
                 {phase.kind === 'loading' ? <p className="type-hint text-[var(--color-text-secondary)]">Reading your servers…</p> : null}
                 {phase.kind === 'signed_out' ? (
                   <p className="type-hint text-[var(--color-text-secondary)]">
-                    Sign in to your {ACCOUNT_NAME} account first, or use a pairing code. <SettingsLink to="k2-connect">Open Tunnel</SettingsLink>
+                    Sign in to your {ACCOUNT_NAME} account first, or use a pairing code. <SettingsLink to="k2-connect">Open Server handle</SettingsLink>
                   </p>
                 ) : null}
                 {phase.kind === 'list' ? (

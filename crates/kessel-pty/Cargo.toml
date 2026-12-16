@@ -13,11 +13,10 @@ keywords = ["pty", "terminal", "session", "daemon", "unix"]
 categories = ["command-line-interface", "os::unix-apis"]
 authors = ["Alakazam Labs"]
 documentation = "https://docs.rs/kessel-pty"
-# The canonical public source is the Steward's call at handoff; until then
-# the crate lives here.
+# Set to the public repository in the release preparation commit.
 repository = "https://github.com/Alakazam-211/K2"
 homepage = "https://github.com/Alakazam-211/K2/tree/main/crates/kessel-pty"
-# Publishing is the Kessel Steward's step, after its gate.
+# Not published from this repository yet.
 publish = false
 # What goes into the published .crate: the library, the host binary, the
 # examples, the README, the changelog and the licence files. `tests/` stays

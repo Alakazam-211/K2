@@ -621,7 +621,19 @@ pub(crate) fn address_session(
                     body: serde_json::json!({ "delivered": false, "reason": "agent_busy", "agentStatus": "permission" }).to_string(),
                 };
             }
-            live.write(bytes);
+            if let Err(refused) = live.try_write(bytes) {
+                use k2_core::terminal::daemon_pty::WriteRefused;
+                let (status, reason) = match refused {
+                    WriteRefused::Busy => ("409 Conflict", "input_full"),
+                    WriteRefused::Closed => ("409 Conflict", "session_ended"),
+                    WriteRefused::NotAllowed => ("403 Forbidden", "forbidden"),
+                };
+                return CliResponse {
+                    status,
+                    content_type: "application/json",
+                    body: serde_json::json!({ "delivered": false, "reason": reason }).to_string(),
+                };
+            }
         }
         // Audit: who, where, which session, how many bytes; never the text.
         log_debug!("[sandbox] live write actor={actor} workspace={slug} session={sid} bytes={n}");

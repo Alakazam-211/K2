@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -68,11 +68,24 @@ pub enum InputRefused {
 pub struct InputBudget {
     used: AtomicUsize,
     limit: usize,
+    /// The IO loop has ended: nothing is queued any more, and input is
+    /// refused as `Closed`.
+    closed: AtomicBool,
 }
 
 impl InputBudget {
     fn new(limit: usize) -> InputBudget {
-        InputBudget { used: AtomicUsize::new(0), limit }
+        InputBudget { used: AtomicUsize::new(0), limit, closed: AtomicBool::new(false) }
+    }
+
+    /// The loop ended: refuse from now on and hold nothing.
+    fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.used.store(0, Ordering::Release);
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
     }
 
     /// Take `n` bytes of credit, all or nothing.
@@ -98,8 +111,12 @@ impl InputBudget {
         }
     }
 
-    /// Credit in use (bytes queued plus message overhead).
+    /// Credit in use (bytes queued plus message overhead); 0 once the loop
+    /// ended.
     pub fn used(&self) -> usize {
+        if self.is_closed() {
+            return 0;
+        }
         self.used.load(Ordering::Acquire)
     }
 }
@@ -122,8 +139,12 @@ impl IoSender {
             IoMsg::Input(b) => b.len() + INPUT_MSG_OVERHEAD,
             IoMsg::Stop => 0,
         };
+        if charge > 0 && self.budget.is_closed() {
+            return Err(InputRefused::Closed);
+        }
         if charge > 0 && !self.budget.reserve(charge) {
-            return Err(InputRefused::Full);
+            // A loop that ended while we checked: say so, not "full".
+            return Err(if self.budget.is_closed() { InputRefused::Closed } else { InputRefused::Full });
         }
         if self.tx.send(msg).is_err() {
             self.budget.release(charge);
@@ -319,6 +340,17 @@ where
         l.run(stream)
     })?;
     Ok(PtydIo { sender, join: Mutex::new(Some(join)), reader_pos, replay_until })
+}
+
+/// However the loop ends (exit, stop, detach, a panic), the session's
+/// input budget closes: what was queued is dropped with the loop, and
+/// writers are told `Closed` instead of `Full` from then on.
+impl<L: EventListener> Drop for Loop<L> {
+    fn drop(&mut self) {
+        self.budget.close();
+        self.wq.clear();
+        while self.rx.try_recv().is_ok() {}
+    }
 }
 
 struct Loop<L: EventListener> {

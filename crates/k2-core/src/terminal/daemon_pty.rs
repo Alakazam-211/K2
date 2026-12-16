@@ -266,6 +266,20 @@ pub enum WriteRefused {
     Closed,
 }
 
+/// As an I/O error, for callers that report one: `Busy` is
+/// `WouldBlock` (try again later), `Closed` is `BrokenPipe`, `NotAllowed`
+/// is `PermissionDenied`. Nothing of the input was written in each case.
+impl From<WriteRefused> for std::io::Error {
+    fn from(r: WriteRefused) -> std::io::Error {
+        use std::io::{Error, ErrorKind};
+        match r {
+            WriteRefused::NotAllowed => Error::new(ErrorKind::PermissionDenied, "this login may not type into that session"),
+            WriteRefused::Busy => Error::new(ErrorKind::WouldBlock, "the session's input is full: its program isn't reading"),
+            WriteRefused::Closed => Error::new(ErrorKind::BrokenPipe, "the session's terminal has ended"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct DaemonEventListener {
     tx: broadcast::Sender<AlacEvent>,

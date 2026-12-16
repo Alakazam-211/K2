@@ -2087,6 +2087,16 @@ pub(crate) fn type_first_turn(session_id: &SessionId, payload: &str, ceiling: Du
 /// A signal another agent sent (the awareness bus), into a live session:
 /// the line, a short settle, then Enter, as ever; held while a prompt is
 /// open there.
+/// The reason a failed write reports: a full input (the program isn't
+/// reading) is a stalled terminal, anything else a gone one.
+fn write_failed(e: &std::io::Error) -> MsgReason {
+    if e.kind() == std::io::ErrorKind::WouldBlock {
+        MsgReason::PtyStalled
+    } else {
+        MsgReason::PtyDied
+    }
+}
+
 pub(crate) fn type_signal(live: &session_lookup::LiveSession, line: &str) -> Result<(), &'static str> {
     // 0357 off: as before 0.47.5, the line, 150 ms, Enter, with no look.
     if !hold_on(live) {
@@ -2096,7 +2106,7 @@ pub(crate) fn type_signal(live: &session_lookup::LiveSession, line: &str) -> Res
                 std::thread::sleep(Duration::from_millis(150));
                 live.write(b"\r")
             })
-            .map_err(|_| MsgReason::PtyDied.code());
+            .map_err(|e| write_failed(&e).code());
     }
     let outcome = {
         let lock = lock_for(&live.session_id());
@@ -2115,6 +2125,8 @@ pub(crate) fn type_signal(live: &session_lookup::LiveSession, line: &str) -> Res
                 Ok(true) => InjectOutcome::Delivered,
                 Ok(false) => InjectOutcome::TypedAtPrompt,
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => InjectOutcome::MemberFloor,
+                // Its program isn't reading (the input budget is full).
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => InjectOutcome::Stalled,
                 Err(_) => InjectOutcome::PtyDied,
             }
         }
@@ -2446,8 +2458,8 @@ fn inject_framed_locked_as(
                 if bytes == body {
                     text_in = true;
                 }
-                if live.write(&bytes).is_err() {
-                    return (InjectOutcome::PtyDied, busy);
+                if let Err(e) = live.write(&bytes) {
+                    return (if e.kind() == std::io::ErrorKind::WouldBlock { InjectOutcome::Stalled } else { InjectOutcome::PtyDied }, busy);
                 }
                 entered |= key && text_in;
             }
@@ -2564,8 +2576,8 @@ fn inject_framed_locked_before_0475(
     for action in actions {
         match action {
             k2_core::inject_flow::InjectAction::Write(bytes) => {
-                if live.write(&bytes).is_err() {
-                    return (InjectOutcome::PtyDied, busy);
+                if let Err(e) = live.write(&bytes) {
+                    return (if e.kind() == std::io::ErrorKind::WouldBlock { InjectOutcome::Stalled } else { InjectOutcome::PtyDied }, busy);
                 }
             }
             k2_core::inject_flow::InjectAction::Sleep(ms) => {

@@ -2039,10 +2039,6 @@ pub async fn serve_session_grid_connection(
                                     }
                                     continue;
                                 }
-                                crate::activity_store::note_client_input(
-                                    &session.session_id.to_string(),
-                                    text.as_bytes(),
-                                );
                                 // OSC 7501: a person typed here, so a shown
                                 // `done` / `error` hint has been seen. Not a
                                 // stream-token driver (a machine), not an
@@ -2052,10 +2048,16 @@ pub async fn serve_session_grid_connection(
                                 }
                                 // The child isn't reading (its input budget is
                                 // full): say so instead of queueing without end.
-                                if session.try_write(text.into_bytes()) == Err(k2_core::terminal::daemon_pty::WriteRefused::Busy)
-                                    && send_outbound(&mut write, &Outbound::InputDenied { reason: "busy" }).await.is_err()
-                                {
-                                    break;
+                                // Only input that went in counts as the client's.
+                                let bytes = text.into_bytes();
+                                match session.try_write(bytes.clone()) {
+                                    Ok(()) => crate::activity_store::note_client_input(&session.session_id.to_string(), &bytes),
+                                    Err(k2_core::terminal::daemon_pty::WriteRefused::Busy) => {
+                                        if send_outbound(&mut write, &Outbound::InputDenied { reason: "busy" }).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => {}
                                 }
                             }
                             Ok(Inbound::Resize { cols, rows }) => {

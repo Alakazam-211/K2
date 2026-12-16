@@ -461,9 +461,11 @@ fn handle_interrupt(caller: &Caller, body: &[u8]) -> Result<Value, Refused> {
     let Some(session) = live_session(&s.row.agent_name) else {
         return Ok(json!({ "ok": true, "address": s.address, "interrupted": false, "state": "asleep", "key": key }));
     };
+    if let Err(e) = session.try_write(bytes) {
+        return Err(Refused::new("not_delivered", 409, format!("the interrupt didn't reach the sidecar: {}", std::io::Error::from(e))));
+    }
     // DA26: the activity row sees the key as a person's interrupt.
     crate::activity_store::note_client_input(&session.session_id.to_string(), bytes);
-    session.write(bytes);
     Ok(json!({ "ok": true, "address": s.address, "interrupted": true, "state": "live", "key": key }))
 }
 

@@ -40,12 +40,13 @@ impl LiveSession {
         if !self.0.may_write() {
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "this login may not type into that session"));
         }
-        // DaemonPtySession::write takes Cow<'static, [u8]>.
+        // DaemonPtySession::try_write takes Cow<'static, [u8]>.
         // We have a borrowed slice with no lifetime extension
         // available, so copy. Hot path is single-keystroke
-        // injection (~tens of bytes); the alloc is fine.
-        self.0.write(bytes.to_vec());
-        Ok(())
+        // injection (~tens of bytes); the alloc is fine. Input the
+        // session can't take now (its program isn't reading: WouldBlock)
+        // or any more (BrokenPipe) is an error, never a quiet success.
+        self.0.try_write(bytes.to_vec()).map_err(std::io::Error::from)
     }
 
     /// Resize the underlying PTY + Term grid — through the session's

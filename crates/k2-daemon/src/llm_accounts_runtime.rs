@@ -1148,7 +1148,13 @@ pub fn input(login_id: &str, text: &str, who: &StarterKey) -> Result<(), (u16, &
     if let Some(pty) = &l.pty {
         let mut bytes = clean.into_bytes();
         bytes.push(b'\r');
-        pty.write(bytes);
+        use k2_core::terminal::daemon_pty::WriteRefused;
+        match pty.try_write(bytes) {
+            Ok(()) => {}
+            Err(WriteRefused::Busy) => return Err((409, "busy", "the sign-in isn't reading input right now; try again".into())),
+            Err(WriteRefused::Closed) => return Err((409, "login_done", "this sign-in's terminal has ended".into())),
+            Err(WriteRefused::NotAllowed) => return Err((403, "forbidden", "this login may not type into that terminal".into())),
+        }
     }
     Ok(())
 }

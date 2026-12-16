@@ -1117,7 +1117,7 @@ fn a_child_that_stops_reading_bounds_the_daemons_input_and_says_busy() {
     let (accepted, busy) = fill_until_busy(&s);
     assert!(busy > 0, "the input budget never pushed back after {} bytes", accepted.len());
     // ptyd's budget (1 MiB), the socket and terminal buffers, and the
-    // daemon's own budget (1 MiB): far below what was offered.
+    // daemon's own budget (2 MiB): far below what was offered.
     assert!(accepted.len() < (16 << 20), "{} bytes accepted for a child that reads nothing", accepted.len());
 
     // Another session is unaffected.
@@ -1148,9 +1148,25 @@ fn a_child_that_stops_reading_bounds_the_daemons_input_and_says_busy() {
     wait_text(&stuck, "ready", Duration::from_secs(10));
     let (_, busy) = fill_until_busy(&stuck);
     assert!(busy > 0);
+    // Each refusal as an I/O error, as the daemon's routes report it.
+    use k2_core::terminal::daemon_pty::WriteRefused;
+    assert_eq!(std::io::Error::from(stuck.try_write(b"x".to_vec()).unwrap_err()).kind(), std::io::ErrorKind::WouldBlock);
     let t = Instant::now();
     stuck.kill();
     assert!(t.elapsed() < Duration::from_secs(5), "kill under input pressure took {:?}", t.elapsed());
     assert!(!stuck.is_child_alive());
+    // The saturated session's loop has ended: nothing stays queued, and a
+    // writer hears Closed, not Busy.
+    let t = Instant::now();
+    loop {
+        match stuck.try_write(b"x".to_vec()) {
+            Err(WriteRefused::Closed) => break,
+            other => assert!(t.elapsed() < Duration::from_secs(5), "after the kill: {other:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(stuck.queued_input(), 0, "a dead session still holds input");
+    assert_eq!(std::io::Error::from(WriteRefused::Closed).kind(), std::io::ErrorKind::BrokenPipe);
+    assert_eq!(std::io::Error::from(WriteRefused::NotAllowed).kind(), std::io::ErrorKind::PermissionDenied);
     let _ = std::fs::remove_dir_all(&dir);
 }

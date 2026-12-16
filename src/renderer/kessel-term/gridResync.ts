@@ -163,3 +163,40 @@ export function createInPlaceResync(
     },
   }
 }
+
+/** A soft-resync's first step (TerminalPane's forceGridResync): refresh the
+ *  live socket in place when {@link gridResyncPath} allows it and no
+ *  replacement dial is already queued for the pane (that dial finishes
+ *  instead of asking the socket it replaces). `true` = asked in place (sent
+ *  or coalesced): nothing more to do. `false` = the caller reconnects (no
+ *  socket, the path says reconnect, or the send threw). */
+export function tryInPlaceResync(o: {
+  inPlace: InPlaceResync | null
+  live: WebSocket | null
+  replaceDialPending: boolean
+  reason: string
+  /** Asked only when there is a live socket and no pending dial. */
+  serverSupportsResync: () => boolean
+  onTimeout: () => void
+  /** Short pane id for the breadcrumb. */
+  paneTag: string
+}): boolean {
+  const { inPlace, live } = o
+  if (
+    !inPlace ||
+    !live ||
+    o.replaceDialPending ||
+    gridResyncPath({
+      reason: o.reason,
+      readyState: live.readyState,
+      serverSupportsResync: o.serverSupportsResync(),
+    }) !== 'in-place'
+  ) {
+    return false
+  }
+  const outcome = inPlace.request(live, o.onTimeout)
+  if (outcome === 'send-failed') return false
+  // eslint-disable-next-line no-console
+  console.warn(`[grid-resync] reason=${o.reason} path=in-place ${outcome} pane=${o.paneTag}`)
+  return true
+}

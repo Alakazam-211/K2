@@ -60,10 +60,7 @@ import {
 import { getDaemonWs, invalidateDaemonWs, daemonHttpBase, daemonWsBase, type DaemonWsAvailable } from '../kessel/daemon-ws'
 import { logRemotePath } from '@/lib/remote-path-log'
 import { usePageLive } from '@/contexts/TabVisibilityContext'
-import {
-  gridDialBackoffRemainingMs,
-  openQueuedGridWebSocket,
-} from '@/lib/grid-dial-queue'
+import { dialGridWsWithRetry } from './gridDialRetry'
 import {
   isPasswordChangeRequired,
   isPossibleAuthFailure,
@@ -210,7 +207,7 @@ import { useTip } from '@/lib/tip'
 import {
   createInPlaceResync,
   GRID_RESYNC_FEATURE,
-  gridResyncPath,
+  tryInPlaceResync,
   type InPlaceResync,
 } from './gridResync'
 
@@ -1670,136 +1667,30 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       perfLog('ws_opening')
       const __t_ws = performance.now()
 
-        // 0.37.7: WS connect-with-retry. Smooths the install-relaunch
-        // race where the renderer mounts before the daemon has finished
-        // binding its WS port (or before its credentials file has
-        // settled). Pre-fix the renderer surfaced "ws error" on the
-        // user's tab and they had to right-click → reload to recover.
-        // Now we retry up to a deadline with exponential backoff —
-        // most real install-relaunch races resolve in 1-2 retries
-        // (~250-750ms).
-        //
-        // We DON'T retry forever. If after the deadline the WS still
-        // can't connect, surface the error so the user knows
-        // something's actually wrong — but a transient races doesn't
-        // bubble up.
-        const WS_BOOT_DEADLINE_MS = 8_000
-        const WS_RESOURCE_DEADLINE_MS = 24_000
-        const __t_ws_boot = performance.now()
-        let ws: WebSocket | null = null
-        let wsAttempt = 0
-        let resourcePressure = false
-        const giveUpDeadlineMs = () =>
-          resourcePressure ? WS_RESOURCE_DEADLINE_MS : WS_BOOT_DEADLINE_MS
-        while (true) {
-          if (isStale()) return
-          wsAttempt += 1
-          // `proto=k1` opts into the binary grid wire (gridWire.ts).
-          // An older daemon ignores the param and keeps sending JSON
-          // text frames — both message paths below stay live.
-          // WS: keep in-memory ?token= for both desktop and web (pragmatic —
-          // login response token; cookie also rides same-origin upgrade).
-          // HTTP data plane on web never puts the credential in the URL.
-          // proto=k1 opt-in — track for stall breadcrumbs even before the
+        // 0.37.7: WS connect-with-retry (gridDialRetry.ts). `proto=k1`
+        // opts into the binary grid wire (gridWire.ts); an older daemon
+        // ignores it and keeps sending JSON text frames, so both message
+        // paths below stay live. The in-memory ?token= rides the WS URL on
+        // desktop and web; the HTTP data plane never puts it in a URL.
+        const dialed = await dialGridWsWithRetry({
+          scope: room.scope,
+          url: `${daemonWsBase(creds)}/cli/sessions/grid?session=${sessionId}&token=${creds.token}&proto=k1`,
+          isStale,
+          signal: dialAbort.signal,
+          wsRef,
+          perfLog,
+          openedAt: __t_ws,
+          // Track the k1 opt-in for stall breadcrumbs even before the
           // daemon's first binary frame flips k1WireActiveRef.
-          gridProtoK1Ref.current = true
-          let candidate: WebSocket
-          try {
-            candidate = await openQueuedGridWebSocket(room.scope,
-              `${daemonWsBase(creds)}/cli/sessions/grid?session=${sessionId}&token=${creds.token}&proto=k1`,
-              {
-                isCancelled: () => isStale() || dialAbort.signal.aborted,
-                signal: dialAbort.signal,
-                beforeDial: () => {
-                  const prior = wsRef.current
-                  if (!prior) return
-                  try {
-                    prior.onopen = null
-                    prior.onmessage = null
-                    prior.onerror = null
-                    prior.onclose = null
-                  } catch {
-                    /* ignore */
-                  }
-                  wsRef.current = null
-                  if (prior.readyState !== WebSocket.CLOSED) {
-                    try {
-                      prior.close()
-                    } catch {
-                      /* ignore */
-                    }
-                  }
-                },
-              },
-            )
-          } catch (err) {
-            if (isStale() || dialAbort.signal.aborted) return
-            if (err instanceof Error && err.message === 'grid-dial-aborted') return
-            // Any failed queued dial (constructor throw, timeout, lost
-            // network) — leftover backoff may already be 0 after we waited
-            // it out, so latch on the failure itself.
-            resourcePressure = true
-            const elapsedMs = performance.now() - __t_ws_boot
-            if (elapsedMs > giveUpDeadlineMs()) {
-              perfLog('ws_giveup', {
-                attempts: String(wsAttempt),
-                elapsed_ms: Math.round(elapsedMs).toString(),
-              })
-              setPhase({
-                kind: 'error',
-                message: 'ws error (daemon unreachable after retries)',
-              })
-              return
-            }
-            const extra = gridDialBackoffRemainingMs(room.scope)
-            const delayMs = Math.max(
-              extra,
-              Math.min(250 * 2 ** Math.min(wsAttempt - 1, 3), 2000),
-            )
-            perfLog('ws_retry', {
-              attempt: String(wsAttempt),
-              delay_ms: String(delayMs),
-              elapsed_ms: Math.round(elapsedMs).toString(),
-            })
-            await new Promise((r) => setTimeout(r, delayMs))
-            continue
-          }
-          if (isStale()) {
-            if (candidate.readyState !== WebSocket.CLOSED) candidate.close()
-            return
-          }
-          if (candidate.readyState === WebSocket.OPEN) {
-            ws = candidate
-            perfLog('ws_open', {
-              elapsed_ms: (performance.now() - __t_ws).toFixed(1),
-              attempts: String(wsAttempt),
-            })
-            break
-          }
-          // Connect failed — back off and retry within the boot
-          // deadline. Beyond the deadline, surface the error.
-          const elapsedMs = performance.now() - __t_ws_boot
-          if (elapsedMs > giveUpDeadlineMs()) {
-            perfLog('ws_giveup', {
-              attempts: String(wsAttempt),
-              elapsed_ms: Math.round(elapsedMs).toString(),
-            })
-            setPhase({
-              kind: 'error',
-              message: 'ws error (daemon unreachable after retries)',
-            })
-            return
-          }
-          const delayMs = Math.min(250 * 2 ** Math.min(wsAttempt - 1, 3), 2000)
-          perfLog('ws_retry', {
-            attempt: String(wsAttempt),
-            delay_ms: String(delayMs),
-            elapsed_ms: Math.round(elapsedMs).toString(),
-          })
-          await new Promise((r) => setTimeout(r, delayMs))
+          onAttempt: () => {
+            gridProtoK1Ref.current = true
+          },
+        })
+        if (dialed.kind === 'gave-up') {
+          setPhase({ kind: 'error', message: 'ws error (daemon unreachable after retries)' })
         }
-
-        if (!ws) return // unreachable; satisfies TS
+        if (dialed.kind !== 'open') return
+        const ws = dialed.ws
         wsRef.current = ws
         replaceDialPendingRef.current = false
         // New socket generation: a refresh outstanding on the old one is
@@ -2311,32 +2202,21 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       if (!sessionIdRef.current) return
 
       // R1: a live socket on a server that has `resync` refreshes in
-      // place. A broken transport, an older server or a send that throws
-      // takes the reconnect below.
+      // place (gridResync.ts). A broken transport, an older server or a
+      // send that throws takes the reconnect below.
       const inPlace = inPlaceResyncRef.current
-      const live = wsRef.current
       if (
-        inPlace &&
-        live &&
-        // A replacement dial is already queued for this pane: let it
-        // finish instead of asking the socket it replaces.
-        !replaceDialPendingRef.current &&
-        gridResyncPath({
+        tryInPlaceResync({
+          inPlace,
+          live: wsRef.current,
+          replaceDialPending: replaceDialPendingRef.current,
           reason,
-          readyState: live.readyState,
-          serverSupportsResync: room.scope.serverSupports(GRID_RESYNC_FEATURE),
-        }) === 'in-place'
+          serverSupportsResync: () => room.scope.serverSupports(GRID_RESYNC_FEATURE),
+          onTimeout: () => forceGridResyncRef.current('in-place-resync-timeout'),
+          paneTag: terminalId.slice(0, 8),
+        })
       ) {
-        const outcome = inPlace.request(live, () =>
-          forceGridResyncRef.current('in-place-resync-timeout'),
-        )
-        if (outcome !== 'send-failed') {
-          // eslint-disable-next-line no-console
-          console.warn(
-            `[grid-resync] reason=${reason} path=in-place ${outcome} pane=${terminalId.slice(0, 8)}`,
-          )
-          return
-        }
+        return
       }
       // Reconnecting: an outstanding in-place refresh must not dial again.
       inPlace?.cancel()

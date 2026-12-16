@@ -203,6 +203,12 @@ pub struct ExecutorFact {
     /// onto them yet (root's flag; 0.46.4). Off the wire when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wall_restart_pending: bool,
+    /// The controller fingerprint root's admin.toml pins (0.47.6). The
+    /// owner server compares it with its own to say "needs one-time pin"
+    /// before a remote admin command or update is refused. `None` from
+    /// older nodes (and when root pins none); off the wire when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller_fp: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,5 +258,21 @@ mod tests {
         let h: Health = serde_json::from_value(v).unwrap();
         let s = h.security.unwrap();
         assert_eq!((s.wall.as_str(), s.network_none, s.open_homes.len()), (WALL_JOB_USER, true, 1));
+    }
+
+    /// 0.47.6: the executor's pinned controller rides `executor` as an
+    /// optional field. An older node omits it (`None`), `None` stays off
+    /// the wire, and `Some` round-trips.
+    #[test]
+    fn executor_controller_fp_is_optional_both_ways() {
+        let old = r#"{"reachable":true,"version":"0.47.5","remote_admin":"full","approval_key_fps":[],"auto_update":"follow","last_update":null}"#;
+        let e: ExecutorFact = serde_json::from_str(old).unwrap();
+        assert_eq!(e.controller_fp, None);
+        assert!(!serde_json::to_string(&e).unwrap().contains("controller_fp"), "absent stays absent on the wire");
+        let with = ExecutorFact { reachable: true, controller_fp: Some("ab".repeat(32)), ..Default::default() };
+        let text = serde_json::to_string(&with).unwrap();
+        assert!(text.contains("\"controller_fp\""), "{text}");
+        let back: ExecutorFact = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, with);
     }
 }

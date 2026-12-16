@@ -210,6 +210,16 @@ fn controller_key() -> R<crypto::SigningKey> {
     compute::controller_key().map_err(|e| no("controller_key", 500, e))
 }
 
+/// This server's controller fingerprint, never minting a key (a node
+/// that pinned us means the key exists already).
+fn own_controller_fp() -> Option<String> {
+    #[cfg(test)]
+    if let Some(k) = test_seams::controller_key() {
+        return Some(k.fingerprint());
+    }
+    compute::controller_fp()
+}
+
 fn assets_dir() -> std::path::PathBuf {
     #[cfg(test)]
     if let Some(d) = test_seams::assets_dir() {
@@ -1116,6 +1126,11 @@ pub fn on_health(node_id: &str, h: Health) {
             .filter(|a| !admin::alert_recent(&conn, node_id, a.kind, now))
             .collect::<Vec<admin::Alert>>()
     };
+    // Root's pinned controller (0.47.6 nodes): another than ours means
+    // every admin command and update will be refused until someone pins.
+    if let Some(needs) = admin::health_needs_pin(&h.executor, own_controller_fp().as_deref()) {
+        note_pin(node_id, needs, None, "health");
+    }
     for a in alerts {
         send_alert(node_id, a.kind, &a.text);
     }
@@ -1212,12 +1227,18 @@ fn track_pin(node_id: &str, r: &wire::AdminResult) {
     if !needs && r.state != "done" {
         return;
     }
+    note_pin(node_id, needs, r.code.as_deref(), "admin_result");
+}
+
+/// Set (or clear) "needs one-time pin" when it changes: audited (`via`
+/// says which frame told us), settings synced.
+fn note_pin(node_id: &str, needs: bool, code: Option<&str>, via: &str) {
     let db = k2_core::db::shared();
     let conn = db.lock();
     let was = admin::needs_pin(&conn, node_id);
     if needs != was {
         admin::set_needs_pin(&conn, node_id, needs, compute::now());
-        store::record_event(&conn, "node", if needs { "needs_pin" } else { "pinned" }, Some(node_id), None, None, json!({"code": r.code}));
+        store::record_event(&conn, "node", if needs { "needs_pin" } else { "pinned" }, Some(node_id), None, None, json!({"code": code, "via": via}));
         drop(conn);
         k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "needs_pin"}));
     }
@@ -1785,11 +1806,14 @@ fn phase_str(p: wire::UpdatePhase) -> String {
 /// re-attach (wire §1): deduplicated by `cmd_id` + phase.
 pub fn on_update_state(node_id: &str, u: frames::UpdateState) {
     let phase = phase_str(u.phase);
-    let (name, fresh) = {
+    let (name, fresh, same_cmd) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
         let Some(node) = store::node_by_id(&conn, node_id) else { return };
         let prev = admin::admin_cols(&conn, node_id).update;
+        // The update this frame follows on from (its staged/swapped), not
+        // an older one a re-attach repeats.
+        let same_cmd = u.cmd_id.is_some() && prev.as_ref().and_then(|p| p.get("cmdId")).and_then(Value::as_str) == u.cmd_id.as_deref();
         let dup = prev.as_ref().is_some_and(|p| {
             p.get("state").and_then(Value::as_str) == Some(phase.as_str())
                 && p.get("cmdId").and_then(Value::as_str) == u.cmd_id.as_deref()
@@ -1816,15 +1840,31 @@ pub fn on_update_state(node_id: &str, u: frames::UpdateState) {
             admin::set_update(&conn, node_id, &state);
             store::record_event(&conn, "node", &format!("update_{phase}"), Some(node_id), None, None, state);
         }
-        (node.name, !dup)
+        (node.name, !dup, same_cmd)
     };
+    // Root refused the update for its controller pin (a pin left over
+    // from another controller fails the signature check): "needs one-time
+    // pin", as for any admin command. Root ran it (swapped, or healthy
+    // after this update's own swap): the pin is good.
+    let needs_pin = admin::result_needs_pin(u.code.as_deref(), u.message.as_deref());
+    if fresh {
+        match u.phase {
+            wire::UpdatePhase::Refused | wire::UpdatePhase::Failed if needs_pin => note_pin(node_id, true, u.code.as_deref(), "update_state"),
+            wire::UpdatePhase::Swapped => note_pin(node_id, false, None, "update_state"),
+            wire::UpdatePhase::Healthy if same_cmd => note_pin(node_id, false, None, "update_state"),
+            _ => {}
+        }
+    }
     if fresh && matches!(u.phase, wire::UpdatePhase::RolledBack | wire::UpdatePhase::Refused | wire::UpdatePhase::Failed) {
         let why = u.message.as_deref().or(u.code.as_deref()).map(|r| format!(" ({r})")).unwrap_or_default();
-        let text = match u.phase {
+        let mut text = match u.phase {
             wire::UpdatePhase::RolledBack => format!("{name}: k2-node {} didn't come back healthy and was rolled back{why}", u.version),
             wire::UpdatePhase::Refused => format!("{name}: k2-node refused update {}{why}", u.version),
             _ => format!("{name}: k2-node update {} failed{why}", u.version),
         };
+        if needs_pin {
+            text.push_str(&format!("; root on the node pins another controller: run {} on the node", admin::PIN_COMMAND));
+        }
         send_alert(node_id, "update_failed", &text);
     }
     if fresh {

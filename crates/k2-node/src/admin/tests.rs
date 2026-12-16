@@ -555,6 +555,29 @@ fn write_mark(r: &Rig, version: &str, at: i64) {
     crate::util::atomic_write(&super::update::healthy_path(&r.exec.paths.home), &serde_json::to_vec(&m).unwrap(), 0o644).unwrap();
 }
 
+/// Root's admin.toml pinning another controller than the one that signs
+/// (a re-enrol without `admin pin`): `node.update` refuses with
+/// `bad_controller_signature` before it reads the command, and the health
+/// fact names root's pin so the owner server can tell ahead of time.
+#[test]
+fn a_root_pin_of_another_controller_refuses_updates_and_health_names_it() {
+    let (r, _old) = update_rig();
+    let fact = super::health::fact_from_status(r.exec.status());
+    assert_eq!(fact.controller_fp.as_deref(), Some(r.ctl.fingerprint().as_str()), "health carries root's pin");
+    let stale = SigningKey::generate().unwrap();
+    let mut f = config::read(&r.exec.paths.admin()).unwrap().unwrap().file;
+    f.controller_fp = Some(stale.fingerprint());
+    f.controller_key = Some(crypto::b64(stale.spki_der()));
+    config::write(&r.exec.paths.admin(), &f).unwrap();
+    let new = fake_build("99.0.0");
+    let res = r.exec.handle_update(&update_cmd(&r, &new, "99.0.0", "explicit"), &build_sig(&new, "99.0.0"), &new);
+    assert_eq!(code_of(&res), code::BAD_CONTROLLER_SIGNATURE, "{res:?}");
+    assert!(r.plat.calls.lock().unwrap().is_empty(), "nothing ran");
+    let fact = super::health::fact_from_status(r.exec.status());
+    assert_eq!(fact.controller_fp.as_deref(), Some(stale.fingerprint().as_str()), "health names the stale pin");
+    assert_ne!(fact.controller_fp.as_deref(), Some(r.ctl.fingerprint().as_str()));
+}
+
 #[test]
 fn good_update_swaps_restarts_and_passes_the_health_gate() {
     let (r, old) = update_rig();

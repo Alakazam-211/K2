@@ -262,16 +262,24 @@ pub fn updates_fact(home: &Path, now: i64) -> Option<Updates> {
 /// What the executor says (unreachable is a fact, not an error).
 async fn executor_fact(node: &Node) -> ExecutorFact {
     match super::courier::ask(node, super::exec::LocalRequest::Status, None, Duration::from_secs(5)).await {
-        Ok(super::exec::LocalResponse::Status(s)) => ExecutorFact {
-            reachable: true,
-            version: Some(s.version),
-            remote_admin: Some(s.remote_admin),
-            approval_key_fps: s.approval_key_fps,
-            auto_update: Some(s.auto_update),
-            last_update: s.last_update.and_then(|v| v.get("phase").and_then(|p| p.as_str()).map(|p| format!("{p} {}", v.get("to").and_then(|t| t.as_str()).unwrap_or("")))),
-            wall_restart_pending: s.wall_restart_pending,
-        },
+        Ok(super::exec::LocalResponse::Status(s)) => fact_from_status(s),
         _ => ExecutorFact { reachable: false, remote_admin: Some(super::courier::local_level(node).as_str().into()), ..Default::default() },
+    }
+}
+
+/// A reachable executor's status as the health fact. The pinned
+/// controller goes along (0.47.6) so the owner server can tell a pin left
+/// over from another controller before an update is refused.
+pub fn fact_from_status(s: super::exec::ExecStatus) -> ExecutorFact {
+    ExecutorFact {
+        reachable: true,
+        version: Some(s.version),
+        remote_admin: Some(s.remote_admin),
+        approval_key_fps: s.approval_key_fps,
+        auto_update: Some(s.auto_update),
+        last_update: s.last_update.and_then(|v| v.get("phase").and_then(|p| p.as_str()).map(|p| format!("{p} {}", v.get("to").and_then(|t| t.as_str()).unwrap_or("")))),
+        wall_restart_pending: s.wall_restart_pending,
+        controller_fp: s.controller_fp,
     }
 }
 

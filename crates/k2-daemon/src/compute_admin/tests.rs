@@ -430,6 +430,94 @@ fn a_node_without_the_controller_pinned_shows_needs_pin_until_it_answers() {
     assert!(h["pinCommand"].is_null());
 }
 
+fn update_frame(node: &str, phase: wire::UpdatePhase, cmd: &str, code: Option<&str>, message: Option<&str>) {
+    on_update_state(
+        node,
+        frames::UpdateState {
+            transfer_id: None,
+            cmd_id: Some(cmd.into()),
+            phase,
+            version: "0.47.6".into(),
+            from: Some("0.47.5".into()),
+            code: code.map(str::to_string),
+            message: message.map(str::to_string),
+            at: compute::now(),
+            steps: vec![],
+            drain: None,
+        },
+    );
+}
+
+fn needs_pin_shown(f: &Fx) -> bool {
+    let h = get(NODE_HEALTH, &Who::Owner, &[("node", &f.node_name)]).unwrap();
+    let on = h["needsPin"].as_bool().expect("needsPin is a bool");
+    assert_eq!(h["pinCommand"].as_str(), on.then_some("sudo k2-node admin pin"), "{h}");
+    on
+}
+
+/// A node whose root pins another controller (re-enrolled without `admin
+/// pin`) refuses an update with `bad_controller_signature`: that is
+/// "needs one-time pin", and the alert says what to run. A repeat of an
+/// older update's `healthy` doesn't clear it; this update's own swap does.
+#[test]
+fn an_update_refused_for_a_stale_root_pin_shows_needs_pin_and_the_fix() {
+    let f = fx("updpin", true);
+    call(NODE_ALERTS, &Who::Owner, json!({"to": f.ws})).unwrap();
+    assert!(!needs_pin_shown(&f));
+    update_frame(&f.node, wire::UpdatePhase::Refused, "c-1", Some(wire::code::BAD_CONTROLLER_SIGNATURE), Some("controller signature does not verify"));
+    assert!(needs_pin_shown(&f), "a stale root pin is needs-pin");
+    let m = test_seams::take_messages(&f.ws);
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert!(m[0].contains("refused update 0.47.6") && m[0].contains("run sudo k2-node admin pin on the node"), "{m:?}");
+
+    // A re-attach repeating an older update's healthy proves nothing.
+    update_frame(&f.node, wire::UpdatePhase::Healthy, "c-0", None, None);
+    assert!(needs_pin_shown(&f), "an older update's healthy doesn't clear it");
+
+    // Another refusal (not the pin): no pin hint, the state stays.
+    update_frame(&f.node, wire::UpdatePhase::Refused, "c-2", Some(wire::code::BAD_BUILD), Some("build is for another os/arch"));
+    assert!(needs_pin_shown(&f));
+
+    // After the pin: root runs this update and it comes back healthy.
+    update_frame(&f.node, wire::UpdatePhase::Staged, "c-3", None, None);
+    update_frame(&f.node, wire::UpdatePhase::Swapped, "c-3", None, None);
+    assert!(!needs_pin_shown(&f), "root ran a signed update: pinned");
+    update_frame(&f.node, wire::UpdatePhase::Refused, "c-4", Some(wire::code::BAD_CONTROLLER_SIGNATURE), Some("controller signature does not verify"));
+    assert!(needs_pin_shown(&f));
+    update_frame(&f.node, wire::UpdatePhase::Staged, "c-5", None, None);
+    update_frame(&f.node, wire::UpdatePhase::Healthy, "c-5", None, None);
+    assert!(!needs_pin_shown(&f), "this update's own healthy (its swapped frame lost) clears it");
+}
+
+/// Health from a 0.47.6 node carries root's pinned controller: another
+/// than ours shows needs-pin before any update is refused; ours clears
+/// it; an older node (no field), remote admin off or root unreachable
+/// leave it as it was.
+#[test]
+fn health_shows_a_root_pin_of_another_controller_as_needs_pin() {
+    let f = fx("hpin", true);
+    let ours = controller().fingerprint();
+    let other = "f".repeat(64);
+    let health = |reachable: bool, level: &str, fp: Option<&str>| Health {
+        at: compute::now(),
+        boot_id: "b".into(),
+        executor: ExecutorFact { reachable, remote_admin: Some(level.into()), controller_fp: fp.map(str::to_string), ..Default::default() },
+        ..Default::default()
+    };
+    on_health(&f.node, health(true, "full", Some(&ours)));
+    assert!(!needs_pin_shown(&f));
+    on_health(&f.node, health(true, "full", Some(&other)));
+    assert!(needs_pin_shown(&f), "root pins another controller");
+    on_health(&f.node, health(true, "full", None));
+    assert!(needs_pin_shown(&f), "an older node's health says nothing either way");
+    on_health(&f.node, health(true, "off", Some(&ours)));
+    assert!(needs_pin_shown(&f), "remote admin off: no say");
+    on_health(&f.node, health(false, "full", Some(&ours)));
+    assert!(needs_pin_shown(&f), "root unreachable: no say");
+    on_health(&f.node, health(true, "policy", Some(&ours)));
+    assert!(!needs_pin_shown(&f), "pinned to ours again");
+}
+
 #[test]
 fn the_approval_key_is_pinned_once_per_node() {
     let f = fx("keys", true);

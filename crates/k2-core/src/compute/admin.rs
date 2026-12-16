@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value};
 
 use super::proto::admin::{self as wire, Class, SignedCommand};
 use super::proto::crypto;
-use super::proto::health::Health;
+use super::proto::health::{ExecutorFact, Health};
 use crate::brand::CLI_NAME;
 use crate::cli_name;
 
@@ -1187,11 +1187,18 @@ fn needs_pin_key(node_id: &str) -> String {
 }
 
 /// Does this result say the node's executor hasn't pinned this
-/// controller (`not_configured` naming the controller key, or
-/// `wrong_controller`)?
+/// controller (`not_configured` naming the controller key,
+/// `wrong_controller`, or `bad_controller_signature`)?
+///
+/// The executor checks our signature against its pinned key before it
+/// reads the command, so a pin left over from another controller always
+/// refuses with `bad_controller_signature` and never gets as far as
+/// `wrong_controller`. Our own commands are always signed with our key,
+/// so that refusal means the node's pin is stale.
 pub fn result_needs_pin(code: Option<&str>, message: Option<&str>) -> bool {
     match code {
         Some(c) if c == wire::code::WRONG_CONTROLLER => true,
+        Some(c) if c == wire::code::BAD_CONTROLLER_SIGNATURE => true,
         Some(c) if c == wire::code::NOT_CONFIGURED => message.is_some_and(|m| m.contains("controller")),
         _ => false,
     }
@@ -1204,6 +1211,19 @@ pub fn set_needs_pin(conn: &Connection, node_id: &str, on: bool, at: i64) {
 
 pub fn needs_pin(conn: &Connection, node_id: &str) -> bool {
     setting(conn, &needs_pin_key(node_id)).is_some()
+}
+
+/// What a health report says about root's controller pin, against this
+/// server's fingerprint `ours`: `Some(true)` root pins another controller
+/// (every admin command and update will be refused), `Some(false)` it pins
+/// ours, `None` when it can't tell (an older node that doesn't report the
+/// pin, root unreachable or remote admin off, no pin, or no key of ours).
+pub fn health_needs_pin(e: &ExecutorFact, ours: Option<&str>) -> Option<bool> {
+    if !e.reachable || e.remote_admin.as_deref() == Some("off") {
+        return None;
+    }
+    let (theirs, ours) = (e.controller_fp.as_deref()?, ours?);
+    Some(theirs != ours)
 }
 
 // ── the operate switch (Q14) ─────────────────────────────────────────
@@ -1708,6 +1728,10 @@ mod tests {
         let c = conn_with_node();
         assert!(result_needs_pin(Some("not_configured"), Some("no controller key pinned (sudo k2-node admin pin)")));
         assert!(result_needs_pin(Some("wrong_controller"), None));
+        // A pin left over from another controller fails the signature
+        // check first (the executor verifies before it parses).
+        assert!(result_needs_pin(Some("bad_controller_signature"), Some("controller signature does not verify")));
+        assert!(result_needs_pin(Some(wire::code::BAD_CONTROLLER_SIGNATURE), None));
         assert!(!result_needs_pin(Some("not_configured"), Some("node key unreadable")));
         assert!(!result_needs_pin(None, None));
         assert!(!needs_pin(&c, "n1"));
@@ -1715,6 +1739,21 @@ mod tests {
         assert!(needs_pin(&c, "n1"));
         set_needs_pin(&c, "n1", false, 2);
         assert!(!needs_pin(&c, "n1"));
+
+        // Root's pin as health reports it (0.47.6 nodes).
+        let ours = "a".repeat(64);
+        let fact = |reachable: bool, level: &str, fp: Option<&str>| ExecutorFact {
+            reachable,
+            remote_admin: Some(level.into()),
+            controller_fp: fp.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(health_needs_pin(&fact(true, "full", Some(&"b".repeat(64))), Some(&ours)), Some(true), "another controller pinned");
+        assert_eq!(health_needs_pin(&fact(true, "policy", Some(&ours)), Some(&ours)), Some(false), "ours pinned");
+        assert_eq!(health_needs_pin(&fact(true, "full", None), Some(&ours)), None, "an older node says nothing");
+        assert_eq!(health_needs_pin(&fact(false, "full", Some(&"b".repeat(64))), Some(&ours)), None, "root unreachable");
+        assert_eq!(health_needs_pin(&fact(true, "off", Some(&"b".repeat(64))), Some(&ours)), None, "remote admin off");
+        assert_eq!(health_needs_pin(&fact(true, "full", Some(&"b".repeat(64))), None), None, "no key of ours");
     }
 
     #[test]

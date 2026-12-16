@@ -41,12 +41,16 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const PHRASE = 'I have read the K2 CLA and I agree to it.';
+            const PHRASE = 'I have read the K5 CLA and I agree to it.';
+            const ACCEPTED_PHRASES = new Set([
+              PHRASE,
+              'I have read the K2 CLA and I agree to it.',
+            ]);
             const BRANCH = 'cla-signatures';
             const FILE = 'signatures/cla-v1.json';
             const CONTEXT = 'CLA';
             const MARKER = '<!-- k2-cla -->';
-            // Alakazam's own accounts (K2's agents commit as these). Logins, lower case.
+            // Alakazam's own accounts (K5's agents commit as these). Logins, lower case.
             const ALLOW = new Set(['z3thon']);
             const allowed = (login) => ALLOW.has(login.toLowerCase()) || login.endsWith('[bot]');
 
@@ -57,9 +61,10 @@ jobs:
               number = context.payload.pull_request.number;
             } else {
               const body = (context.payload.comment.body || '').trim();
-              if (body !== PHRASE && body.toLowerCase() !== 'recheck') return;
+              const isSign = ACCEPTED_PHRASES.has(body);
+              if (!isSign && body.toLowerCase() !== 'recheck') return;
               number = context.payload.issue.number;
-              if (body === PHRASE) signer = context.payload.comment;
+              if (isSign) signer = context.payload.comment;
             }
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
             if (pr.state !== 'open') return;
@@ -125,11 +130,11 @@ jobs:
             // One bot comment per pull request, updated in place.
             let text;
             if (ok) {
-              text = `${MARKER}\nThanks: everyone on this pull request has signed the [K2 CLA](https://github.com/${owner}/${repo}/blob/main/CLA.md).`;
+              text = `${MARKER}\nThanks: everyone on this pull request has signed the [K5 CLA](https://github.com/${owner}/${repo}/blob/main/CLA.md).`;
             } else {
               const lines = [MARKER, 'Thanks for your pull request. Before we can merge it, everyone who wrote a commit here needs to sign our [Contributor License Agreement](https://github.com/' + owner + '/' + repo + '/blob/main/CLA.md), once.', ''];
               if (missing.length) {
-                lines.push('Please read it, then reply here with this exact comment:', '', '```', PHRASE, '```', '');
+                lines.push('Please read it, then reply here with this exact comment:', '', '```', PHRASE, '```', '', '(The prior K2 CLA signing phrase is also still accepted.)', '');
                 lines.push('Still to sign: ' + missing.map((l) => '@' + l).join(', '));
               }
               if (unlinked.length) {

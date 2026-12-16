@@ -1,20 +1,20 @@
 <p align="center">
-  <a href="https://k2.dev">
-    <img src="docs/hero.png" width="100%" alt="K2 by Alakazam Labs — Multiplayer Agent Management Platform">
+  <a href="https://k5.dev">
+    <img src="docs/hero.png" width="100%" alt="K5 (formerly K2) by Alakazam Labs — Multiplayer Agent Management Platform">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alakazam-211/K2/blob/main/LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <a href="https://k2.dev"><img src="https://img.shields.io/badge/k2.dev-8B5CF6.svg" alt="k2.dev"></a>
-  <a href="https://discord.gg/73b3sg6pSQ"><img src="https://img.shields.io/badge/Discord-K2%20Community-5865F2?logo=discord&logoColor=white" alt="K2 Discord"></a>
-  <a href="https://github.com/Alakazam-211/K2/releases"><img src="https://img.shields.io/github/v/release/Alakazam-211/K2?display_name=tag&sort=semver" alt="Latest release"></a>
-  <a href="https://github.com/Alakazam-211/K2/stargazers"><img src="https://img.shields.io/github/stars/Alakazam-211/K2?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/AlakazamLabs/K5/blob/main/LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  <a href="https://k5.dev"><img src="https://img.shields.io/badge/k5.dev-8B5CF6.svg" alt="k5.dev"></a>
+  <a href="https://discord.gg/73b3sg6pSQ"><img src="https://img.shields.io/badge/Discord-K5%20Community-5865F2?logo=discord&logoColor=white" alt="K5 Discord"></a>
+  <a href="https://github.com/AlakazamLabs/K5/releases"><img src="https://img.shields.io/github/v/release/AlakazamLabs/K5?display_name=tag&sort=semver" alt="Latest release"></a>
+  <a href="https://github.com/AlakazamLabs/K5/stargazers"><img src="https://img.shields.io/github/stars/AlakazamLabs/K5?style=flat" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="macOS | Linux">
   <img src="https://img.shields.io/badge/built_with-Tauri_v2-24C8D8.svg" alt="Tauri v2">
 </p>
 
-<h1 align="center">K2</h1>
+<h1 align="center">K5 (formerly K2)</h1>
 
 <p align="center">
   <strong>Multiplayer Agent Management Platform</strong><br/>
@@ -23,17 +23,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Alakazam-211/K2/releases/latest"><strong>⬇ Download</strong></a>
+  <a href="https://github.com/AlakazamLabs/K5/releases/latest"><strong>⬇ Download</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://k2.dev">Website</a>
+  <a href="https://k5.dev">Website</a>
   &nbsp;·&nbsp;
   <a href="https://discord.gg/73b3sg6pSQ">Discord</a>
   &nbsp;·&nbsp;
   <a href="WHATS_NEW.md">What's New</a>
   &nbsp;·&nbsp;
-  <a href="https://k2.dev/docs/api">API</a>
+  <a href="https://k5.dev/docs/api">API</a>
   &nbsp;·&nbsp;
-  <a href="https://k2.dev/k2-connect">K2 Connect</a>
+  <a href="https://k5.dev/k2-connect">K5 Connect</a>
 </p>
 
 ---
@@ -72,7 +72,7 @@ Project knowledge and agent persona compile into a single always-on entrypoint e
 
 ### Reach your machine from anywhere
 
-**[K2 Connect](https://k2.dev/k2-connect)** tunnels your daemon to `your-name.k2.dev`. Remote workspaces, files, clone-to, multi-user access. Companion apps for phone. Same terminals, live — from the train.
+**[K5 Connect](https://k5.dev/k2-connect)** tunnels your daemon to `your-name.k2.dev`. Remote workspaces, files, clone-to, multi-user access. Companion apps for phone. Same terminals, live — from the train.
 
 ### Agents as API endpoints
 
@@ -84,7 +84,7 @@ curl -X POST "https://your-name.k2.dev/v1/w/api/message" \
   -d '{"text":"deploy when tests pass","from":"CI bot"}'
 ```
 
-[API docs →](https://k2.dev/docs/api)
+[API docs →](https://k5.dev/docs/api)
 
 ### Terminal-first workspace
 
@@ -100,17 +100,24 @@ Agents run against the **K2 daemon**, not the window. Shut the lid — sessions 
 
 | | |
 |---|---|
-| **Download** | [Latest release](https://github.com/Alakazam-211/K2/releases/latest) · [All platforms](https://k2.dev/download) |
-| **Product** | [k2.dev](https://k2.dev) |
+| **Download** | [Latest release](https://github.com/AlakazamLabs/K5/releases/latest) · [All platforms](https://k5.dev/download) |
+| **Product** | [k5.dev](https://k5.dev) |
 | **Community** | [Discord](https://discord.gg/73b3sg6pSQ) |
+
+### Release verification
+
+GitHub build-provenance attestations are bound to the repository that produced the release:
+
+- Post-move releases (after `v0.47.5`) are attested under `AlakazamLabs/K5` (`gh attestation verify <file> --repo AlakazamLabs/K5`).
+- Pre-move releases (`v0.47.5` and earlier) were attested under `Alakazam-211/K2` (`gh attestation verify <file> --repo Alakazam-211/K2`).
 
 ### Build from source
 
 **Prereqs:** [Rust](https://rustup.rs/) (stable), [Bun](https://bun.sh/) (or Node 18+), cmake, Xcode CLT (macOS).
 
 ```bash
-git clone https://github.com/Alakazam-211/K2.git
-cd K2
+git clone https://github.com/AlakazamLabs/K5.git
+cd K5
 bun install
 cargo tauri dev
 ```
@@ -161,8 +168,8 @@ What's separate today:
 
 ## Community
 
-- **[Discord](https://discord.gg/73b3sg6pSQ)** — K2 community  
-- **[Issues](https://github.com/Alakazam-211/K2/issues)** — bugs & features  
+- **[Discord](https://discord.gg/73b3sg6pSQ)** — K5 community  
+- **[Issues](https://github.com/AlakazamLabs/K5/issues)** — bugs & features  
 - **[What's New](WHATS_NEW.md)** — product highlights by version  
 - **[Contributing](CONTRIBUTING.md)** — dev setup  
 
@@ -172,15 +179,15 @@ What's separate today:
 
 [MIT](LICENSE.md), from 0.46.10 on. Releases up to 0.46.9 were FSL-1.1-Apache-2.0.
 
-The K2 name and logo are not covered by the MIT License — see [TRADEMARKS.md](TRADEMARKS.md).
+The K5 and K2 names and logos are not covered by the MIT License — see [TRADEMARKS.md](TRADEMARKS.md).
 
 ---
 
 <p align="center">
   <sub>
-    <strong>K2</strong> by Alakazam Labs ·
-    <a href="https://k2.dev">k2.dev</a> ·
+    <strong>K5</strong> (formerly K2) by Alakazam Labs ·
+    <a href="https://k5.dev">k5.dev</a> ·
     <a href="https://discord.gg/73b3sg6pSQ">Discord</a> ·
-    <a href="https://github.com/Alakazam-211/K2/releases/latest">Download</a>
+    <a href="https://github.com/AlakazamLabs/K5/releases/latest">Download</a>
   </sub>
 </p>

@@ -1,6 +1,6 @@
-# Contributing to K2
+# Contributing to K5 (formerly K2)
 
-Thanks for your interest in contributing. This guide covers development setup, project structure, and how to extend K2.
+Thanks for your interest in contributing. This guide covers development setup, project structure, and how to extend K5 (formerly K2).
 
 ## Development Setup
 
@@ -14,8 +14,8 @@ Thanks for your interest in contributing. This guide covers development setup, p
 ### Running Locally
 
 ```bash
-git clone https://github.com/Alakazam-211/K2.git
-cd K2
+git clone https://github.com/AlakazamLabs/K5.git
+cd K5
 bun install
 cargo tauri dev
 ```
@@ -37,7 +37,7 @@ cargo test -p k2-core  # Run Rust tests
 K2 is daemon-first: logic lives in `crates/k2-daemon` and `crates/k2-core`, `src-tauri/` is connection and OS work only, and the renderer is a thin client.
 
 ```
-K2/
+K5/
 ├── crates/                    # Rust workspace members (see Cargo.toml)
 │   ├── k2-daemon/             # The long-running daemon: scheduler and agents keep working with the app closed. Logic goes here
 │   ├── k2-core/               # Core library: db, llm, terminal, scheduler, agent hooks. Logic goes here too
@@ -187,4 +187,4 @@ Existing viewers:
 3. Run `cargo fmt`, `cargo clippy`, `cargo test` for the crate you touched (for example `cargo test -p k2-core`; the `k2-daemon` tests run under `cargo nextest run -p k2-daemon`), and `bun run typecheck` before pushing.
 4. Open a PR against `main` with a clear description of what changed and why.
 5. Keep PRs focused -- one feature or fix per PR.
-6. On your first pull request, sign our [Contributor License Agreement](CLA.md) once: a bot asks you to, and you reply with the comment it gives. The CLA lets Alakazam Labs ship your contribution in K2 under its licence and under other terms; you keep your copyright.
+6. On your first pull request, sign our [Contributor License Agreement](CLA.md) once: a bot asks you to, and you reply with `I have read the K5 CLA and I agree to it.` (the prior `I have read the K2 CLA and I agree to it.` phrase is also still accepted). The CLA lets Alakazam Labs ship your contribution in K5 under its licence and under other terms; you keep your copyright.

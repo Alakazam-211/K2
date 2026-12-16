@@ -1,18 +1,20 @@
-# K2 Contributor License Agreement
+# K5 Contributor License Agreement (formerly K2)
 
 Version 1.0. Adapted from the Apache Software Foundation Individual Contributor License Agreement v2.2.
 
-Thank you for contributing to K2. Before we can accept a contribution, we need this agreement on record. It
-lets Alakazam Labs ship your contribution in K2 under its open-source licence, and also under other terms,
+Thank you for contributing to K5 (formerly K2). Before we can accept a contribution, we need this agreement on record. It
+lets Alakazam Labs ship your contribution in K5 under its open-source licence, and also under other terms,
 including commercial ones, without asking you again each time. You keep the copyright in your contribution, and
 you can still use it however you like.
 
 **How to sign.** The first time you open a pull request, a bot asks you to sign. Reply on the pull request with
 this exact comment:
 
-> I have read the K2 CLA and I agree to it.
+> I have read the K5 CLA and I agree to it.
 
-You sign once, and it covers all your future contributions to K2. The record keeps only your GitHub username,
+The prior phrase (`I have read the K2 CLA and I agree to it.`) also remains accepted under `cla-v1.json`.
+
+You sign once, and it covers all your future contributions to K5. The record keeps only your GitHub username,
 your GitHub account number, the pull request and the date.
 
 **Contributing for a company?** See [Contributing on behalf of an organisation](#contributing-on-behalf-of-an-organisation)

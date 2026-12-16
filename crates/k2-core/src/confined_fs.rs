@@ -88,6 +88,14 @@ pub fn write_new_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<bool>
     }
 }
 
+/// Replace the file `<root>/<rel>` (or make it) with `bytes` atomically:
+/// a reader sees the old bytes or the new, never a cut-off file. An
+/// existing target must be a regular file with one name (not a link).
+pub fn replace_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<()> {
+    check_rel(rel)?;
+    imp::replace_file(root, rel, bytes)
+}
+
 fn set_mode(f: &File, mode: Option<u32>) -> io::Result<()> {
     #[cfg(unix)]
     if let Some(m) = mode {
@@ -179,6 +187,64 @@ mod imp {
         Ok(cur)
     }
 
+    /// A temp file beside the target (`O_EXCL`, a name no one else uses),
+    /// then `renameat` over it in the same opened folder: no path is looked
+    /// up again and no link followed. An existing target is opened
+    /// `O_NOFOLLOW` first and must pass [`check_opened`]; its mode carries
+    /// over. The temp is removed when anything fails.
+    pub(super) fn replace_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = open_dirs(root, rel, rel.components().count() - 1)?;
+        let last = rel.components().next_back().expect("check_rel: at least one part").as_os_str();
+        let name = cname(last)?;
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+        // SAFETY: a live fd we own and a NUL-terminated name.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+        let mode = if fd < 0 {
+            let e = io::Error::last_os_error();
+            match e.raw_os_error() {
+                Some(libc::ENOENT) => None,
+                _ if is_link_refusal(&e) => return Err(linked(rel)),
+                _ => return Err(e),
+            }
+        } else {
+            // SAFETY: openat just returned this fd to us.
+            let old = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+            check_opened(&old, rel)?;
+            Some(old.metadata()?.permissions())
+        };
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!(".{}.{}.{n}.tmp", last.to_string_lossy(), std::process::id());
+        let tmp = cname(OsStr::new(&tmp_name))?;
+        let tflags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: a live fd we own and a NUL-terminated name.
+        let tfd = unsafe { libc::openat(dir.as_raw_fd(), tmp.as_ptr(), tflags, 0o666 as libc::c_uint) };
+        if tfd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: openat just returned this fd to us.
+        let mut t = File::from(unsafe { OwnedFd::from_raw_fd(tfd) });
+        let done = (|| {
+            t.write_all(bytes)?;
+            if let Some(p) = mode {
+                t.set_permissions(p)?;
+            }
+            t.sync_all()?;
+            // SAFETY: live fds we own and NUL-terminated names.
+            if unsafe { libc::renameat(dir.as_raw_fd(), tmp.as_ptr(), dir.as_raw_fd(), name.as_ptr()) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        })();
+        if done.is_err() {
+            // SAFETY: a live fd we own and a NUL-terminated name.
+            unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
+        }
+        done
+    }
+
     /// Open the file at `<root>/<rel>` for writing, never through a link.
     /// `create_new`: `Ok(None)` when anything is already there.
     pub(super) fn open_file(root: &Path, rel: &Path, create_new: bool) -> io::Result<Option<File>> {
@@ -245,6 +311,12 @@ mod imp {
             }
         }
         Ok(cur)
+    }
+
+    /// No `renameat` on Windows: the file is replaced in place
+    /// ([`super::write_file`], never through a link), not atomically.
+    pub(super) fn replace_file(root: &Path, rel: &Path, bytes: &[u8]) -> io::Result<()> {
+        super::write_file(root, rel, bytes, None)
     }
 
     pub(super) fn open_file(root: &Path, rel: &Path, create_new: bool) -> io::Result<Option<File>> {
@@ -334,6 +406,40 @@ mod tests {
 
         assert_eq!(fs::read(outside.join("target.txt")).expect("read"), b"keep");
         assert!(!outside.join("x.txt").exists() && !outside.join("sub").exists());
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    /// The replace swaps in a whole new file (a new inode, so no reader
+    /// sees the old one cut short) and leaves no temp file; it makes a
+    /// missing file, and refuses a target that is a link or has a second
+    /// name, changing nothing.
+    #[cfg(unix)]
+    #[test]
+    fn replace_is_atomic_leaves_no_temp_and_refuses_links() {
+        use std::os::unix::fs::MetadataExt;
+        let root = temp("confined-replace");
+        let rel = Path::new("w/_Index.md");
+        replace_file(&root, rel, b"first").expect("make");
+        let before = fs::metadata(root.join(rel)).expect("meta").ino();
+        replace_file(&root, rel, b"second").expect("replace");
+        assert_eq!(fs::read(root.join(rel)).expect("read"), b"second");
+        assert_ne!(fs::metadata(root.join(rel)).expect("meta").ino(), before, "replaced in place, not swapped in");
+        let names: Vec<String> = fs::read_dir(root.join("w")).expect("ls").map(|e| e.expect("entry").file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["_Index.md".to_string()], "a temp file was left");
+
+        let outside = temp("confined-replace-outside");
+        fs::write(outside.join("t.md"), b"keep").expect("target");
+        std::os::unix::fs::symlink(outside.join("t.md"), root.join("w/link.md")).expect("link");
+        let e = replace_file(&root, Path::new("w/link.md"), b"x").expect_err("a link");
+        assert!(e.to_string().contains("not followed"), "{e}");
+        assert!(fs::symlink_metadata(root.join("w/link.md")).expect("meta").file_type().is_symlink());
+        fs::hard_link(outside.join("t.md"), root.join("w/second.md")).expect("hard link");
+        let e = replace_file(&root, Path::new("w/second.md"), b"x").expect_err("a second name");
+        assert!(e.to_string().contains("another name"), "{e}");
+        assert_eq!(fs::read(outside.join("t.md")).expect("read"), b"keep");
+        let names: Vec<String> = fs::read_dir(root.join("w")).expect("ls").map(|e| e.expect("entry").file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names.len(), 3, "a temp file was left: {names:?}");
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
     }

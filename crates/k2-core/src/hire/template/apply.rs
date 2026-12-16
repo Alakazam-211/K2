@@ -516,7 +516,13 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
         // Only a missing index or the untouched seed is written; one that
         // can't be safely read (a symlink, not UTF-8, unreadable) is left as
         // it is, and the lock owes its lines to a later pass.
-        let current = super::upgrade::read_index(inp.path);
+        let wiki = crate::wiki::TemplateWiki::of(Path::new(inp.path));
+        // A dry run of a new folder has no wiki yet: as if none.
+        let current = if dry && !Path::new(inp.path).exists() {
+            super::upgrade::IndexRead::Missing
+        } else {
+            super::upgrade::read_index(&wiki)
+        };
         let untouched = match &current {
             super::upgrade::IndexRead::Missing => true,
             super::upgrade::IndexRead::Text(c) => c == crate::wiki::SEED_INDEX_MD,
@@ -530,8 +536,8 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
             if !dry {
                 let links = written_notes.iter().map(|n| format!("[[{n}]]")).collect::<Vec<_>>().join(" · ");
                 let text = format!("{}- From the {} template: {links}\n", crate::wiki::SEED_INDEX_MD, super::shown_name(t));
-                std::fs::write(Path::new(inp.path).join(idx_rel), &text)
-                    .map_err(|e| HireError::internal(format!("{idx_rel}: {e}")))?;
+                let w = wiki.as_ref().map_err(|e| HireError::internal(format!("{idx_rel}: {e}")))?;
+                super::upgrade::write_index(w, &current, &text).map_err(|e| HireError::internal(format!("{idx_rel}: {e}")))?;
                 files.insert(idx_rel.into(), sha256_text(&text));
             }
             rows.push(row("wiki-index", idx_rel, wrote, None));

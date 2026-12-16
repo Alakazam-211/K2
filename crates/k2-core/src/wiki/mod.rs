@@ -890,6 +890,90 @@ fn wiki_place(root: &Path, writer: NoteWriter) -> Result<WikiPlace, String> {
     Ok(WikiPlace { base, prefix: PathBuf::new() })
 }
 
+/// A workspace's wiki as an agent template writes it: the place
+/// [`wiki_place`] gives [`NoteWriter::Template`] (a linked wiki only at
+/// its owner-approved target), each note below it reached without
+/// following a link ([`crate::confined_fs`]).
+pub(crate) struct TemplateWiki {
+    place: WikiPlace,
+}
+
+/// What is at a note's name in a [`TemplateWiki`], looked at without
+/// following a link.
+pub(crate) enum TemplateEntry {
+    /// Nothing there (a confirmed NotFound).
+    Missing,
+    /// A regular file, and its bytes.
+    File(Vec<u8>),
+    /// Anything else (a link, a folder, an error looking): why.
+    Other(String),
+}
+
+impl TemplateWiki {
+    /// The template wiki of `workspace`; `Err` (why) when its wiki is a
+    /// link the owner hasn't approved, or the workspace can't be found.
+    pub(crate) fn of(workspace: &Path) -> Result<TemplateWiki, String> {
+        let root = dunce::canonicalize(workspace).map_err(|e| format!("workspace path: {e}"))?;
+        Ok(TemplateWiki { place: wiki_place(&root, NoteWriter::Template)? })
+    }
+
+    /// `id` (a note, or its `.proposed` copy) below the wiki: plain names only.
+    fn rel(&self, id: &str) -> Result<PathBuf, String> {
+        crate::confined_fs::check_rel(Path::new(id)).map_err(|e| e.to_string())?;
+        Ok(self.place.prefix.join(id))
+    }
+
+    /// What is at `id`, each part of the path looked at without following
+    /// a link.
+    pub(crate) fn entry(&self, id: &str) -> TemplateEntry {
+        let rel = match self.rel(id) {
+            Ok(r) => r,
+            Err(e) => return TemplateEntry::Other(e),
+        };
+        let mut at = self.place.base.clone();
+        let parts: Vec<_> = rel.components().collect();
+        for (i, part) in parts.iter().enumerate() {
+            at.push(part);
+            let m = match fs::symlink_metadata(&at) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return TemplateEntry::Missing,
+                Err(e) => return TemplateEntry::Other(format!("it can't be looked at ({e})")),
+                Ok(m) => m,
+            };
+            if location::is_link(&m) {
+                return TemplateEntry::Other("it is a link".into());
+            }
+            let last = i + 1 == parts.len();
+            if !last && !m.is_dir() {
+                return TemplateEntry::Other("a folder on its path isn't a folder".into());
+            }
+            if last && !m.is_file() {
+                return TemplateEntry::Other("it isn't a regular file".into());
+            }
+        }
+        match fs::read(&at) {
+            Ok(b) => TemplateEntry::File(b),
+            Err(e) => TemplateEntry::Other(format!("it can't be read ({e})")),
+        }
+    }
+
+    /// Write `text` at `id` only when nothing is there: `Ok(false)` when
+    /// something already is (a file, a folder or a link, left as it is).
+    pub(crate) fn create(&self, id: &str, text: &str) -> Result<bool, String> {
+        let rel = self.rel(id)?;
+        if let Some(dir) = rel.parent().filter(|d| !d.as_os_str().is_empty()) {
+            crate::confined_fs::create_dir_all(&self.place.base, dir).map_err(|e| e.to_string())?;
+        }
+        crate::confined_fs::write_new_file(&self.place.base, &rel, text.as_bytes()).map_err(|e| e.to_string())
+    }
+
+    /// Replace the regular file at `id` (or make it) with `text`,
+    /// atomically and never through a link ([`crate::confined_fs::replace_file`]).
+    pub(crate) fn replace(&self, id: &str, text: &str) -> Result<(), String> {
+        let rel = self.rel(id)?;
+        crate::confined_fs::replace_file(&self.place.base, &rel, text.as_bytes()).map_err(|e| e.to_string())
+    }
+}
+
 /// Write one note under `<workspace>/.k2/wiki/` as the owner or an agent
 /// in the workspace ([`NoteWriter::Workspace`]). See [`write_note_as`].
 pub fn write_note(workspace: &Path, id: &str, body: &str) -> Result<String, String> {

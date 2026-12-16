@@ -271,6 +271,115 @@ impl Pass<'_> {
         Ok(())
     }
 
+    /// A starter note (`id`, at `rel` in the workspace): the checksum rule
+    /// of [`Pass::file`], in the wiki's approved place, never through a
+    /// link. A note the lock doesn't track is only created where nothing is
+    /// there yet: anything already at its name (the person's own file, a
+    /// link, a folder, a file that can't be read) is left as it is and
+    /// reported, and the template claims it in no way (no checksum, no
+    /// index line). Only a note this pass creates is owed its index line.
+    fn note(&mut self, wiki: &Result<crate::wiki::TemplateWiki, String>, id: &str, rel: &str, new: &str, risky: bool) -> R<()> {
+        use crate::wiki::TemplateEntry;
+        let left = |why: &str| Some(format!("left as it is: {why}"));
+        let w = match wiki {
+            Ok(w) => w,
+            Err(why) => {
+                self.rows.push(up("wiki", rel, "report", left(why)));
+                return Ok(());
+            }
+        };
+        let entry = w.entry(id);
+        let Some(locked) = self.lock.files.get(rel).cloned() else {
+            match entry {
+                TemplateEntry::Missing => {
+                    if !self.dry {
+                        match w.create(id, new) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                self.rows.push(up("wiki", rel, "yours", left("something is already there")));
+                                return Ok(());
+                            }
+                            Err(e) => {
+                                self.rows.push(up("wiki", rel, "report", left(&e)));
+                                return Ok(());
+                            }
+                        }
+                        self.lock.files.insert(rel.to_string(), sha256_text(new));
+                    }
+                    if !self.lock.index_owed.iter().any(|n| n == id) {
+                        self.lock.index_owed.push(id.to_string());
+                    }
+                    self.wrote = true;
+                    self.rows.push(up("wiki", rel, "add", Some("new in this version".into())));
+                }
+                TemplateEntry::File(_) => self.rows.push(up("wiki", rel, "yours", left("not written by the template"))),
+                TemplateEntry::Other(why) => self.rows.push(up("wiki", rel, "report", left(&why))),
+            }
+            return Ok(());
+        };
+        let current = match entry {
+            TemplateEntry::Missing => {
+                self.rows.push(up("wiki", rel, "deleted", Some("the agent deleted it; it stays deleted".into())));
+                return Ok(());
+            }
+            TemplateEntry::Other(why) => {
+                self.rows.push(up("wiki", rel, "report", left(&why)));
+                return Ok(());
+            }
+            TemplateEntry::File(bytes) => match String::from_utf8(bytes) {
+                Ok(t) => t,
+                Err(_) => {
+                    self.rows.push(up("wiki", rel, "report", left("it isn't UTF-8 text")));
+                    return Ok(());
+                }
+            },
+        };
+        if current == new {
+            self.kept.remove(rel);
+            self.lock.files.insert(rel.to_string(), sha256_text(new));
+            self.rows.push(up("wiki", rel, "unchanged", None));
+            return Ok(());
+        }
+        let diff = self.with_diff.then(|| line_diff(&current, new));
+        if sha256_text(&current) == locked && !risky {
+            if !self.dry {
+                if let Err(e) = w.replace(id, new) {
+                    self.rows.push(up("wiki", rel, "report", left(&e)));
+                    return Ok(());
+                }
+            }
+            self.lock.files.insert(rel.to_string(), sha256_text(new));
+            self.kept.remove(rel);
+            self.wrote = true;
+            let mut r = up("wiki", rel, "replace", None);
+            r.diff = diff;
+            self.rows.push(r);
+            return Ok(());
+        }
+        let proposed = format!("{id}.proposed");
+        let p = format!("{rel}.proposed");
+        let already = self.kept.contains(rel)
+            && matches!(w.entry(&proposed), TemplateEntry::File(b) if b == new.as_bytes());
+        if !self.dry && !already {
+            if let Err(e) = w.replace(&proposed, new) {
+                self.rows.push(up("wiki", rel, "report", left(&e)));
+                return Ok(());
+            }
+        }
+        self.kept.insert(rel.to_string());
+        self.wrote |= !already;
+        let why = if risky && sha256_text(&current) == locked {
+            concat!("written before ", product_name!(), " kept the hire's values; review the new text")
+        } else {
+            "the agent changed it; kept, new text beside it"
+        };
+        let mut r = up("wiki", rel, "keep", Some(why.into()));
+        r.proposed = Some(p);
+        r.diff = diff;
+        self.rows.push(r);
+        Ok(())
+    }
+
     /// ROLE.md: only the K2:MANAGED block is K2's.
     fn role(&mut self, display: &str, new_charter: &str, risky: bool) -> R<()> {
         let Some(locked) = self.lock.files.get(ROLE_REL).cloned() else {
@@ -408,7 +517,7 @@ fn run(ws: &str, lock: TemplateLock, t: Option<&Template>, actor: &str, dry: boo
     }
     pass.packs()?;
     // On every pass: the index lines a hire or an upgrade still owes.
-    index_lines(&mut pass, &name, to > from)?;
+    let index_wrote = index_lines(&mut pass, &name, to > from)?;
 
     let changed = pass.wrote;
     let mut next = pass.lock.clone();
@@ -429,8 +538,8 @@ fn run(ws: &str, lock: TemplateLock, t: Option<&Template>, actor: &str, dry: boo
         next.applied_at = super::super::now_secs();
         next.by = actor.to_string();
         lock::write(ws, &next).map_err(TemplateError::from)?;
-        if changed {
-            // ROLE.md and layers feed the composed AGENTS.md.
+        if changed || index_wrote {
+            // ROLE.md, layers and the wiki's index feed the composed AGENTS.md.
             if let Err(e) = crate::workspace::context_layers::regen(ws) {
                 crate::log_debug!("[agent-templates] regen after upgrade of {ws}: {}", e.hint());
             }
@@ -502,7 +611,9 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
     let role_risky = legacy && (!t.meta.params.is_empty() || !t.meta.questions.is_empty());
     pass.role(&display, &new_charter, role_risky)?;
 
-    // Starter notes, layers, skills.
+    // Starter notes, layers, skills. Notes go to the wiki's approved place
+    // (`wiki::TemplateWiki`), never through a link.
+    let wiki = crate::wiki::TemplateWiki::of(Path::new(ws));
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for (path, body) in &t.files {
         let Ok(kind) = super::format::classify_path(path) else { continue };
@@ -520,6 +631,10 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
                 text = fill_note(&text, entries);
             }
             risky |= legacy && t.meta.questions.iter().any(|q| q.fills.contains(id.trim_end_matches(".md")));
+        }
+        if let FileKind::Wiki(id) = &kind {
+            pass.note(&wiki, id, &rel, &text, risky)?;
+            continue;
         }
         let fresh = !lock.files.contains_key(&rel) && read(ws, &rel).is_none();
         match (&kind, fresh) {
@@ -544,20 +659,6 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
             _ => pass.file(step, &rel, &text, risky)?,
         }
     }
-    // Each starter note new in this version is owed its line in the index
-    // ([`index_lines`], after this).
-    let added: Vec<String> = pass
-        .rows
-        .iter()
-        .filter(|r| r.step == "wiki" && r.status == "add")
-        .filter_map(|r| r.target.strip_prefix(".k2/wiki/").map(str::to_string))
-        .collect();
-    for n in added {
-        if !pass.lock.index_owed.contains(&n) {
-            pass.lock.index_owed.push(n);
-        }
-    }
-
     // What this version dropped stays.
     for rel in lock.files.keys() {
         let ours = rel.starts_with(".k2/wiki/") || rel.starts_with(".k2/skills/") || (rel.starts_with(".k2/context/") && !rel.starts_with(".k2/context/catalog/"));
@@ -628,26 +729,40 @@ pub(super) enum IndexRead {
     Missing,
     /// A regular file of UTF-8 text.
     Text(String),
-    /// Anything else (a symlink, not a regular file, not UTF-8, a read
-    /// error): left exactly as it is, for this reason.
+    /// Anything else (a link, not a regular file, not UTF-8, a read error,
+    /// a linked wiki not approved for templates): left exactly as it is,
+    /// for this reason.
     Leave(String),
 }
 
-/// Read `ws`'s wiki index without following a symlink.
-pub(super) fn read_index(ws: &str) -> IndexRead {
-    let p = Path::new(ws).join(INDEX_REL);
-    match std::fs::symlink_metadata(&p) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexRead::Missing,
-        Err(e) => IndexRead::Leave(format!("it can't be read ({e})")),
-        Ok(m) if m.file_type().is_symlink() => IndexRead::Leave("it is a symlink".into()),
-        Ok(m) if !m.is_file() => IndexRead::Leave("it isn't a regular file".into()),
-        Ok(_) => match std::fs::read(&p) {
-            Err(e) => IndexRead::Leave(format!("it can't be read ({e})")),
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(text) => IndexRead::Text(text),
-                Err(_) => IndexRead::Leave("it isn't UTF-8 text".into()),
-            },
+/// The index in `wiki` (the template's place in the workspace's wiki),
+/// looked at without following a link.
+pub(super) fn read_index(wiki: &Result<crate::wiki::TemplateWiki, String>) -> IndexRead {
+    use crate::wiki::TemplateEntry;
+    let w = match wiki {
+        Ok(w) => w,
+        Err(why) => return IndexRead::Leave(why.clone()),
+    };
+    match w.entry("_Index.md") {
+        TemplateEntry::Missing => IndexRead::Missing,
+        TemplateEntry::Other(why) => IndexRead::Leave(why),
+        TemplateEntry::File(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => IndexRead::Text(text),
+            Err(_) => IndexRead::Leave("it isn't UTF-8 text".into()),
         },
+    }
+}
+
+/// Write the index `text` in `wiki` after [`read_index`] said `was`: a
+/// new file where there was none (never over something that appeared
+/// since), else the regular file replaced in place, never through a link.
+pub(super) fn write_index(wiki: &crate::wiki::TemplateWiki, was: &IndexRead, text: &str) -> Result<(), String> {
+    match was {
+        IndexRead::Missing => match wiki.create("_Index.md", text)? {
+            true => Ok(()),
+            false => Err("an index appeared meanwhile".into()),
+        },
+        _ => wiki.replace("_Index.md", text),
     }
 }
 
@@ -673,50 +788,79 @@ pub(super) fn with_index_lines(text: &str, name: &str, notes: &[String]) -> Opti
 }
 
 /// The index lines the lock owes (`index_owed`: starter notes a hire or an
-/// upgrade wrote whose line isn't in the index yet), on every pass. A note
-/// the agent has deleted since is dropped, never linked again. The index
-/// is appended to, the rest of it left exactly as it is; with none yet, the
-/// seed index and the lines. An index that can't be safely appended to (a
-/// symlink, not a regular file, not UTF-8, unreadable) is left as it is,
-/// with a row that says why, and the lines stay owed for a later pass.
+/// upgrade created whose line isn't in the index yet), on every pass, in
+/// the wiki's approved place. A note the agent has deleted since (a
+/// confirmed NotFound) is dropped, never linked again; a note that can't be
+/// looked at stays owed. The index is appended to, the rest of it left
+/// exactly as it is; with none yet, the seed index and the lines. An index
+/// that can't be safely appended to (a link, not a regular file, not UTF-8,
+/// unreadable, a linked wiki not approved) is left as it is, with a row
+/// that says why, and the lines stay owed for a later pass.
 /// `version`: this pass is a version's (its writes are the report's).
-fn index_lines(pass: &mut Pass<'_>, name: &str, version: bool) -> R<()> {
+/// `Ok(true)`: the index was written.
+fn index_lines(pass: &mut Pass<'_>, name: &str, version: bool) -> R<bool> {
+    use crate::wiki::TemplateEntry;
     if pass.lock.index_owed.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
+    let wiki = crate::wiki::TemplateWiki::of(Path::new(pass.ws));
+    let w = match &wiki {
+        Ok(w) => w,
+        Err(why) => {
+            pass.rows.push(up("wiki-index", INDEX_REL, "report", Some(format!("left as it is: {why}; the owed lines wait"))));
+            return Ok(false);
+        }
+    };
     // A dry run hasn't written this pass's notes: they count as there.
-    let ws = pass.ws;
     let planned = |n: &str| pass.dry && pass.rows.iter().any(|r| r.step == "wiki" && r.status == "add" && r.target == format!(".k2/wiki/{n}"));
-    let owed: Vec<String> = pass.lock.index_owed.iter().filter(|n| Path::new(ws).join(".k2/wiki").join(n.as_str()).is_file() || planned(n)).cloned().collect();
-    pass.lock.index_owed = owed.clone();
-    if owed.is_empty() {
-        return Ok(());
+    let mut ready = Vec::new();
+    let mut waiting = Vec::new();
+    for n in &pass.lock.index_owed {
+        match w.entry(n) {
+            TemplateEntry::File(_) => ready.push(n.clone()),
+            TemplateEntry::Missing if planned(n) => ready.push(n.clone()),
+            TemplateEntry::Missing => {}
+            TemplateEntry::Other(_) => waiting.push(n.clone()),
+        }
     }
-    let text = match read_index(ws) {
+    if ready.is_empty() {
+        pass.lock.index_owed = waiting;
+        return Ok(false);
+    }
+    let was = read_index(&wiki);
+    let text = match &was {
         IndexRead::Missing => crate::wiki::SEED_INDEX_MD.to_string(),
-        IndexRead::Text(t) => t,
+        IndexRead::Text(t) => t.clone(),
         IndexRead::Leave(why) => {
-            let links: Vec<String> = owed.iter().map(|n| format!("[[{}]]", n.trim_end_matches(".md"))).collect();
+            let links: Vec<String> = ready.iter().map(|n| format!("[[{}]]", n.trim_end_matches(".md"))).collect();
             pass.rows.push(up(
                 "wiki-index",
                 INDEX_REL,
                 "report",
                 Some(format!("left as it is: {why}; the lines for {} are added once it can be read", links.join(", "))),
             ));
-            return Ok(());
+            pass.lock.index_owed = ready.into_iter().chain(waiting).collect();
+            return Ok(false);
         }
     };
-    pass.lock.index_owed.clear();
-    let Some((text, links)) = with_index_lines(&text, name, &owed) else { return Ok(()) };
+    let Some((text, links)) = with_index_lines(&text, name, &ready) else {
+        pass.lock.index_owed = waiting;
+        return Ok(false);
+    };
     if !pass.dry {
-        write(ws, INDEX_REL, &text)?;
+        if let Err(why) = write_index(w, &was, &text) {
+            pass.rows.push(up("wiki-index", INDEX_REL, "report", Some(format!("left as it is: {why}; the lines wait"))));
+            pass.lock.index_owed = ready.into_iter().chain(waiting).collect();
+            return Ok(false);
+        }
     }
+    pass.lock.index_owed = waiting;
     // A version's pass reports what it wrote; a later pass that only pays
     // what was owed changes no file of the template's, so it sends no note.
     pass.wrote |= version;
     let links: Vec<String> = links.iter().map(|n| format!("[[{n}]]")).collect();
     pass.rows.push(up("wiki-index", INDEX_REL, "add", Some(format!("a line for {}", links.join(", ")))));
-    Ok(())
+    Ok(!pass.dry)
 }
 
 /// The inbox note: "Your Developer template went 1 → 2. Replaced: …; kept
@@ -744,9 +888,18 @@ fn report_note(name: &str, from: u32, to: u32, rows: &[UpRow]) -> String {
     if !added.is_empty() {
         out.push_str(&format!("\n\nAdded: {}.", list(&added)));
     }
+    // Left as they were (the person's own file under a note's name, an
+    // index that can't be read, a wiki not approved): each with why.
+    let left: Vec<String> = rows
+        .iter()
+        .filter_map(|r| r.reason.as_deref().and_then(|x| x.strip_prefix("left as it is: ")).map(|why| format!("{} ({why})", r.target)))
+        .collect();
+    if !left.is_empty() {
+        out.push_str(&format!("\n\nLeft as they are: {}.", left.join("; ")));
+    }
     let reported: Vec<String> = rows
         .iter()
-        .filter(|r| r.status == "report")
+        .filter(|r| r.status == "report" && !r.reason.as_deref().is_some_and(|x| x.starts_with("left as it is: ")))
         .map(|r| format!("{} {}", r.step, r.target))
         .collect();
     if !reported.is_empty() {

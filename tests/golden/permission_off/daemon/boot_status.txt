@@ -3,6 +3,7 @@ content-type: application/json
 keys: adopted, agentIsolation, airgap, api, cliName, cliUsage, connectDb, connectLogin, detail, features, homeDb, hostedZones, installKind, instanceId, listen, ops, pgStale, phase, productName, protocol, protocolMin, ptyd, publicHost, rootHelper, scopedHooks, serverId, startedAt, vaultProxy, version, view, webClient
 features:
   spawn-attach-only
+  sidecarSpawnAddress
   tickets-list-all
   tickets-badge-me
   tickets-list-me
@@ -117,6 +118,7 @@ features:
   dm-call-voice-session-v1
   connect-db-guard-v1
   jobs-ui-v1
+  grid-resync-v1
   admin-agent-setup-v1
   cards-v3
   agent-access-write-v1

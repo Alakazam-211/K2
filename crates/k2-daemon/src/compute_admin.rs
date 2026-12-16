@@ -217,7 +217,9 @@ fn own_controller_fp() -> Option<String> {
     if let Some(k) = test_seams::controller_key() {
         return Some(k.fingerprint());
     }
-    compute::controller_fp()
+    // Read each time, never cached and never made: a key that changed
+    // since is compared as it is now.
+    compute::controller_fp_if_exists()
 }
 
 fn assets_dir() -> std::path::PathBuf {
@@ -1653,7 +1655,8 @@ pub(crate) fn offer_update(node: &store::NodeRow, by: &str, now_flag: bool, trig
             return Err(no(codes::NODE_OFFLINE, 409, format!("{} went offline mid-transfer", node.name)));
         }
     }
-    let state = json!({"state": "offered", "version": build.version, "from": node.node_version, "transferId": transfer_id, "cmdId": cmd.cmd_id, "at": compute::now(), "by": by});
+    let mut state = json!({"state": "offered", "version": build.version, "from": node.node_version, "at": compute::now(), "by": by});
+    set_offer_ids(&mut state, Some(&transfer_id), Some(&cmd.cmd_id));
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1798,6 +1801,26 @@ fn wall_note(result: &Value, restart: bool) -> String {
     "the wall is set up; it takes effect when k2-node restarts".into()
 }
 
+/// Put an update's ids in its saved state: `transferId`/`cmdId` (what
+/// the frame was about) and `offerTransferId`/`offerCmdId` (the offer it
+/// belongs to, carried through every frame until the next offer).
+fn set_offer_ids(state: &mut Value, transfer_id: Option<&str>, cmd_id: Option<&str>) {
+    state["transferId"] = transfer_id.into();
+    state["cmdId"] = cmd_id.into();
+    state["offerTransferId"] = transfer_id.into();
+    state["offerCmdId"] = cmd_id.into();
+}
+
+/// The ids of the offer the saved update belongs to: `(transfer, cmd)`.
+/// A state saved before 0.47.6 has no offer keys: its own ids stand in.
+fn offer_ids(prev: Option<&Value>) -> (Option<String>, Option<String>) {
+    let pick = |offer_key: &str, key: &str| {
+        let p = prev?;
+        p.get(offer_key).or_else(|| p.get(key)).and_then(Value::as_str).map(str::to_string)
+    };
+    (pick("offerTransferId", "transferId"), pick("offerCmdId", "cmdId"))
+}
+
 fn phase_str(p: wire::UpdatePhase) -> String {
     serde_json::to_value(p).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "unknown".into())
 }
@@ -1811,12 +1834,22 @@ pub fn on_update_state(node_id: &str, u: frames::UpdateState) {
         let conn = db.lock();
         let Some(node) = store::node_by_id(&conn, node_id) else { return };
         let prev = admin::admin_cols(&conn, node_id).update;
-        // The update this frame follows on from (its staged/swapped), not
-        // an older one a re-attach repeats.
-        let same_cmd = u.cmd_id.is_some() && prev.as_ref().and_then(|p| p.get("cmdId")).and_then(Value::as_str) == u.cmd_id.as_deref();
+        // The node's frames name the offer by one id each: `staged` and
+        // `swapped` by the transfer only, `healthy` and `rolled_back` (from
+        // the executor's record, after the restart) by the command only.
+        // A frame of the current offer gets both ids; one that isn't (an
+        // older update a re-attach repeats) keeps its own and leaves the
+        // offer's for the frames that come after it.
+        let (offer_t, offer_c) = offer_ids(prev.as_ref());
+        let of_offer = (u.transfer_id.is_some() && u.transfer_id == offer_t) || (u.cmd_id.is_some() && u.cmd_id == offer_c);
+        let transfer_id = u.transfer_id.clone().or_else(|| if of_offer { offer_t.clone() } else { None });
+        let cmd_id = u.cmd_id.clone().or_else(|| if of_offer { offer_c.clone() } else { None });
+        // The node's own command id says which update ran: the offer's
+        // (not an older one's, not a guess from the version).
+        let same_cmd = u.cmd_id.is_some() && u.cmd_id == offer_c;
         let dup = prev.as_ref().is_some_and(|p| {
             p.get("state").and_then(Value::as_str) == Some(phase.as_str())
-                && p.get("cmdId").and_then(Value::as_str) == u.cmd_id.as_deref()
+                && p.get("cmdId").and_then(Value::as_str) == cmd_id.as_deref()
                 && p.get("version").and_then(Value::as_str) == Some(u.version.as_str())
                 // `staged` comes twice: when the build arrives, then with the
                 // drain once the executor answered (its reason and drain).
@@ -1826,7 +1859,8 @@ pub fn on_update_state(node_id: &str, u: frames::UpdateState) {
         if !dup {
             let mut state = json!({
                 "state": phase, "version": u.version, "from": u.from, "code": u.code, "reason": u.message,
-                "transferId": u.transfer_id, "cmdId": u.cmd_id, "at": u.at,
+                "transferId": transfer_id, "cmdId": cmd_id, "at": u.at,
+                "offerTransferId": offer_t, "offerCmdId": offer_c,
             });
             // The executor's step log (0.46.4 nodes; prd-compute-update-continuity-v1 §5.9).
             if !u.steps.is_empty() {
@@ -1863,7 +1897,7 @@ pub fn on_update_state(node_id: &str, u: frames::UpdateState) {
             _ => format!("{name}: k2-node update {} failed{why}", u.version),
         };
         if needs_pin {
-            text.push_str(&format!("; root on the node pins another controller: run {} on the node", admin::PIN_COMMAND));
+            text.push_str(&update_pin_hint(u.code.as_deref(), &why));
         }
         send_alert(node_id, "update_failed", &text);
     }
@@ -1872,6 +1906,19 @@ pub fn on_update_state(node_id: &str, u: frames::UpdateState) {
     }
     k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "node_update"}));
     crate::compute_ws::notify_change();
+}
+
+/// The `update_failed` alert's pin hint: root has no controller pinned
+/// (`not_configured`), or pins another (`wrong_controller`,
+/// `bad_controller_signature`). The command once: the node's own
+/// `not_configured` message may already name it.
+fn update_pin_hint(code: Option<&str>, why: &str) -> String {
+    let what = if code == Some(wire::code::NOT_CONFIGURED) { "root on the node has no controller pinned" } else { "root on the node pins another controller" };
+    if why.contains(admin::PIN_COMMAND) {
+        format!("; {what}")
+    } else {
+        format!("; {what}: run {} on the node", admin::PIN_COMMAND)
+    }
 }
 
 // ── delivery ─────────────────────────────────────────────────────────

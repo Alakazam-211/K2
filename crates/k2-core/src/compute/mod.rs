@@ -230,10 +230,9 @@ pub fn controller_fp() -> Option<String> {
             return Some(fp.clone());
         }
     }
-    if !crate::tunnel::tls::key_path().exists() {
-        return None;
-    }
-    let fp = controller_key().ok()?.fingerprint();
+    // One read of the key file, never minting one (no gap between a
+    // check that it exists and the load).
+    let fp = controller_fp_if_exists()?;
     *g = Some((home, fp.clone()));
     Some(fp)
 }

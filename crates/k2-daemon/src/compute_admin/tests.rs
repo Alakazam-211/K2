@@ -430,12 +430,15 @@ fn a_node_without_the_controller_pinned_shows_needs_pin_until_it_answers() {
     assert!(h["pinCommand"].is_null());
 }
 
-fn update_frame(node: &str, phase: wire::UpdatePhase, cmd: &str, code: Option<&str>, message: Option<&str>) {
+/// An update frame as the node sends it: `staged`/`swapped`/`refused`
+/// name the transfer only (no command id); `healthy`/`rolled_back` come
+/// from the executor's record after the restart, the command only.
+fn node_update_frame(node: &str, phase: wire::UpdatePhase, transfer: Option<&str>, cmd: Option<&str>, code: Option<&str>, message: Option<&str>) {
     on_update_state(
         node,
         frames::UpdateState {
-            transfer_id: None,
-            cmd_id: Some(cmd.into()),
+            transfer_id: transfer.map(str::to_string),
+            cmd_id: cmd.map(str::to_string),
             phase,
             version: "0.47.6".into(),
             from: Some("0.47.5".into()),
@@ -448,6 +451,15 @@ fn update_frame(node: &str, phase: wire::UpdatePhase, cmd: &str, code: Option<&s
     );
 }
 
+/// The saved update as `offer_update` leaves it after sending a build.
+fn offered(node: &str, transfer: &str, cmd: &str) {
+    let mut state = json!({"state": "offered", "version": "0.47.6", "from": "0.47.5", "at": compute::now(), "by": "owner"});
+    set_offer_ids(&mut state, Some(transfer), Some(cmd));
+    let h = k2_core::db::shared();
+    let conn = h.lock();
+    cadmin::set_update(&conn, node, &state);
+}
+
 fn needs_pin_shown(f: &Fx) -> bool {
     let h = get(NODE_HEALTH, &Who::Owner, &[("node", &f.node_name)]).unwrap();
     let on = h["needsPin"].as_bool().expect("needsPin is a bool");
@@ -455,38 +467,81 @@ fn needs_pin_shown(f: &Fx) -> bool {
     on
 }
 
+const BAD_SIG: Option<&str> = Some(wire::code::BAD_CONTROLLER_SIGNATURE);
+const BAD_SIG_MSG: Option<&str> = Some("controller signature does not verify");
+
 /// A node whose root pins another controller (re-enrolled without `admin
 /// pin`) refuses an update with `bad_controller_signature`: that is
-/// "needs one-time pin", and the alert says what to run. A repeat of an
-/// older update's `healthy` doesn't clear it; this update's own swap does.
+/// "needs one-time pin", and the alert says what to run. Health off
+/// throughout (no fingerprint report): only the update frames, in the
+/// shapes the node sends them, clear it. The `swapped` frame may never
+/// get out before the restart: the `healthy` after it (command id only)
+/// still matches the offer the `staged` frames (transfer id only) named.
 #[test]
 fn an_update_refused_for_a_stale_root_pin_shows_needs_pin_and_the_fix() {
+    use wire::UpdatePhase::{Healthy, Refused, Staged, Swapped};
     let f = fx("updpin", true);
     call(NODE_ALERTS, &Who::Owner, json!({"to": f.ws})).unwrap();
     assert!(!needs_pin_shown(&f));
-    update_frame(&f.node, wire::UpdatePhase::Refused, "c-1", Some(wire::code::BAD_CONTROLLER_SIGNATURE), Some("controller signature does not verify"));
+    offered(&f.node, "t-1", "c-1");
+    node_update_frame(&f.node, Refused, Some("t-1"), None, BAD_SIG, BAD_SIG_MSG);
     assert!(needs_pin_shown(&f), "a stale root pin is needs-pin");
     let m = test_seams::take_messages(&f.ws);
     assert_eq!(m.len(), 1, "{m:?}");
-    assert!(m[0].contains("refused update 0.47.6") && m[0].contains("run sudo k2-node admin pin on the node"), "{m:?}");
+    assert!(m[0].contains("refused update 0.47.6"), "{m:?}");
+    assert!(m[0].ends_with("; root on the node pins another controller: run sudo k2-node admin pin on the node"), "{m:?}");
 
-    // A re-attach repeating an older update's healthy proves nothing.
-    update_frame(&f.node, wire::UpdatePhase::Healthy, "c-0", None, None);
-    assert!(needs_pin_shown(&f), "an older update's healthy doesn't clear it");
-
-    // Another refusal (not the pin): no pin hint, the state stays.
-    update_frame(&f.node, wire::UpdatePhase::Refused, "c-2", Some(wire::code::BAD_BUILD), Some("build is for another os/arch"));
+    // Another refusal (not the pin): the state stays.
+    offered(&f.node, "t-2", "c-2");
+    node_update_frame(&f.node, Refused, Some("t-2"), None, Some(wire::code::BAD_BUILD), Some("build is for another os/arch"));
     assert!(needs_pin_shown(&f));
 
-    // After the pin: root runs this update and it comes back healthy.
-    update_frame(&f.node, wire::UpdatePhase::Staged, "c-3", None, None);
-    update_frame(&f.node, wire::UpdatePhase::Swapped, "c-3", None, None);
+    // After the pin: staged twice (the build, then the drain), swapped
+    // lost, healthy from the executor's record.
+    offered(&f.node, "t-3", "c-3");
+    node_update_frame(&f.node, Staged, Some("t-3"), None, None, None);
+    node_update_frame(&f.node, Staged, Some("t-3"), None, None, Some("draining for update: 1 job(s)"));
+    let h = get(NODE_HEALTH, &Who::Owner, &[("node", &f.node_name)]).unwrap();
+    assert_eq!((h["update"]["transferId"].as_str(), h["update"]["cmdId"].as_str()), (Some("t-3"), Some("c-3")), "staged keeps the offer's command: {h}");
+    // Controls: another command's healthy, and one with no command id.
+    node_update_frame(&f.node, Healthy, None, Some("c-other"), None, None);
+    assert!(needs_pin_shown(&f), "another update's healthy doesn't clear it");
+    node_update_frame(&f.node, Healthy, None, None, None, None);
+    assert!(needs_pin_shown(&f), "a healthy naming no command doesn't clear it");
+    // A re-attach repeating an older update's outcome between the frames
+    // doesn't lose the offer.
+    node_update_frame(&f.node, Healthy, None, Some("c-0"), None, None);
+    node_update_frame(&f.node, Staged, Some("t-3"), None, None, Some("draining for update: 1 job(s)"));
+    assert!(needs_pin_shown(&f));
+    node_update_frame(&f.node, Healthy, None, Some("c-3"), None, None);
+    assert!(!needs_pin_shown(&f), "this update's own healthy clears it (its swapped frame lost)");
+    let h = get(NODE_HEALTH, &Who::Owner, &[("node", &f.node_name)]).unwrap();
+    assert_eq!((h["update"]["state"].as_str(), h["update"]["transferId"].as_str(), h["update"]["cmdId"].as_str()), (Some("healthy"), Some("t-3"), Some("c-3")), "{h}");
+
+    // Refused again, then a swapped (transfer id only): root ran it.
+    offered(&f.node, "t-4", "c-4");
+    node_update_frame(&f.node, Refused, Some("t-4"), None, BAD_SIG, BAD_SIG_MSG);
+    assert!(needs_pin_shown(&f));
+    offered(&f.node, "t-5", "c-5");
+    node_update_frame(&f.node, Staged, Some("t-5"), None, None, None);
+    node_update_frame(&f.node, Swapped, Some("t-5"), None, None, None);
     assert!(!needs_pin_shown(&f), "root ran a signed update: pinned");
-    update_frame(&f.node, wire::UpdatePhase::Refused, "c-4", Some(wire::code::BAD_CONTROLLER_SIGNATURE), Some("controller signature does not verify"));
+}
+
+/// Root with no controller pinned at all refuses with `not_configured`
+/// naming the command: the alert says "no controller pinned" (not
+/// "another") and names the command once.
+#[test]
+fn an_update_refused_for_no_root_pin_says_so_once() {
+    let f = fx("updnopin", true);
+    call(NODE_ALERTS, &Who::Owner, json!({"to": f.ws})).unwrap();
+    offered(&f.node, "t-1", "c-1");
+    node_update_frame(&f.node, wire::UpdatePhase::Refused, Some("t-1"), None, Some(wire::code::NOT_CONFIGURED), Some("no controller key pinned (sudo k2-node admin pin)"));
     assert!(needs_pin_shown(&f));
-    update_frame(&f.node, wire::UpdatePhase::Staged, "c-5", None, None);
-    update_frame(&f.node, wire::UpdatePhase::Healthy, "c-5", None, None);
-    assert!(!needs_pin_shown(&f), "this update's own healthy (its swapped frame lost) clears it");
+    let m = test_seams::take_messages(&f.ws);
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert!(m[0].ends_with("(no controller key pinned (sudo k2-node admin pin)); root on the node has no controller pinned"), "{m:?}");
+    assert_eq!(m[0].matches("sudo k2-node admin pin").count(), 1, "{m:?}");
 }
 
 /// Health from a 0.47.6 node carries root's pinned controller: another

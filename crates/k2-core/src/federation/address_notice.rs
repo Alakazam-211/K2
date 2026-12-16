@@ -435,6 +435,10 @@ impl LocalIdentity {
 /// theirs). Never a URL, a host:port or any other zone.
 fn valid_connect_subdomain(s: &str) -> bool {
     let s = s.trim().to_ascii_lowercase();
+    // No move onto a k2.dev name once k2.dev's trust has ended.
+    if crate::hosts::names_k2_dev(&s) && !crate::hosts::k2_dev_trusted_now() {
+        return false;
+    }
     let label = match crate::hosts::box_zone_suffix_of(&s) {
         Some(suffix) => &s[..s.len() - suffix.len()],
         None => s.as_str(),
@@ -627,7 +631,20 @@ pub fn apply_verified(
     // with its name when the notice names no base URL of its own.
     if n.new_address.base_url.trim().is_empty() || same_base(&n.old_address.base_url, &n.new_address.base_url) {
         if let Some(b) = base_following_name(&peer.base_url, &n.old_address.subdomain, &n.new_address.subdomain) {
-            current.base_url = checked_base_url(&b)?;
+            let b = checked_base_url(&b)?;
+            // The URL it follows to must be no one else's: not this
+            // server's own, not another pinned peer's (the check the
+            // notice's own fields pass in `check_new_address`).
+            if same_base(&local.address.base_url, &b) && !local.address.base_url.trim().is_empty() {
+                return Err(NoticeError::AddressConflict("it is this server's own address".to_string()));
+            }
+            if let Some(p) = store.list().iter().find(|p| p.fingerprint != n.fingerprint && !p.base_url.trim().is_empty() && same_base(&p.base_url, &b)) {
+                return Err(NoticeError::AddressConflict(format!(
+                    "another pinned peer ({}) uses it",
+                    p.fingerprint.chars().take(16).collect::<String>()
+                )));
+            }
+            current.base_url = b;
             changed.push("base_url");
         }
     }
@@ -1035,6 +1052,11 @@ pub fn classify(res: &SendResult) -> DeliveryOutcome {
                 // The peer already holds this seq or a newer one (a lost
                 // response): it knows.
                 DeliveryOutcome::Delivered
+            } else if code == "bad_address" {
+                // A peer older than 0.47.6 refuses a name in our other
+                // zone; it may update within the notice's 7 days, so the
+                // notice is retried, not given up.
+                DeliveryOutcome::Retry(format!("HTTP {s}: {}", body.trim()))
             } else {
                 DeliveryOutcome::Failed { reason: code, detail: format!("HTTP {s}: {}", body.trim()) }
             }
@@ -1790,6 +1812,14 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_address_from_an_older_peer_is_retried() {
+        let body = r#"{"error":"the new address is not acceptable","code":"bad_address"}"#;
+        assert!(matches!(classify(&SendResult::Http(400, body.to_string())), DeliveryOutcome::Retry(_)));
+        let other = r#"{"error":"x","code":"address_conflict"}"#;
+        assert!(matches!(classify(&SendResult::Http(409, other.to_string())), DeliveryOutcome::Failed { .. }));
+    }
+
+    #[test]
     fn classify_maps_statuses() {
         assert_eq!(classify(&SendResult::Http(200, String::new())), DeliveryOutcome::Delivered);
         assert_eq!(
@@ -1954,5 +1984,37 @@ mod tests {
         for bad in ["rosita.example.com", "a.b.k5.dev", "http://rosita.k5.dev", "rosita.k5.dev:443", "", "-x"] {
             assert!(!valid_connect_subdomain(bad), "{bad}");
         }
+        if crate::brand::IS_OURS {
+            let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, crate::hosts::K2_DEV_TRUST_ENDS_UNIX.to_string());
+            assert!(!valid_connect_subdomain("rosita.k2.dev"), "no move onto k2.dev after its trust ends");
+            assert!(valid_connect_subdomain("rosita.k5.dev") && valid_connect_subdomain("rosita"));
+        }
+    }
+
+    /// A base URL that follows a name move must be no one else's: another
+    /// pinned peer's URL, or this server's own, is a conflict and nothing
+    /// changes.
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn a_followed_base_url_is_refused_when_another_holds_it() {
+        if !crate::brand::IS_OURS {
+            return;
+        }
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
+        let k = keypair();
+        let mut store = PeerStore::default();
+        let f = trusted(&mut store, &k, "", "https://b.k2.dev");
+        trusted(&mut store, &keypair(), "", "https://b.k5.dev");
+        let s = sign(&notice(&k, ("b.k2.dev", ""), ("b.k5.dev", ""), 9, Utc::now()), &k).expect("sign");
+        assert!(matches!(apply(&mut store, &body(&s), &local(), Utc::now()), Err(NoticeError::AddressConflict(_))));
+        assert_eq!(store.get(&f).expect("peer").base_url, "https://b.k2.dev");
+        // This server's own base URL.
+        let k = keypair();
+        let mut store = PeerStore::default();
+        let f = trusted(&mut store, &k, "", "https://b.k2.dev");
+        let me = LocalIdentity { fingerprint: LOCAL_FP.to_string(), address: PeerAddress::new("", "https://b.k5.dev") };
+        let s = sign(&notice(&k, ("b.k2.dev", ""), ("b.k5.dev", ""), 10, Utc::now()), &k).expect("sign");
+        assert!(matches!(apply(&mut store, &body(&s), &me, Utc::now()), Err(NoticeError::AddressConflict(_))));
+        assert_eq!(store.get(&f).expect("peer").base_url, "https://b.k2.dev");
     }
 }

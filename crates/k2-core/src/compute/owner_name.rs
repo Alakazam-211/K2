@@ -54,6 +54,10 @@ pub fn same_owner(a: &str, b: &str) -> bool {
 /// pinned roster key: only the same label moved between the box zones
 /// (both full names; never a bare label, never another label).
 pub fn renamed_ok(pinned: &str, new: &str) -> bool {
+    // Never onto a k2.dev name once k2.dev's trust has ended.
+    if crate::hosts::names_k2_dev(new) && !crate::hosts::k2_dev_trusted_now() {
+        return false;
+    }
     match (split(pinned), split(new)) {
         (Some((l1, z1)), Some((l2, z2))) => l1 == l2 && z1 != z2,
         _ => false,
@@ -95,5 +99,8 @@ mod tests {
         assert!(!renamed_ok("rosita.k2.dev", "other.k5.dev"));
         assert!(!renamed_ok("rosita.k2.dev", "rosita"), "never to a bare label");
         assert!(!renamed_ok("rosita.k2.dev", "rosita.example.com"));
+        let _now = crate::test_env::EnvVar::set(crate::hosts::NOW_ENV, crate::hosts::K2_DEV_TRUST_ENDS_UNIX.to_string());
+        assert!(!renamed_ok("rosita.k5.dev", "rosita.k2.dev"), "never onto k2.dev after its trust ends");
+        assert!(renamed_ok("rosita.k2.dev", "rosita.k5.dev"));
     }
 }

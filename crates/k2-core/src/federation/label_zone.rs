@@ -52,16 +52,25 @@ pub enum Settled {
     Recorded(String),
     /// The zone is the one recorded.
     Unchanged,
+    /// The box has a Connect name but no names list yet: nothing recorded
+    /// or rewritten until it has one ([`must_wait`]).
+    Waiting,
     /// This box moved from `from` to `to`; `rewritten` bare labels now
     /// carry `from` in full.
     Moved { from: String, to: String, rewritten: usize },
 }
 
+/// One settle at a time in this process (the daemon's sweep and a kicked
+/// pass may both call it).
+static SETTLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Compare this box's bare-label zone now (`zone_now`) with the recorded
 /// one; on a change, spell out the old zone on every bare-label peer, then
 /// record the new zone. Call it before peers are dialed (the daemon's
-/// address-notice sweep does, every pass).
+/// address-notice sweep does, every pass). One at a time; the marker is
+/// written to a unique temp file (0600) and renamed into place.
 pub fn settle(zone_now: &str) -> Result<Settled, String> {
+    let _g = SETTLE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let now = zone_now.trim().trim_start_matches('.').to_ascii_lowercase();
     if now.is_empty() {
         return Ok(Settled::Unchanged);
@@ -84,31 +93,80 @@ pub fn settle(zone_now: &str) -> Result<Settled, String> {
         }
         _ => Settled::Recorded(now.clone()),
     };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, format!("{now}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))?;
+    write_marker(&path, &now)?;
     Ok(out)
 }
 
-/// [`settle`] with this box's zone now (`dial::peer_label_zone`).
+fn write_marker(path: &std::path::Path, zone: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4()));
+    std::fs::write(&tmp, format!("{zone}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("chmod {}: {e}", tmp.display()));
+        }
+    }
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("rename {}: {e}", path.display())
+    })
+}
+
+/// Whether the zone must wait: a box with a Connect name whose names list
+/// isn't held yet (a K2 box's first boot as K5, before its first relay
+/// list) would read the build's zone (k5.dev), not the zone its names are
+/// under, and record the wrong one. Such a box records nothing until the
+/// list is there.
+pub fn must_wait(has_connect_name: bool, names_held: bool) -> bool {
+    has_connect_name && !names_held
+}
+
+/// [`settle`] with this box's zone now (`dial::peer_label_zone`), or
+/// [`Settled::Waiting`] while [`must_wait`] says so.
 pub fn settle_now() -> Result<Settled, String> {
+    crate::tunnel::names::ensure_loaded();
+    let has_name = crate::tunnel::config::load_without_token().is_ok_and(|c| !c.subdomain.trim().is_empty());
+    if must_wait(has_name, crate::tunnel::names::current().is_some()) {
+        return Ok(Settled::Waiting);
+    }
     settle(&super::dial::peer_label_zone())
 }
 
 /// A paired peer moved its name (`previous` to `new`, its signed address
-/// notice): the connections saved to it here (`workspace_remote_connections`
-/// rows bound to its fingerprint, or unbound rows whose host is the same
-/// server as `previous`) take its new host, so `agent::<new name>` is the
-/// connection the agent already had. Returns how many rows moved; a row
-/// whose new address another row already holds is left as it was.
+/// notice): the connections saved to it here take its new host, so
+/// `agent::<new name>` is the connection the agent already had. Rows bound
+/// to its fingerprint always move. An unbound row (saved before rows were
+/// bound) names its server by host alone, so it moves only when the notice
+/// moves the same label to another of our zones (`rosita.k2.dev` to
+/// `rosita.k5.dev`): a notice that changes the label never moves it, so a
+/// peer can't claim another server's unbound rows over two notices. All in
+/// one savepoint. Returns how many rows moved; a row whose new address
+/// another row already holds is left as it was.
 pub fn repoint_remote_connections(conn: &rusqlite::Connection, fingerprint: &str, previous: &str, new: &str) -> Result<usize, String> {
     let new_host = crate::connections::normalize_remote_host(&super::address_notice::dial_host_of(new));
     if new_host.is_empty() || previous.trim().is_empty() {
         return Ok(0);
     }
+    conn.execute_batch("SAVEPOINT repoint_remote").map_err(|e| e.to_string())?;
+    match repoint_rows(conn, fingerprint, previous, new, &new_host) {
+        Ok(n) => {
+            conn.execute_batch("RELEASE repoint_remote").map_err(|e| e.to_string())?;
+            Ok(n)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK TO repoint_remote; RELEASE repoint_remote");
+            Err(e)
+        }
+    }
+}
+
+fn repoint_rows(conn: &rusqlite::Connection, fingerprint: &str, previous: &str, new: &str, new_host: &str) -> Result<usize, String> {
+    let same_label_move = super::address_notice::same_server_name(previous, new);
     let rows: Vec<(String, String, String, Option<String>)> = {
         let mut stmt = conn
             .prepare("SELECT id, agent, host, peer_fingerprint FROM workspace_remote_connections")
@@ -122,12 +180,12 @@ pub fn repoint_remote_connections(conn: &rusqlite::Connection, fingerprint: &str
     for (id, agent, host, fp) in rows {
         let ours = match fp.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
             Some(f) => f == fingerprint,
-            None => super::address_notice::same_server_name(&host, previous),
+            None => same_label_move && super::address_notice::same_server_name(&host, previous),
         };
         if !ours || crate::connections::normalize_remote_host(&host) == new_host {
             continue;
         }
-        let addr = crate::connections::display_remote_addr(&agent, &new_host);
+        let addr = crate::connections::display_remote_addr(&agent, new_host);
         moved += conn
             .execute(
                 "UPDATE OR IGNORE workspace_remote_connections SET host = ?2, remote_addr = ?3 WHERE id = ?1",
@@ -216,5 +274,77 @@ mod tests {
         assert_eq!(host("r3").0, "other.k2.dev");
         assert_eq!(host("r4").0, "rosita.k2.dev", "another peer's row is its own");
         assert_eq!(repoint_remote_connections(&c, "fp-a", "rosita.k2.dev", "rosita.k5.dev").unwrap(), 0, "once");
+    }
+
+    /// A peer can't take another server's unbound rows over two notices:
+    /// a notice that changes the label moves no unbound row (only bound
+    /// rows, by the signer's key); the same label moved to our other zone
+    /// does move them.
+    #[test]
+    fn unbound_rows_follow_only_a_same_label_zone_move() {
+        let c = crate::db::isolated_test_connection();
+        c.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        c.execute(
+            "INSERT INTO workspace_remote_connections (id, source_project_id, remote_addr, host, agent, peer_fingerprint) VALUES ('v1', 'p1', 'ai::victim.k2.dev', 'victim.k2.dev', 'ai', NULL)",
+            [],
+        )
+        .unwrap();
+        let host = || -> String { c.query_row("SELECT host FROM workspace_remote_connections WHERE id = 'v1'", [], |r| r.get(0)).unwrap() };
+        // Notice 1 (peer-a takes the victim's name) and notice 2 (it moves
+        // on to its own name in our other zone): the victim's row stays.
+        assert_eq!(repoint_remote_connections(&c, "fp-a", "peer-a.k2.dev", "victim.k2.dev").unwrap(), 0);
+        assert_eq!(repoint_remote_connections(&c, "fp-a", "victim.k2.dev", "peer-a.k5.dev").unwrap(), 0);
+        assert_eq!(host(), "victim.k2.dev");
+        if crate::brand::IS_OURS {
+            assert_eq!(repoint_remote_connections(&c, "fp-v", "victim.k2.dev", "victim.k5.dev").unwrap(), 1, "the same label to k5.dev");
+            assert_eq!(host(), "victim.k5.dev");
+        }
+    }
+
+    /// A box with a Connect name but no names list yet (a K2 box's first
+    /// boot as K5, before its first relay list) records nothing and rewrites
+    /// nothing; one with no Connect name, or with its list, settles.
+    #[test]
+    fn a_named_box_waits_for_its_names_list_before_recording_a_zone() {
+        assert!(must_wait(true, false));
+        assert!(!must_wait(true, true));
+        assert!(!must_wait(false, false));
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            crate::tunnel::config::save(&crate::tunnel::config::TunnelConfig {
+                subdomain: "rosita".into(),
+                ..Default::default()
+            })
+            .expect("seed tunnel.json");
+            let mut s = PeerStore::default();
+            let b = add(&mut s, "b", "");
+            s.save().expect("seed peers");
+            assert_eq!(settle_now().unwrap(), Settled::Waiting);
+            assert!(!marker_path().exists(), "nothing recorded while waiting");
+            assert_eq!(PeerStore::load().unwrap().get(&b).unwrap().subdomain, "b", "nothing rewritten");
+            crate::tunnel::names::reset_for_test();
+        });
+    }
+
+    /// The marker is written through a unique temp file, 0600, and leaves
+    /// no temp file behind.
+    #[test]
+    fn the_marker_is_private_and_leaves_no_temp_file() {
+        with_temp_home(|| {
+            assert_eq!(settle("k2.dev").unwrap(), Settled::Recorded("k2.dev".into()));
+            let dir = marker_path().parent().expect("dir").to_path_buf();
+            let leftovers: Vec<_> = std::fs::read_dir(&dir)
+                .expect("dir")
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("peer-label-zone.tmp"))
+                .collect();
+            assert!(leftovers.is_empty(), "{leftovers:?}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(marker_path()).expect("marker").permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600);
+            }
+        });
     }
 }

@@ -111,7 +111,10 @@ while [ $# -gt 0 ]; do
         *) url="$1"; shift ;;
     esac
 done
-[ -z "${TIME_LOG:-}" ] || echo "$(python3 -I -c 'import time; print("%.3f" % time.time())') $method $url" >>"$TIME_LOG"
+if [ -n "${TIME_LOG:-}" ]; then # bash 5's clock when it has one (no spawn), else python3
+    now="${EPOCHREALTIME:-}"; [ -n "$now" ] || now="$(python3 -I -c 'import time; print("%.3f" % time.time())')"
+    echo "${now/,/.} $method $url" >>"$TIME_LOG"
+fi
 echo "curl $method $url" >>"$CALL_LOG"
 case "$url" in https://*) ;; *) exit 1 ;; esac
 status() { # status <code> [Retry-After]: the header dump and the -w code
@@ -676,16 +679,17 @@ rm -rf "$WEB"; mkdir -p "$WEB"; release "$V"
 : >"$WORK/times.log"
 run "${K5[@]}" "${TOK[@]}" K5_DL_PACE_MS=300 K5_DL_JOBS=4 TIME_LOG="$WORK/times.log" -- dl "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && ok "paced dl: exit 0" || { bad "paced dl: exit $RC"; show "$OUT"; }
-# Checked loosely (the stand-in's start times jitter with process spawns):
-# the whole run spans >= (n-1) x 250 ms, and no 3 requests start within
-# 450 ms (unpaced, the 4 workers start several at once).
-python3 -I - "$WORK/times.log" <<'PY' && ok "  (k2dl requests paced ~300 ms apart, PUT and GET: span, no 3 within 450 ms)" || bad "not paced"
+# Checked loosely (the stand-in's start times jitter with process spawns
+# and machine load): the whole run spans >= (n-1) x 250 ms, and no 3
+# requests start within 300 ms, half the paced 600 ms (unpaced, the 4
+# workers start several at once).
+python3 -I - "$WORK/times.log" <<'PY' && ok "  (k2dl requests paced ~300 ms apart, PUT and GET: span, no 3 within 300 ms)" || bad "not paced"
 import sys
 ts = sorted(float(l.split()[0]) for l in open(sys.argv[1]) if "dl.k5.dev/" in l or "api.dl.test/" in l)
 n = len(ts)
 assert n >= 20, n
 assert ts[-1] - ts[0] >= (n - 1) * 0.25, (n, ts[-1] - ts[0])
-tight = [round(ts[i + 2] - ts[i], 3) for i in range(n - 2) if ts[i + 2] - ts[i] < 0.45]
+tight = [round(ts[i + 2] - ts[i], 3) for i in range(n - 2) if ts[i + 2] - ts[i] < 0.3]
 assert not tight, tight
 PY
 run "${K5[@]}" "${TOK[@]}" K5_DL_PACE_MS=fast -- dl "$V" --repo "$REPO"

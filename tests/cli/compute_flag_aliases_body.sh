@@ -158,7 +158,11 @@ expect_eq "cancel without --why sends none" "$(field "$one" '"why" in v["body"]'
 many="$(k2_sent compute cancel --workspace-all --workspace acme-ws --why rc.6)"
 expect_eq "cancel --workspace-all --why" "$(field "$many" 'v["body"]["why"], v["body"]["filter"]')" '["rc.6", {"scope": "workspace", "workspace": "acme-ws"}]'
 nodes="$(k2_sent compute nodes --json --workspace release-ws)"
-expect_eq "nodes --workspace" "$(field "$nodes" 'v["path"], v["query"].get("workspace")')" '["/cli/compute/nodes", "release-ws"]'
+expect_eq "nodes --workspace (strict: it must resolve)" "$(field "$nodes" 'v["path"], v["query"].get("workspace"), v["query"].get("strict")')" '["/cli/compute/nodes", "release-ws", "1"]'
+plain="$(k2_sent compute nodes --json)"
+expect_eq "nodes without --workspace: the checkout, not strict" "$(field "$plain" '"strict" in v["query"]')" 'false'
+"$K2" compute nodes --workspace "" >/dev/null 2>&1 && rc=0 || rc=$?
+expect_eq "nodes --workspace '': usage, exit 2" "$rc" "2"
 
 ws="$(k2_sent compute prewarm --needs rust@stable --workspace acme-ws)"
 own="$(k2_sent compute prewarm --needs rust@stable)"

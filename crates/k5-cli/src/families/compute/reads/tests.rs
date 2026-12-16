@@ -91,6 +91,11 @@ fn the_words() {
             ws: String::new()
         }
     );
+    // 0.47.6: an empty --workspace is the usage line.
+    assert_eq!(
+        parse(&["nodes", "--workspace", ""]),
+        Some(Err(Stop::Usage(NODES_USAGE.to_string())))
+    );
     // 0.47.6: --workspace names the workspace whose grants each row shows.
     assert_eq!(
         ok(&["nodes", "--json", "--workspace", "release ws"]),

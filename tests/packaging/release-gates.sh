@@ -130,15 +130,30 @@ case "$1 $2" in
         # ungranted (the owner sees every enrolled node), pinned (takes
         # only jobs that name it), disallowed (off the allow-nodes list),
         # noci (granted without --ci).
-        granted=',"grant":{"allowCi":true}'
-        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"%s}' "$1" "$2" "$3" "$4" "${5-$granted}"; }
+        # A usable node: active and available, 8 CPUs and 16 GiB (the
+        # shards ask 4 and 8G), a grant of 2 h a job (they ask 45m).
+        offer=',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}'
+        granted=',"grant":{"allowCi":true,"maxJobSecs":7200}'
+        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"%s%s}' "$1" "$2" "$3" "$4" "${6-$offer}" "${5-$granted}"; }
         list="$(node build-node-1 linux x86_64 true),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
         list="$list,$(node "$STUB_MAC_NODE" macos arm64 "${STUB_M4_ONLINE:-true}")"
         case "${STUB_SPARE_SHAPE:-}" in
             ungranted) list="$list,$(node spare-x86 linux x86_64 true ',"grant":null')" ;;
             pinned) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true},"pinnedOnly":true')" ;;
             disallowed) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true},"allowed":false')" ;;
-            noci) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":false}')" ;;
+            noci) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":false,"maxJobSecs":7200}')" ;;
+            # 0.47.6 (NEON P1-5): what K2 itself would not place on.
+            paused) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"controllerPause\":\"draining\"")" ;;
+            retiring) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"retiring\":true")" ;;
+            setaside) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"setAsideUntil\":4102444800")" ;;
+            stopped) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"stopped","available":true,"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}')" ;;
+            away) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":false,"caps":{"cpu_millis":8000,"mem_bytes":17179869184}}')" ;;
+            nooffer) list="$list,$(node spare-x86 linux x86_64 true "$granted" '')" ;;
+            fewcpus) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"caps":{"cpu_millis":2000,"mem_bytes":17179869184}}')" ;;
+            littlemem) list="$list,$(node spare-x86 linux x86_64 true "$granted" ',"offer":{"control":"active","available":true,"caps":{"cpu_millis":8000,"mem_bytes":4294967296}}')" ;;
+            shortgrant) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true,"maxJobSecs":1800}')" ;;
+            sharepaused) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"paused\"}")" ;;
+            shareok) list="$list,$(node spare-x86 linux x86_64 true "$granted,\"share\":{\"state\":\"active\"}")" ;;
             "") [ "${STUB_NO_SPARE:-0}" = 1 ] || list="$list,$(node spare-x86 linux x86_64 true)" ;;
         esac
         [ -z "${K2_RELEASE_VITEST_NODE:-}" ] || list="$list,$(node "$K2_RELEASE_VITEST_NODE" linux x86_64 true)"
@@ -252,12 +267,15 @@ line="$(runs nospareok vitest-1of4)"
     && pass "K2_RELEASE_VITEST_ALLOW_FALLBACK=1: the shards keep K2_COMPUTE_AVOID's (never dropped), with a warning" \
     || fail "nospareok rc=$rc" "$line $(cat "$tmp/out-nospareok")"
 # The owner's node list has every enrolled node: a spare it can't use is not free.
-for shape in ungranted pinned disallowed noci; do
+for shape in ungranted pinned disallowed noci paused retiring setaside stopped away nooffer fewcpus littlemem shortgrant sharepaused; do
     rc="$(gates_only "spare-$shape" STUB_SPARE_SHAPE="$shape")"
     [[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-spare-$shape" || true)" ]] \
         && grep -q "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-spare-$shape" \
         && pass "a spare node that is $shape is not counted free" || fail "spare-$shape rc=$rc" "$(cat "$tmp/out-spare-$shape")"
 done
+rc="$(gates_only shareok STUB_SPARE_SHAPE=shareok)"
+[[ "$rc" = 0 && "$(runs shareok vitest-1of4)" == *"--avoid build-node-1 "* ]] \
+    && pass "a shared node whose share is active counts" || fail "shareok rc=$rc" "$(cat "$tmp/out-shareok")"
 rc="$(gates_only sparestd STUB_SPARE_SHAPE=noci K2_RELEASE_GATES_TIER=standard)"
 [[ "$rc" = 0 && "$(runs sparestd vitest-1of4)" == *"--avoid build-node-1 "* ]] \
     && pass "a grant without --ci counts when the gates aren't --tier ci" || fail "sparestd rc=$rc" "$(cat "$tmp/out-sparestd")"
@@ -388,7 +406,7 @@ rc="$(lib_run cancel 'k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_al
 # k2rg_submit_all before a job is sent (release.sh then says so); with
 # K2_RELEASE_VITEST_ALLOW_FALLBACK=1 the shards go, keeping K2_COMPUTE_AVOID's.
 rc="$(lib_run relnospare 'k2rg_begin "$(git rev-parse HEAD)" release; rc=0; k2rg_submit_all || rc=$?; echo "SUBMIT=$rc"' STUB_NO_SPARE=1 K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box)"
-grep -q "SUBMIT=1" "$tmp/out-relnospare" && [ -z "$(grep '^RUN' "$tmp/calls-relnospare" || true)" ] \
+grep -q "SUBMIT=2" "$tmp/out-relnospare" && [ -z "$(grep '^RUN' "$tmp/calls-relnospare" || true)" ] \
     && grep -q "K2_RELEASE_VITEST_ALLOW_FALLBACK=1" "$tmp/out-relnospare" \
     && pass "release: no free granted node outside the list refuses before any job is sent" || fail "relnospare" "$(cat "$tmp/out-relnospare")"
 rc="$(lib_run relnospareok 'k2rg_begin "$(git rev-parse HEAD)" release; rc=0; k2rg_submit_all || rc=$?; echo "SUBMIT=$rc"' STUB_NO_SPARE=1 K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box K2_RELEASE_VITEST_ALLOW_FALLBACK=1)"
@@ -515,6 +533,16 @@ rc="$(step_run s-refuse STUB_REFUSE=vitest-3of4)"
     && [ "$(grep -c '^k2 compute cancel' "$tmp/calls-s-refuse")" = 7 ] && grep -q "LINUX_OK=0" "$tmp/out-s-refuse" \
     && ! grep -q "in the background" "$tmp/out-s-refuse" \
     && pass "a refused job: the sent ones cancelled, the old local gates" || fail "s-refuse rc=$rc locals=$(locals s-refuse)" "$(cat "$tmp/out-s-refuse" "$tmp/calls-s-refuse")"
+# 0.47.6 (NEON P1-6): no free granted node outside K2_RELEASE_VITEST_AVOID
+# stops the release (exit 1, nothing sent, nothing run here), never the
+# old local gates; with K2_RELEASE_VITEST_ALLOW_FALLBACK=1 it goes on.
+rc="$(step_run s-noplace STUB_NO_SPARE=1 K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box)"
+[ "$rc" = 1 ] && [ -z "$(locals s-noplace)" ] && ! grep -q '^RUN' "$tmp/calls-s-noplace" \
+    && grep -q "K2_RELEASE_VITEST_ALLOW_FALLBACK=1" "$tmp/out-s-noplace" && ! grep -q "running the gates here" "$tmp/out-s-noplace" \
+    && pass "release: no free granted node for the shards stops the release, never the local gates" || fail "s-noplace rc=$rc locals=$(locals s-noplace)" "$(cat "$tmp/out-s-noplace")"
+rc="$(step_run s-noplaceok STUB_NO_SPARE=1 K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box K2_RELEASE_VITEST_ALLOW_FALLBACK=1)"
+[ "$rc" = 0 ] && [ "$(locals s-noplaceok)" = "cargo-macos" ] && [ -n "$(runs s-noplaceok vitest-1of4)" ] \
+    && pass "release: K2_RELEASE_VITEST_ALLOW_FALLBACK=1 sends the shards" || fail "s-noplaceok rc=$rc locals=$(locals s-noplaceok)" "$(cat "$tmp/out-s-noplaceok")"
 rc="$(step_run s-infra STUB_INFRA=cargo-linux)"
 [ "$rc" = 0 ] && [ "$(locals s-infra)" = "cargo-macos cargo-linux" ] && grep -q "LINUX_OK=1" "$tmp/out-s-infra" \
     && pass "a node problem: that gate runs here" || fail "s-infra rc=$rc locals=$(locals s-infra)" "$(cat "$tmp/out-s-infra")"

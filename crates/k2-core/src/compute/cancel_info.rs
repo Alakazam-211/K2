@@ -21,6 +21,10 @@ use serde_json::{json, Value};
 
 /// The longest `--why` kept (characters).
 pub const WHY_MAX: usize = 240;
+/// The longest end detail a node's `StateUpdate` may leave on a job that
+/// didn't end `cancelled` (characters; a cancelled one keeps [`WHY_MAX`],
+/// so its detail and its record's why are the same words).
+pub const DETAIL_MAX: usize = 600;
 
 /// Where a cancel came from.
 pub mod source {
@@ -73,11 +77,23 @@ pub struct CancelInfo {
 /// A `--why` (or a node's detail) as kept: one line, control characters
 /// dropped, spaces folded, at most [`WHY_MAX`] characters. Empty: none.
 pub fn clean_why(raw: &str) -> Option<String> {
+    clean_text(raw, WHY_MAX)
+}
+
+/// [`clean_why`] with another cap.
+pub fn clean_text(raw: &str, max: usize) -> Option<String> {
     let one: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let folded = one.split_whitespace().collect::<Vec<_>>().join(" ");
-    let kept: String = folded.chars().take(WHY_MAX).collect();
+    let kept: String = folded.chars().take(max).collect();
     let kept = kept.trim().to_string();
     (!kept.is_empty()).then_some(kept)
+}
+
+/// A node's end detail as this server keeps it (0.47.6): one clean line,
+/// no escapes; [`WHY_MAX`] for a job that ended `cancelled` (the node's
+/// words become its record's why, the same text), else [`DETAIL_MAX`].
+pub fn clean_detail(raw: &str, state: JobState) -> Option<String> {
+    clean_text(raw, if state == JobState::Cancelled { WHY_MAX } else { DETAIL_MAX })
 }
 
 impl CancelInfo {
@@ -138,13 +154,42 @@ pub fn stamp_job(conn: &rusqlite::Connection, job_id: &str, info: CancelInfo) {
     }
 }
 
-/// Record `info` on the stored job, replacing any earlier record: a
-/// caller's cancel that takes (under the caller's lock).
-pub fn set_job(conn: &rusqlite::Connection, job_id: &str, info: CancelInfo) {
+/// A caller's cancel took (the job ended, or the node was told or asked):
+/// record it unless an earlier cancel already did (the first cancel says
+/// who, so a second one never rewrites a `--supersede`'s or another
+/// person's record), and mark a cancel by the job's own requester (its
+/// end then sends them no `[compute]` message). Under the caller's lock.
+pub fn take(conn: &rusqlite::Connection, job_id: &str, info: CancelInfo, by_requester: bool) {
     let Some(j) = store::job_by_id(conn, job_id) else { return };
     let mut ctl = j.ctl.clone();
-    ctl.cancel = Some(info);
-    let _ = store::set_job_ctl(conn, job_id, &ctl);
+    let stamped = stamp(&mut ctl, info);
+    if by_requester && !ctl.cancelled_by_requester {
+        ctl.cancelled_by_requester = true;
+    }
+    if stamped || ctl != j.ctl {
+        let _ = store::set_job_ctl(conn, job_id, &ctl);
+    }
+}
+
+/// No cancel took after all (lost the race to the start; a retry runs the
+/// job again): its record, its requester mark and its replacement go.
+pub fn clear(ctl: &mut JobCtl) {
+    ctl.cancel = None;
+    ctl.cancelled_by_requester = false;
+    ctl.replaced_by = None;
+}
+
+/// A split run that ended `cancelled`: its record from its shards (the
+/// first one, by shard order, that has one), and its requester mark when
+/// that shard has it. True when `parent` changed.
+pub fn from_shards(parent: &mut JobCtl, kids: &[&JobRow]) -> bool {
+    if parent.cancel.is_some() {
+        return false;
+    }
+    let Some(k) = kids.iter().find(|k| k.state == "cancelled" && k.ctl.cancel.is_some()) else { return false };
+    parent.cancel = k.ctl.cancel.clone();
+    parent.cancelled_by_requester |= k.ctl.cancelled_by_requester;
+    true
 }
 
 /// A node reported `state` (with `reason`, `detail`) for a job whose
@@ -163,7 +208,7 @@ pub fn on_node_state(ctl: &mut JobCtl, asked: Option<&str>, state: JobState, rea
             ctl.cancel = Some(info);
         }
     } else if asked == Some(super::share::pending::CANCEL) && !state.is_terminal() && state != JobState::Queued {
-        ctl.cancel = None;
+        clear(ctl);
     }
 }
 
@@ -245,14 +290,56 @@ mod tests {
         let mut ctl = JobCtl::default();
         on_node_state(&mut ctl, Some("node_queued"), JobState::Cancelled, Some(ADMIN_KILL), Some("stopped by the node's owner"), 9);
         assert_eq!(ctl.cancel.as_ref().map(|c| (c.by.as_str(), c.at)), Some((BY_NODE_OWNER, 9)));
-        // "Only if not started" lost the race: the job runs on, no cancel.
-        let mut ctl = JobCtl { cancel: Some(asked.clone()), ..Default::default() };
+        // "Only if not started" lost the race: the job runs on, no cancel,
+        // and nothing of it is left (requester mark, replacement).
+        let mut ctl = JobCtl { cancel: Some(asked.clone()), cancelled_by_requester: true, replaced_by: Some("newer".into()), ..Default::default() };
         on_node_state(&mut ctl, Some(crate::compute::share::pending::CANCEL), JobState::Running, None, None, 9);
-        assert_eq!(ctl.cancel, None);
+        assert_eq!((ctl.cancel.as_ref(), ctl.cancelled_by_requester, ctl.replaced_by.as_deref()), (None, false, None));
         // A running job's ordinary update changes nothing.
         let mut ctl = JobCtl { cancel: Some(asked.clone()), ..Default::default() };
         on_node_state(&mut ctl, Some("cancel_requested"), JobState::Running, None, None, 9);
         assert_eq!(ctl.cancel.as_ref(), Some(&asked));
+    }
+
+    /// NEON P1-1: a node's end words are one clean line, capped: the
+    /// cancelled job's at [`WHY_MAX`] (the same text as its why).
+    #[test]
+    fn a_node_detail_is_one_clean_capped_line() {
+        let hostile = format!("stopped\x1b]52;c;cGF5bG9hZA==\x07 by\r\nthe owner {}", "x".repeat(900));
+        let c = clean_detail(&hostile, JobState::Cancelled).expect("words");
+        assert!(!c.contains('\x1b') && !c.contains('\n') && !c.contains('\x07') && c.chars().count() == WHY_MAX, "{c:?}");
+        assert_eq!(from_node(JobState::Cancelled, Some(ADMIN_KILL), Some(&c), 1).and_then(|i| i.why), Some(c.clone()), "the why is the detail");
+        assert_eq!(clean_detail(&hostile, JobState::Failed).map(|d| d.chars().count()), Some(DETAIL_MAX));
+        assert_eq!(clean_detail(" \x1b ", JobState::Failed), None);
+    }
+
+    /// NEON P1-2, P1-4: the first cancel that takes says who; a later one
+    /// never rewrites it (nor a supersede's); the requester mark comes only
+    /// with a cancel that takes.
+    #[test]
+    fn the_first_cancel_that_takes_says_who_and_only_a_taking_one_marks_the_requester() {
+        let mut ctl = JobCtl::default();
+        assert!(stamp(&mut ctl, CancelInfo::superseded("agent:ws", 1, "newjob99", "k")));
+        assert!(!stamp(&mut ctl, CancelInfo::new("login:pat", 2, source::API, None)));
+        assert_eq!(ctl.cancel.as_ref().map(|c| c.source.as_str()), Some(source::SUPERSEDE));
+        let mut c2 = ctl.clone();
+        clear(&mut c2);
+        assert_eq!(c2, JobCtl::default());
+    }
+
+    /// NEON P1-3: a split run cancelled through its shards has their record.
+    #[test]
+    fn a_split_run_takes_its_shards_record() {
+        let rec = CancelInfo::new("login:pat", 4, source::API, Some("why"));
+        let done = JobRow { state: "done".into(), ..Default::default() };
+        let mut k2 = JobRow { state: "cancelled".into(), ..Default::default() };
+        k2.ctl.cancel = Some(rec.clone());
+        k2.ctl.cancelled_by_requester = true;
+        let mut parent = JobCtl::default();
+        assert!(from_shards(&mut parent, &[&done, &k2]));
+        assert_eq!((parent.cancel.as_ref(), parent.cancelled_by_requester), (Some(&rec), true));
+        assert!(!from_shards(&mut parent, &[&k2]), "an earlier record stays");
+        assert!(!from_shards(&mut JobCtl::default(), &[&done]), "no cancelled shard, no record");
     }
 
     #[test]

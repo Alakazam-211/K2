@@ -140,6 +140,13 @@ pub const PREVIEW_USAGE: &str = concat!("usage: ", cli_name!(), " compute previe
 pub const PLACEMENT_USAGE: &str =
     concat!("usage: ", cli_name!(), " compute placement v1|v2|status");
 
+/// `nodes --workspace ""` (0.47.6).
+pub const NODES_USAGE: &str = concat!(
+    "usage: ",
+    cli_name!(),
+    " compute nodes [--workspace WS] [--json]  (--workspace names a workspace)"
+);
+
 pub const RIGHTSIZE_USAGE: &str = concat!(
     "usage: ",
     cli_name!(),
@@ -241,6 +248,9 @@ pub fn parse(words: &[&str]) -> Option<Result<Ask, Stop>> {
                     let Some(v) = rest.get(i + 1) else {
                         return Some(Err(Stop::Shift(w.to_string())));
                     };
+                    if v.is_empty() {
+                        return usage(NODES_USAGE);
+                    }
                     ws = v.to_string();
                     i += 2;
                 } else {
@@ -659,11 +669,16 @@ fn answer(client: &mut Client, closing: &mut Closing, ask: &Ask, project: &str) 
             } else {
                 named.clone()
             };
-            let q = if w.is_empty() {
+            let mut q = if w.is_empty() {
                 String::new()
             } else {
                 format!("workspace={}", quote(&w))
             };
+            // Named, it must resolve (the daemon: 404, or 403 for another
+            // workspace than an agent's own).
+            if !named.is_empty() {
+                q.push_str("&strict=1");
+            }
             match call(client, closing, "/cli/compute/nodes", &q, false, false) {
                 Ok(body) => body_or(*json, &body, || render::render("nodes", &body, false, now)),
                 Err(e) => e,

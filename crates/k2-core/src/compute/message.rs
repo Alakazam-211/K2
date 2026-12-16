@@ -137,8 +137,9 @@ pub fn shards_completion_text(
     reason: Option<&str>,
     secs: Option<i64>,
     tests: Option<&super::proto::results::TestSummary>,
+    cancel: Option<&super::cancel_info::CancelInfo>,
 ) -> String {
-    let one = completion_text(job_id, "x", state, exit_code, signal, reason, secs, tests, &Extra::default());
+    let one = completion_text(job_id, "x", state, exit_code, signal, reason, secs, tests, &Extra { cancel, ..Extra::default() });
     // Same facts, "on <node>" becomes "(<n> shards)".
     one.replacen(" on x:", &format!(" ({shards} shards):"), 1)
 }
@@ -176,9 +177,13 @@ mod tests {
         let t = completion_text("jobid123", "n", "cancelled", None, None, Some("admin_kill"), None, None, &x);
         assert!(t.contains("cancelled by node-owner (admin_kill): \"stopped by the node's owner: disk\""), "{t}");
         assert_eq!(
-            shards_completion_text("7f3a0000aaaa", 4, "done", Some(0), None, None, Some(61), None),
+            shards_completion_text("7f3a0000aaaa", 4, "done", Some(0), None, None, Some(61), None, None),
             format!("[compute] job 7f3a0000 (4 shards): exit 0 after 1m01s. {CLI_NAME} compute logs 7f3a0000 --tail 50 · {CLI_NAME} compute get 7f3a0000 --json")
         );
+        // NEON P1-3: a cancelled split run says who cancelled it and why.
+        let c = super::super::cancel_info::CancelInfo::new("login:pat", 1, "api", Some("rc.6"));
+        let t = shards_completion_text("7f3a0000aaaa", 4, "cancelled", None, None, Some("cancelled"), None, None, Some(&c));
+        assert!(t.starts_with("[compute] job 7f3a0000 (4 shards): cancelled by login:pat (cancelled): \"rc.6\". "), "{t}");
         let t = super::super::proto::results::TestSummary { total: 415, passed: 410, failed: 2, errors: 1, skipped: 2, ..Default::default() };
         assert_eq!(
             completion_text("7f3a0000aaaa", "mini-1", "done", Some(100), None, None, Some(61), Some(&t), &Extra::default()),

@@ -2329,7 +2329,16 @@ if [ "$K2_GATES_WHERE" = compute ] && ! k2rg_reachable; then
 fi
 if [ "$K2_GATES_WHERE" = compute ]; then
     k2rg_begin "$(git rev-parse HEAD)" release
-    if ! k2rg_submit_all; then
+    k2rg_submit_rc=0
+    k2rg_submit_all || k2rg_submit_rc=$?
+    if [ "$k2rg_submit_rc" = 2 ]; then
+        # 0.47.6: no granted node is free for the vitest shards outside the
+        # release's build nodes (above). Not the local gates: fix the
+        # grants, or K2_RELEASE_VITEST_ALLOW_FALLBACK=1.
+        k2rg_cancel_open
+        echo "FATAL: the vitest shards have no granted node outside K2_RELEASE_VITEST_AVOID (above); the release stops here." >&2
+        exit 1
+    elif [ "$k2rg_submit_rc" != 0 ]; then
         k2rg_cancel_open
         echo "  K2 Compute refused a gate job (above): running the gates here, one after another (the old path)."
         K2_GATES_WHERE=local

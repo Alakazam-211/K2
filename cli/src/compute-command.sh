@@ -25,16 +25,19 @@ cmd_compute() {
             # Outside a K2 tab, name this checkout's workspace so each row
             # shows its grant (a passport's comes from the passport).
             # 0.47.6: --workspace WS names another (a person's view of the
-            # release workspace's grants; a passport's stays its own).
-            local nq="" nws nexp=""
+            # release workspace's grants; an agent may name only its own).
+            # Named, it must resolve (strict=1: 404 / 403 from the daemon).
+            local nq="" nws nexp="" named=0
             while [ $# -gt 0 ]; do
                 case "$1" in
-                    --workspace) _need_value "$@"; nexp="${2:-}"; shift 2 ;;
+                    --workspace) _need_value "$@"; nexp="${2:-}"; named=1; shift 2
+                        [ -n "$nexp" ] || { echo "usage: k2 compute nodes [--workspace WS] [--json]  (--workspace names a workspace)" >&2; exit 2; } ;;
                     *) shift ;;
                 esac
             done
             nws="$(_compute_ws "$nexp")"
             [ -n "$nws" ] && nq="workspace=$(urlencode "$nws")"
+            [ "$named" = 1 ] && nq="$nq&strict=1"
             _compute_call GET /cli/compute/nodes "$nq"
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             _compute_render nodes

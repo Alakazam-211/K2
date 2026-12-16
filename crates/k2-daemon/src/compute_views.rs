@@ -274,10 +274,30 @@ pub(crate) fn granted_node_ids(ws: &str) -> Vec<String> {
     store::grants(&conn, None, Some(ws)).into_iter().map(|g| g.node_id).collect()
 }
 
+/// 0.47.6: `nodes --workspace WS` (the CLI sends `strict=1` with a
+/// workspace the caller named, never with its checkout's): an empty one is
+/// 400, one that doesn't resolve 404 `workspace_not_found`, and an agent
+/// naming another workspace than its own 403. Without `strict` a
+/// workspace that doesn't resolve is ignored, as before, so `nodes` works
+/// from any folder. The named workspace's id, or `None`.
+fn strict_workspace(params: &HashMap<String, String>, gate: Option<&str>) -> R<Option<String>> {
+    if !params.get("strict").is_some_and(|s| s == "1" || s == "true") {
+        return Ok(None);
+    }
+    let t = params.get("workspace").map(|s| s.trim()).filter(|s| !s.is_empty());
+    let t = t.ok_or_else(|| no(codes::BAD_REQUEST, 400, "--workspace is empty: name a workspace"))?;
+    let w = ws_by_token_or_worktree(t).ok_or_else(|| no_workspace(t))?;
+    match gate {
+        Some(own) if own != w.id => Err(no("forbidden", 403, "an agent sees only its own workspace's grants; name none, or your own")),
+        _ => Ok(Some(w.id)),
+    }
+}
+
 pub(crate) fn nodes_list(who: &Who, params: &HashMap<String, String>, mgr: Option<&Manager>) -> R<serde_json::Value> {
     need_credential(who)?;
     // A manager sees every node (it adds, confirms and retires them).
     let gate = if mgr.is_some() { None } else { passport_gate(who)? };
+    let named = strict_workspace(params, gate.as_deref())?;
     sweep_retiring();
     let rows = {
         let db = k2_core::db::shared();
@@ -293,12 +313,14 @@ pub(crate) fn nodes_list(who: &Who, params: &HashMap<String, String>, mgr: Optio
         // that workspace's grant on each node. One that doesn't resolve is
         // ignored, never a 404, so `nodes` works from anywhere.
         None => {
-            let ws = params
-                .get("workspace")
-                .map(String::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .and_then(ws_by_token_or_worktree)
-                .map(|w| w.id);
+            let ws = named.or_else(|| {
+                params
+                    .get("workspace")
+                    .map(String::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .and_then(ws_by_token_or_worktree)
+                    .map(|w| w.id)
+            });
             (rows, ws)
         }
     };
@@ -1797,17 +1819,13 @@ pub(crate) fn cancel_one_why(who: &Who, seen: &store::JobRow, queued_only: bool,
         if j.is_terminal() {
             return Err(no("already_ended", 409, format!("job {short} already ended ({})", j.state)));
         }
-        // The one who asked for the job is cancelling it: its `cancelled`
-        // end needs no completion message (they just did it).
-        if by == j.requested_by && !j.ctl.cancelled_by_requester {
-            let mut ctl = j.ctl.clone();
-            ctl.cancelled_by_requester = true;
-            store::set_job_ctl(&conn, &j.id, &ctl).map_err(|e| no("internal", 500, e))?;
-        }
+        // Where the cancel takes (below): who asked and why, unless an
+        // earlier cancel did, and the requester's own cancel (its
+        // `cancelled` end then needs no completion message: they just did
+        // it). A refused one (job_started) leaves no mark.
+        let mine = by == j.requested_by;
         if j.state == "queued" && store::cancel_if_queued(&conn, &j.id, compute::now()).map_err(|e| no("internal", 500, e))? {
-            // Who asked and why: recorded where the cancel takes (here,
-            // and below where the node is told or asked).
-            compute::cancel_info::set_job(&conn, &j.id, record.clone());
+            compute::cancel_info::take(&conn, &j.id, record.clone(), mine);
             store::record_event(
                 &conn,
                 &by,
@@ -1825,7 +1843,7 @@ pub(crate) fn cancel_one_why(who: &Who, seen: &store::JobRow, queued_only: bool,
             // touched without --force.
             let again = j.reason.as_deref() == Some(pending::CANCEL);
             let sent = again || compute_ws::send_cancel_if_not_started(&j.node_id, &j.id, j.generation, k2_core::compute::proto::frames::CANCEL_IF_QUEUED);
-            compute::cancel_info::set_job(&conn, &j.id, record.clone());
+            compute::cancel_info::take(&conn, &j.id, record.clone(), mine);
             if again {
                 store::set_job_reason(&conn, &j.id, Some(pending::CANCEL), None);
             } else {
@@ -1855,7 +1873,7 @@ pub(crate) fn cancel_one_why(who: &Who, seen: &store::JobRow, queued_only: bool,
             ));
         }
         let sent = compute_ws::send_cancel(&j.node_id, &j.id, j.generation);
-        compute::cancel_info::set_job(&conn, &j.id, record.clone());
+        compute::cancel_info::take(&conn, &j.id, record.clone(), mine);
         store::set_job_reason(&conn, &j.id, Some("cancel_requested"), None);
         store::record_event(
             &conn,
@@ -1888,6 +1906,10 @@ pub(crate) fn cancel_one_why(who: &Who, seen: &store::JobRow, queued_only: bool,
         }
     }
 }
+
+#[cfg(test)]
+#[path = "compute_cancel_tests.rs"]
+mod cancel_tests;
 
 #[cfg(test)]
 mod test_history_tests {

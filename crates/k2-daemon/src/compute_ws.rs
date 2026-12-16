@@ -1427,7 +1427,9 @@ fn apply_observation(
     queue: Option<&pshare::QueuePos>,
     times: NodeTimes,
 ) {
-    let db = k2_core::db::shared();
+    // 0.47.6: a node's words are kept as one clean, capped line (no escapes reach `get`).
+    let (detail_kept, db) = (detail.and_then(|d| compute::cancel_info::clean_detail(d, state)), k2_core::db::shared());
+    let detail = detail_kept.as_deref();
     let conn = db.lock();
     let Some(job) = store::job_by_id(&conn, job_id) else { return };
     if job.node_id != node_id || job.generation != generation as i64 {
@@ -1988,6 +1990,7 @@ pub fn finalize(job_id: &str) {
             job.reason.as_deref(),
             secs,
             tests.as_ref(),
+            extra.cancel,
         )
     };
     let session = job.session_id.clone();

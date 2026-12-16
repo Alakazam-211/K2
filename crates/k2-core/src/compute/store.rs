@@ -1934,9 +1934,10 @@ fn with_attempt_record(conn: &Connection, id: &str, next: &str) -> Result<Option
     let mut ctl = j.ctl.clone();
     super::attempts::push(&mut ctl, super::attempts::record_of(&j, next, super::now()));
     // An ask the node owed for this generation ends with it, and so does
-    // a cancel record (a retried job runs again).
+    // a cancel (its record, requester mark and replacement: a retried job
+    // runs again).
     ctl.node_ask = None;
-    ctl.cancel = None;
+    super::cancel_info::clear(&mut ctl);
     plan_json_with(&plan, &ctl).map(Some)
 }
 

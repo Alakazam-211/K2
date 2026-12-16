@@ -99,6 +99,7 @@ fn compute_reads_as_the_shell_does() {
         // 0.47.6: another workspace's grants on each node.
         ok_case("nodes --workspace", &["nodes", "--json", "--workspace", "release ws"], NODES),
         case("nodes --workspace last", &["nodes", "--workspace"], &[], vec![], owner_and_port, 2, 0),
+        usage_case("nodes --workspace empty", &["nodes", "--workspace", ""]),
         // covers: compute info
         ok_case("info", &["info", "linux-1"], &NODES[NODES.find("{\"name\"").unwrap()..NODES.find(",{\"name\":\"mac-1\"").unwrap()]),
         // covers: compute info --json

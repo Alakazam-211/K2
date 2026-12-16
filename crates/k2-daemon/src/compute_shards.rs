@@ -52,6 +52,13 @@ pub fn child_ended(parent_id: &str) {
             k2_core::log_debug!("[compute] finishing split run {}: {e}", parent.id);
             return;
         }
+        // 0.47.6: a cancelled run says who cancelled it and why (its
+        // shards' record; `get`, `wait` and its one message read the run's).
+        let mut ctl = parent.ctl.clone();
+        let shard_rows: Vec<&JobRow> = indexed.iter().map(|(_, j)| *j).collect();
+        if agg.state == "cancelled" && k2_core::compute::cancel_info::from_shards(&mut ctl, &shard_rows) {
+            let _ = store::set_job_ctl(&conn, &parent.id, &ctl);
+        }
         store::record_event(
             &conn,
             "controller",

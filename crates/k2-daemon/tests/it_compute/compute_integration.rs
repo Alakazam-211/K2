@@ -1276,6 +1276,23 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     let (agent, _) = passport(&ws);
     let (running, _) = online_node_for(&env, port, "dxa-cancel", &ws).await;
 
+    // 0.47.6 (NEON P1-7): `nodes --workspace WS` (strict=1): the owner gets
+    // that workspace's grant on each node; an empty or unknown one fails
+    // (400, 404), an agent naming another workspace 403, its own 200.
+    let r = get(port, "/cli/compute/nodes", OWNER, "workspace=dxa-cancel&strict=1").await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let row = j(&r)["nodes"].as_array().expect("nodes").iter().find(|n| n["name"] == "dxa-cancel").cloned().expect("the node");
+    assert!(row["grant"].is_object(), "{row}");
+    assert_eq!(get(port, "/cli/compute/nodes", OWNER, "workspace=&strict=1").await.status, 400);
+    let r = get(port, "/cli/compute/nodes", OWNER, "workspace=no-such-ws&strict=1").await;
+    assert_eq!((r.status, code(&r).as_str()), (404, "workspace_not_found"), "{}", r.body);
+    let other = seed_ws(&env, "dxa-cancel-other");
+    let r = get(port, "/cli/compute/nodes", &agent, &format!("workspace={}&strict=1", enc(&other.path.to_string_lossy()))).await;
+    assert_eq!((r.status, code(&r).as_str()), (403, "forbidden"), "{}", r.body);
+    assert_eq!(get(port, "/cli/compute/nodes", &agent, "workspace=dxa-cancel&strict=1").await.status, 200);
+    // Without strict (the checkout's folder, sent by the CLI) an unknown one is ignored, as before.
+    assert_eq!(get(port, "/cli/compute/nodes", OWNER, "workspace=no-such-ws").await.status, 200);
+
     // (1) queued: cancelled at once, never assigned.
     node_pause(port, "dxa-cancel", "pause").await;
     let mut body = run_body("dxa-cancel", &["true"], "client-dxa-cancel-0001");

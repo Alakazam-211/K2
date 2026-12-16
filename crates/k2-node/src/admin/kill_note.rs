@@ -44,11 +44,20 @@ fn clean(raw: &str) -> Option<String> {
     (!kept.is_empty()).then_some(kept)
 }
 
-/// The job's end detail: `stopped by the node's owner (jobs.kill)[: why]`.
+/// What every kill's detail starts with.
+pub const HEAD: &str = "stopped by the node's owner (jobs.kill)";
+
+/// The job's end detail: `stopped by the node's owner (jobs.kill)[: why]`,
+/// at most [`WHY_MAX`] characters in all (the server keeps a cancelled
+/// job's words to that, and shows them once).
 pub fn detail(why: Option<&str>) -> String {
     match why {
-        Some(w) => format!("stopped by the node's owner (jobs.kill): {w}"),
-        None => "stopped by the node's owner (jobs.kill)".to_string(),
+        Some(w) => {
+            let room = WHY_MAX - HEAD.chars().count() - 2;
+            let w: String = w.chars().take(room).collect();
+            format!("{HEAD}: {}", w.trim_end())
+        }
+        None => HEAD.to_string(),
     }
 }
 
@@ -75,6 +84,11 @@ mod tests {
     fn the_detail_names_the_node_owner_and_their_words_never_a_person() {
         assert_eq!(detail(None), "stopped by the node's owner (jobs.kill)");
         assert_eq!(detail(Some("disk full")), "stopped by the node's owner (jobs.kill): disk full");
+        // NEON P1-1: a why at its longest still fits the server's cap with the words before it.
+        let longest = "w".repeat(WHY_MAX);
+        let d = detail(Some(&longest));
+        assert_eq!(d.chars().count(), WHY_MAX, "{d}");
+        assert!(d.starts_with("stopped by the node's owner (jobs.kill): www"));
     }
 
     #[test]

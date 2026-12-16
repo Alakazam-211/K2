@@ -218,9 +218,14 @@ fn a_node_owner_kill_names_the_node_owner_and_why_and_a_cancel_asked_here_keeps_
     }
     test_sink_register(sess);
     let words = "stopped by the node's owner (jobs.kill): login:someone-else needs it";
+    // NEON P1-1: the node's words arrive with escapes, a line break and
+    // past the cap; they are kept as one clean line, the same as the why.
+    let sent = format!("{}\x1b]52;c;cGF5bG9hZA==\x07\r\n{}", &words[..40], &words[40..]);
     let job = running("a1a1a1a10123456789abcdef01234567", None, None);
-    apply_observation("n1", &job.id, job.generation as u32, JobState::Cancelled, Some("admin_kill"), Some(words), None, None, None, NodeTimes::default());
+    apply_observation("n1", &job.id, job.generation as u32, JobState::Cancelled, Some("admin_kill"), Some(&sent), None, None, None, NodeTimes::default());
     let row = store::job_by_id(&db.lock(), &job.id).expect("row");
+    let words = "stopped by the node's owner (jobs.kill): ]52;c;cGF5bG9hZA== login:someone-else needs it";
+    assert_eq!(row.detail.as_deref(), Some(words), "kept clean");
     let c = row.ctl.cancel.clone().expect("a cancel record");
     assert_eq!((c.by.as_str(), c.source.as_str(), c.why.as_deref()), ("node-owner", "node_admin", Some(words)), "{c:?}");
     assert_eq!(compute::cancel_info::view(&row).expect("shown")["by"], "node-owner");

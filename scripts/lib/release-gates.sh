@@ -92,7 +92,11 @@
 #   k2rg_reachable                0 = compute can take the gates; else a
 #                                 reason in K2RG_WHY
 #   k2rg_begin <sha> <release|gates-only>
-#   k2rg_submit_all               send every gate
+#   k2rg_submit_all               send every gate. 1 = K2 Compute refused a
+#                                 job (a release runs the gates here); 2 = no
+#                                 granted node is free for the vitest shards
+#                                 outside K2_RELEASE_VITEST_AVOID (a release
+#                                 stops: fix the grants)
 #   k2rg_wait_all                 one line per gate as each ends. 0 = every
 #                                 gate passed or had a node problem (those
 #                                 are in K2RG_INFRA, for the caller to run
@@ -208,8 +212,11 @@ _k2rg_compute_gates() {
 # all. No node is named here.
 #
 # "Can use" (0.47.6): online, active, Linux x86, granted to the workspace
-# (with --ci when the gates are --tier ci), not pinned-only, not off its
-# allow-nodes list, not waiting on the owner's confirm. The owner's list
+# (with --ci when the gates are --tier ci, and at least the shards' 45m a
+# job), not pinned-only, not off its allow-nodes list, not waiting on the
+# owner's confirm; and as K2 would place there: not paused by this server,
+# retiring or set aside, its offer active and available with at least the
+# shards' 4 CPUs and 8 GiB, its share (a shared node) active. The owner's list
 # holds every enrolled node, so the grant decides, read for
 # K2_RELEASE_GATES_WORKSPACE when set. Grants and allow-nodes are hard
 # fences: K2 never places a job outside them, whatever --avoid says.
@@ -240,11 +247,19 @@ except Exception:
     nodes = None
 def usable(n):
     g = n.get("grant")
+    o = n.get("offer")
+    caps = o.get("caps") if isinstance(o, dict) else None
+    share = n.get("share")
     return (n.get("online") is True and n.get("state", "active") == "active"
             and n.get("os") == "linux" and n.get("arch") == "x86_64"
             and isinstance(g, dict) and (tier != "ci" or g.get("allowCi") is True)
+            and isinstance(g.get("maxJobSecs"), int) and g["maxJobSecs"] >= 45 * 60
             and n.get("allowed") is not False and not n.get("pinnedOnly")
-            and not str(n.get("confirmedBy") or "").startswith("link:"))
+            and not str(n.get("confirmedBy") or "").startswith("link:")
+            and not n.get("controllerPause") and not n.get("retiring") and not n.get("setAsideUntil")
+            and isinstance(o, dict) and o.get("control") == "active" and o.get("available") is True
+            and isinstance(caps, dict) and (caps.get("cpu_millis") or 0) >= 4000 and (caps.get("mem_bytes") or 0) >= 8 << 30
+            and (share is None or (isinstance(share, dict) and share.get("state") == "active")))
 names = {n.get("name") for n in nodes or []}
 ok = [n.get("name") for n in nodes or [] if usable(n)]
 free = [w for w in ok if w not in want]
@@ -461,8 +476,9 @@ k2rg_submit_all() {
                 else
                     if [ "$vplace_read" = 0 ]; then
                         # Read from a file, not a pipe: a placement that
-                        # fails stops the gates here (nothing else sent yet).
-                        _k2rg_vitest_placement > "$K2RG_STATE/vitest-placement" || return 1
+                        # fails stops the gates here (nothing else sent yet),
+                        # with its own code (2): a release stops on it.
+                        _k2rg_vitest_placement > "$K2RG_STATE/vitest-placement" || return 2
                         while IFS= read -r t; do [ -n "$t" ] && vplace+=("$t"); done < "$K2RG_STATE/vitest-placement"
                         vplace_read=1
                     fi

@@ -1180,8 +1180,11 @@ fn the_shell_and_the_rust_saved_token_lookup_never_cross_zones() {
 
 /// The peer pick takes a server's label as one identity in both our
 /// zones: `x.<our other zone>` picks a paired `x.<this zone>` (or a bare
-/// `x`), and the other way round, but a peer saved by the exact name typed
-/// always wins over one found by its label.
+/// `x`), and the other way round, but a peer saved by the full name typed
+/// always wins over one found by its label. A bare `x` over two servers
+/// saved in our two zones is AMBIG (Astra): "this zone" meant the build's
+/// zone here and the box's names zone in the daemon, so each picked a
+/// different server; no reader picks a side now.
 #[test]
 fn brand_rule_the_peer_pick_finds_a_label_in_either_zone_and_the_saved_name_wins() {
     use super::remote;
@@ -1203,7 +1206,9 @@ fn brand_rule_the_peer_pick_finds_a_label_in_either_zone_and_the_saved_name_wins
     assert_eq!(peers(&list, &format!("X{}", other.to_uppercase())), "OK\tfp-other\t");
     assert_eq!(peers(&list, &format!("x{other}{other}")), "OK\tfp-other\t");
     assert_eq!(peers(&list, &format!("x{own}")), "OK\tfp-own\t");
-    assert_eq!(peers(&list, "x"), "OK\tfp-own\t", "a bare label is this zone's first");
+    assert_eq!(peers(&list, "x"), "AMBIG\tfp-own, fp-other", "a bare label over two servers: refused, both named");
+    let one = format!(r#"{{"peers":[{{"subdomain":"x{own}","fingerprint":"fp-1"}},{{"subdomain":"x{other}","fingerprint":"fp-1"}}]}}"#);
+    assert_eq!(peers(&one, "x"), "OK\tfp-1\t", "one server under both names stays one");
     let list = format!(
         r#"{{"peers":[{{"subdomain":"x{other}","fingerprint":"fp-other"}},{{"subdomain":"x{own}","fingerprint":"fp-own"}}]}}"#
     );

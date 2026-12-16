@@ -751,6 +751,7 @@ pub mod link_preview;
 pub mod wake_headless;
 pub mod watchdog;
 pub mod workspace_layouts_dedup;
+mod inject_steps;
 pub mod workspace_msg;
 pub mod workspace_profile_route;
 pub mod workspace_resources_migrate;

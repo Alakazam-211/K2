@@ -359,14 +359,16 @@ impl MsgResponse {
             InjectOutcome::MemberFloor => Self::fail(MsgReason::ShellTabNeedsAdmin),
             // 0357 off: the refusal as before 0.47.5, never held.
             InjectOutcome::GateHold if !hold_on(live) => Self::fail(MsgReason::HitlGateOpen),
-            InjectOutcome::GateHold | InjectOutcome::TypedAtPrompt => {
+            // 0357 off: never held; the text is in, its Enter isn't.
+            InjectOutcome::TypedStalled if !hold_on(live) => Self::fail(MsgReason::PtyStalled),
+            InjectOutcome::GateHold | InjectOutcome::TypedAtPrompt | InjectOutcome::TypedStalled => {
                 log_debug!("[msg/inject] session={session} a prompt is open; nothing answers it ({branch})");
                 let mut f = Self::fail(MsgReason::HitlGateOpen);
                 f.at_prompt = Some(Box::new(AtPrompt {
                     session,
                     payload: payload.to_string(),
                     untrusted,
-                    typed: outcome == InjectOutcome::TypedAtPrompt,
+                    typed: matches!(outcome, InjectOutcome::TypedAtPrompt | InjectOutcome::TypedStalled),
                 }));
                 f
             }
@@ -1063,6 +1065,9 @@ enum InjectOutcome {
     /// The prompt opened after the text was written and before its first
     /// Enter: no Enter was sent. The text may still be in the input box.
     TypedAtPrompt,
+    /// The text went in, its Enter was refused (the program isn't reading
+    /// its input): retried later with the Enter only, never the text again.
+    TypedStalled,
     /// An untrusted line and a terminal with bracketed paste off: nothing
     /// was written → `hitl_gate_open`.
     PasteOff,
@@ -2087,6 +2092,43 @@ pub(crate) fn type_first_turn(session_id: &SessionId, payload: &str, ceiling: Du
 /// A signal another agent sent (the awareness bus), into a live session:
 /// the line, a short settle, then Enter, as ever; held while a prompt is
 /// open there.
+/// A live session as [`crate::inject_steps::Terminal`].
+struct LiveTerminal<'a> {
+    live: &'a session_lookup::LiveSession,
+    untrusted: bool,
+    /// Check for a prompt before each key after the text (0357 on).
+    check_prompt: bool,
+}
+
+impl crate::inject_steps::Terminal for LiveTerminal<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.live.write(bytes)
+    }
+    fn prompt_open(&mut self) -> bool {
+        self.check_prompt && crate::prompt_gate::open_prompt_in(self.live).is_some()
+    }
+    fn alive(&mut self) -> bool {
+        self.live.is_child_alive()
+    }
+    fn sleep(&mut self, ms: u64) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    fn text_accepted(&mut self) {
+        crate::admin_agent::provenance::note(&self.live.session_id().to_string(), self.untrusted);
+    }
+}
+
+fn outcome_of(end: crate::inject_steps::StepsEnd) -> InjectOutcome {
+    use crate::inject_steps::StepsEnd;
+    match end {
+        StepsEnd::Delivered => InjectOutcome::Delivered,
+        StepsEnd::TypedAtPrompt => InjectOutcome::TypedAtPrompt,
+        StepsEnd::Stalled => InjectOutcome::Stalled,
+        StepsEnd::TypedStalled => InjectOutcome::TypedStalled,
+        StepsEnd::PtyDied => InjectOutcome::PtyDied,
+    }
+}
+
 /// The reason a failed write reports: a full input (the program isn't
 /// reading) is a stalled terminal, anything else a gone one.
 fn write_failed(e: &std::io::Error) -> MsgReason {
@@ -2114,20 +2156,25 @@ pub(crate) fn type_signal(live: &session_lookup::LiveSession, line: &str) -> Res
         if crate::held_messages::queue_behind(&live.session_id()) || crate::prompt_gate::open_prompt_in(live).is_some() {
             InjectOutcome::GateHold
         } else {
-            let wrote = live.write(line.as_bytes()).and_then(|()| {
-                std::thread::sleep(Duration::from_millis(150));
-                if crate::prompt_gate::open_prompt_in(live).is_some() {
-                    return Ok(false);
-                }
-                live.write(b"\r").map(|()| true)
-            });
-            match wrote {
-                Ok(true) => InjectOutcome::Delivered,
-                Ok(false) => InjectOutcome::TypedAtPrompt,
+            // The line and its Enter are two steps: an Enter refused after
+            // the line went in is retried alone, never the line again.
+            match live.write(line.as_bytes()) {
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => InjectOutcome::MemberFloor,
                 // Its program isn't reading (the input budget is full).
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => InjectOutcome::Stalled,
                 Err(_) => InjectOutcome::PtyDied,
+                Ok(()) => {
+                    std::thread::sleep(Duration::from_millis(150));
+                    if crate::prompt_gate::open_prompt_in(live).is_some() {
+                        InjectOutcome::TypedAtPrompt
+                    } else {
+                        match live.write(b"\r") {
+                            Ok(()) => InjectOutcome::Delivered,
+                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => InjectOutcome::TypedStalled,
+                            Err(_) => InjectOutcome::PtyDied,
+                        }
+                    }
+                }
             }
         }
     };
@@ -2152,7 +2199,7 @@ fn inject_or_refuse(live: &session_lookup::LiveSession, payload: &str) -> Inject
 
 /// The end of [`inject_or_refuse`], for an outcome another path made.
 fn settle_refused(live: &session_lookup::LiveSession, payload: &str, outcome: InjectOutcome) -> InjectOutcome {
-    if outcome != InjectOutcome::TypedAtPrompt {
+    if !matches!(outcome, InjectOutcome::TypedAtPrompt | InjectOutcome::TypedStalled) {
         return outcome;
     }
     let held = crate::held_messages::refusing(|| {
@@ -2184,6 +2231,8 @@ pub(crate) fn type_held(live: &session_lookup::LiveSession, payload: &str, untru
         InjectOutcome::TypedAtPrompt => Tried::Open { session: Some(session), typed: true },
         InjectOutcome::PasteOff => Tried::Later("the terminal has bracketed paste off"),
         InjectOutcome::Stalled => Tried::Later("the terminal is busy"),
+        // Its text is in: next time, the Enter only.
+        InjectOutcome::TypedStalled => Tried::LaterTyped("the terminal isn't reading its input"),
         InjectOutcome::PtyDied => Tried::Later("the agent's session ended"),
         InjectOutcome::MemberFloor => Tried::Never(MsgReason::ShellTabNeedsAdmin.hint().to_string(), crate::held_messages::SAY_NOT_ALLOWED),
     }
@@ -2402,9 +2451,6 @@ fn inject_framed_locked_as(
     } else {
         sanitize_inject_text(payload)
     };
-    // What this session read last (a K5 Admin Agent's loosenings need its
-    // person's own words or its policy, never reader content).
-    crate::admin_agent::provenance::note(&live.session_id().to_string(), untrusted);
     let body: Vec<u8> = if live.bracketed_paste_active() {
         let mut b = Vec::with_capacity(clean.len() + 12);
         b.extend_from_slice(b"\x1b[200~");
@@ -2428,6 +2474,13 @@ fn inject_framed_locked_as(
     let mut actions = k2_core::inject_flow::compile_inject_flow(&flow, &body);
     // The text is in, its Enter isn't: where is it now?
     let mut text_in = false;
+    // Its text was accepted but the program hasn't read its input yet: the
+    // screen can't say where the text is until it does. Wait, never type
+    // it again.
+    #[cfg(unix)]
+    if typed && live.0.queued_input() > 0 {
+        return (InjectOutcome::TypedStalled, busy);
+    }
     if typed {
         match where_is(&clean, &look) {
             TextIs::InTheBox => {
@@ -2444,38 +2497,11 @@ fn inject_framed_locked_as(
             TextIs::Gone => {}
         }
     }
-    let mut entered = false;
-    for action in actions {
-        match action {
-            k2_core::inject_flow::InjectAction::Write(bytes) => {
-                // After the text, each key is checked: a prompt that opened
-                // since never gets our Enter.
-                if text_in && crate::prompt_gate::open_prompt_in(live).is_some() {
-                    log_debug!("[msg/inject] session={} a prompt opened after the text went in; no Enter (entered={entered})", live.session_id());
-                    return if entered { (InjectOutcome::Delivered, busy) } else { (InjectOutcome::TypedAtPrompt, busy) };
-                }
-                let key = bytes.as_slice() == b"\r";
-                if bytes == body {
-                    text_in = true;
-                }
-                if let Err(e) = live.write(&bytes) {
-                    return (if e.kind() == std::io::ErrorKind::WouldBlock { InjectOutcome::Stalled } else { InjectOutcome::PtyDied }, busy);
-                }
-                entered |= key && text_in;
-            }
-            k2_core::inject_flow::InjectAction::Sleep(ms) => {
-                if ms > 0 {
-                    std::thread::sleep(Duration::from_millis(ms));
-                }
-            }
-            k2_core::inject_flow::InjectAction::CheckAlive => {
-                if !live.is_child_alive() {
-                    return (InjectOutcome::PtyDied, busy);
-                }
-            }
-        }
-    }
-    (InjectOutcome::Delivered, busy)
+    // What this session read last (a K5 Admin Agent's loosenings need its
+    // person's own words or its policy, never reader content): recorded
+    // when the text is accepted, never for a refused one.
+    let mut term = LiveTerminal { live, untrusted, check_prompt: true };
+    (outcome_of(crate::inject_steps::run(actions, &body, text_in, &mut term)), busy)
 }
 
 /// 0357 off: the chokepoint exactly as it was before 0.47.5 (c69abfea7c's
@@ -2549,9 +2575,6 @@ fn inject_framed_locked_before_0475(
     } else {
         sanitize_inject_text(payload)
     };
-    // What this session read last (a K5 Admin Agent's loosenings need its
-    // person's own words or its policy, never reader content).
-    crate::admin_agent::provenance::note(&live.session_id().to_string(), untrusted);
     let body: Vec<u8> = if live.bracketed_paste_active() {
         let mut b = Vec::with_capacity(clean.len() + 12);
         b.extend_from_slice(b"\x1b[200~");
@@ -2573,26 +2596,9 @@ fn inject_framed_locked_before_0475(
         }
     };
     let actions = k2_core::inject_flow::compile_inject_flow(&flow, &body);
-    for action in actions {
-        match action {
-            k2_core::inject_flow::InjectAction::Write(bytes) => {
-                if let Err(e) = live.write(&bytes) {
-                    return (if e.kind() == std::io::ErrorKind::WouldBlock { InjectOutcome::Stalled } else { InjectOutcome::PtyDied }, busy);
-                }
-            }
-            k2_core::inject_flow::InjectAction::Sleep(ms) => {
-                if ms > 0 {
-                    std::thread::sleep(Duration::from_millis(ms));
-                }
-            }
-            k2_core::inject_flow::InjectAction::CheckAlive => {
-                if !live.is_child_alive() {
-                    return (InjectOutcome::PtyDied, busy);
-                }
-            }
-        }
-    }
-    (InjectOutcome::Delivered, busy)
+    // What this session read last: recorded when the text is accepted.
+    let mut term = LiveTerminal { live, untrusted, check_prompt: false };
+    (outcome_of(crate::inject_steps::run(actions, &body, false, &mut term)), busy)
 }
 
 /// "Messages wait while the agent asks something" (0357) for the workspace

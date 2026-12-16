@@ -949,20 +949,25 @@ pub fn handle_write(params: &HashMap<String, String>) -> CliResponse {
     if params.get("as").map(String::as_str) == Some("message") && crate::workspace_msg::hold_on(&session) {
         return CliResponse::ok_json(serde_json::to_string(&crate::workspace_msg::type_message(&session, &message)).unwrap_or_default());
     }
-    // DA26 / A15: a client's lone Esc / Ctrl-C feeds interrupt inference.
-    crate::activity_store::note_client_input(&session_id.to_string(), message.as_bytes());
     if let Err(e) = session.write(message.as_bytes()) {
         return CliResponse::bad_request(format!("pty write failed: {e}"));
     }
+    // DA26 / A15: a client's lone Esc / Ctrl-C feeds interrupt inference,
+    // once it really went in.
+    crate::activity_store::note_client_input(&session_id.to_string(), message.as_bytes());
 
     if !no_submit {
-        // Follow-up Enter in a detached thread so the HTTP response
-        // doesn't wait 150 ms unnecessarily.
-        let session = session.clone();
-        std::thread::spawn(crate::rt::carry_acting(move || {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            let _ = session.write(b"\r");
-        }));
+        // The follow-up Enter, 150 ms later, and its result: the text is in
+        // either way, so a refused Enter is reported (never retried here,
+        // never the text again).
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        if let Err(e) = session.write(b"\r") {
+            return CliResponse {
+                status: "409 Conflict",
+                content_type: "application/json",
+                body: serde_json::json!({ "success": false, "typed": true, "error": format!("the text went in; its Enter didn't: {e}") }).to_string(),
+            };
+        }
     }
 
     CliResponse::ok_json(r#"{"success":true}"#.to_string())

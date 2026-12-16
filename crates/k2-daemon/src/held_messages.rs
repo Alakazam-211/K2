@@ -502,6 +502,9 @@ pub(crate) enum Tried {
     Open { session: Option<String>, typed: bool },
     /// Not now (the terminal is busy, the agent isn't running).
     Later(&'static str),
+    /// Not now, but its text went in (its Enter was refused): the next try
+    /// types the Enter only.
+    LaterTyped(&'static str),
     /// Never: the agent isn't there any more. Why, and the same as a
     /// sentence for the person who sent it.
     Never(String, &'static str),
@@ -582,6 +585,16 @@ fn release(session: &str) {
             }
             Tried::Later(why) => {
                 log_debug!("[held] {} waits on: {why}", e.id);
+                e.save(None);
+                put_off(&e.id, GONE_RETRY);
+                return;
+            }
+            Tried::LaterTyped(why) => {
+                log_debug!("[held] {} is typed, its Enter waits on: {why}", e.id);
+                if let Some(x) = waiting().entries.iter_mut().find(|x| x.id == e.id) {
+                    x.item.typed = true;
+                }
+                e.item.typed = true;
                 e.save(None);
                 put_off(&e.id, GONE_RETRY);
                 return;

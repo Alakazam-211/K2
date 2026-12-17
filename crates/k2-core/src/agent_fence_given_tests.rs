@@ -186,9 +186,15 @@ fn a_program_in_a_writable_folder_is_never_an_installed_one() {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(got, (None, false));
     }
-    // Not through `..`, and not a relative path.
+    // Not through `..`.
     let up = format!("{}/../bin/gemini", bin.display());
-    assert_eq!((installed_launcher(&up, &s(&bin)), installed_launcher("bin/gemini", &s(&bin))), (None, None));
+    assert_eq!(installed_launcher(&up, &s(&bin)), None);
+    // Nor by a relative path, also to a file that is there, in a folder on
+    // the PATH (a test runs in its crate's folder).
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    assert!(Path::new("src/lib.rs").is_file());
+    assert_eq!(installed_launcher("src/lib.rs", &s(&here)), None);
+    assert!(installed_launcher(&s(&here.join("lib.rs")), &s(&here)).is_some(), "the same file by its whole path");
 }
 
 /// Every honest install counts, named or by its path: each is a link in its

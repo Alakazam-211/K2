@@ -4,7 +4,8 @@
 //! is under K2's zone, and if anything replaced that certificate after the
 //! move, the move back's owner still has it. The daemon user copies them
 //! (root reads nothing under the home), into a folder handed to that user
-//! for the copy and then back to root, as the database copies are.
+//! for the copy and then back to root; each is taken over as the database
+//! copies are (`stores::take_over`).
 
 use super::{as_user, Ctx, Step, User};
 use std::os::unix::fs::DirBuilderExt;
@@ -43,19 +44,7 @@ pub(super) fn save(ctx: &Ctx, user: &User, k2_home: &Path, backup: &Path) -> Ste
     // name the daemon user could have made a link while it wrote there).
     for f in &done {
         let p = dir.join(f);
-        own(&p, ctx.me, my_gid).map_err(|e| fail(format!("hand {} to root: {e}", p.display())))?;
+        super::stores::take_over(&p, ctx.me, my_gid).map_err(|e| fail(format!("hand {} to root: {e}", p.display())))?;
     }
     Ok(done)
-}
-
-/// Opens `p` without following a link at its name (nor blocking on a
-/// FIFO), checks it is a plain file, and makes it `uid:gid` 0600.
-fn own(p: &Path, uid: u32, gid: u32) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY).open(p)?;
-    if !f.metadata()?.is_file() {
-        return Err(std::io::Error::other("not a plain file"));
-    }
-    std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?;
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))
 }

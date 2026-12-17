@@ -11,7 +11,7 @@
 
 use super::commands::{self, Plan};
 use super::stores::{self, Store};
-use super::{boot_status, gateways, interrupt, jstr, move_json, read_plain, say, sha_hex, space, tunnel_files, write_new, Ctx, Step, Unit, User, BACKUP_BASE, DAEMON_TOML_REL, MOVE_JSON};
+use super::{boot_status, gateways, interrupt, jstr, move_json, read_plain, root_replace, say, sha_hex, space, tunnel_files, write_new, Ctx, Step, Unit, User, BACKUP_BASE, DAEMON_TOML_REL, MOVE_JSON};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -168,18 +168,25 @@ fn write_all(j: &Job, made: &mut Vec<PathBuf>) -> Step<Vec<gateways::Gateway>> {
     if !tunnel.is_empty() {
         say(&format!("  {}: copied to {}/{} (as {})", tunnel.join(", "), backup_s, tunnel_files::DIR, user.name));
     }
+    // The daemon user has written all it had to: the backup is root's alone.
+    std::fs::set_permissions(backup, std::fs::Permissions::from_mode(0o700)).map_err(|e| vec![format!("close {backup_s}: {e}.")])?;
     let names: Vec<String> = j.dbs.iter().map(|d| d.rel.clone()).collect();
     let record = move_json(j.unit, user, j.k2_version, j.k5_version, &saved, j.added_dropin, &names, j.backup_done, &cmds_json);
     // More keys, before the closing brace: the stale user units left, and
     // the skin gateways the move stops and checks.
     let gws = gateways::find(&j.unit.exec, user.uid);
     let mut extra = vec![format!("\"skinGateways\":{}", gateways::json(&gws))];
+    // Threads' lines were copied before their numbering (stores::copy_all):
+    // the guide's restore script takes only a backup that says so.
+    extra.push("\"databaseOrder\":\"redb-before-sqlite\"".to_string());
     if !j.ignored_units.is_empty() {
         let list: Vec<String> = j.ignored_units.iter().map(|p| jstr(p)).collect();
         extra.push(format!("\"ignoredUserUnits\":[{}]", list.join(",")));
     }
     let record = format!("{},{}}}\n", record.trim_end().trim_end_matches('}'), extra.join(","));
-    write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}.")])?;
+    // Whole or not there at all, also through a power cut: a backup with a
+    // move.json is a whole one.
+    root_replace(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("{MOVE_JSON}: {e}.")])?;
     say(&format!("  saved {} files and {} databases; {MOVE_JSON} written", saved.len(), j.dbs.len()));
     Ok(gws)
 }

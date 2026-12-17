@@ -106,18 +106,38 @@ pub(super) fn find(ctx: &Ctx, user: &User, k2: &Path) -> Step<Vec<Store>> {
     Ok(dbs)
 }
 
-/// Copies every database in `stores` into `dbdir` (made here), one by one:
-/// the sqlite ones with sqlite's `.backup`, then `PRAGMA integrity_check` on
-/// the copy, both as the daemon user; then the folder is handed to root, and
-/// the redb ones are copied into it ([`copy_redb`]).
+/// Copies every database in `stores` into `dbdir` (made here), one by one.
+///
+/// The redb stores first ([`copy_redb`]), `k2.db` and the other sqlite ones
+/// after them, right after one another: Threads' lines are in redb and their
+/// numbering in `k2.db`, and the daemon goes on writing meanwhile. Numbering
+/// from a later moment than the lines leaves gaps, which nothing minds;
+/// from an earlier one it would give a new line the number of one that is
+/// there.
+///
+/// `dbdir` is root's alone from the start. The redb copies are root's own
+/// files; the daemon user writes the sqlite ones (sqlite's `.backup`, then
+/// `PRAGMA integrity_check` on the copy) into a folder of its own beside it,
+/// which then becomes root's, and only the files expected there go on, each
+/// taken over by [`take_over`].
 pub(super) fn copy_all(ctx: &Ctx, user: &User, k2_home: &Path, dbdir: &Path, stores: &[Store]) -> Step<()> {
-    std::fs::DirBuilder::new().mode(0o700).create(dbdir).map_err(|e| vec![format!("make {}: {e}.", dbdir.display())])?;
-    std::os::unix::fs::chown(dbdir, Some(user.uid), Some(user.gid)).map_err(|e| vec![format!("chown {}: {e}.", dbdir.display())])?;
+    let make = |d: &Path| std::fs::DirBuilder::new().mode(0o700).create(d).map_err(|e| vec![format!("make {}: {e}.", d.display())]);
+    let name = |s: &Store| s.rel.replace('/', "%");
+    make(dbdir)?;
+    for s in stores.iter().filter(|s| s.kind == Kind::Redb) {
+        copy_redb(ctx, user, &k2_home.join(&s.rel), &dbdir.join(name(s)), REDB_PAUSE)?;
+        say(&format!("  {}: copied, every page's checksum ok", s.rel));
+    }
+    let mut theirs = dbdir.as_os_str().to_os_string();
+    theirs.push("-sqlite");
+    let theirs = Path::new(&theirs);
+    make(theirs)?;
+    std::os::unix::fs::chown(theirs, Some(user.uid), Some(user.gid)).map_err(|e| vec![format!("chown {}: {e}.", theirs.display())])?;
     for s in stores.iter().filter(|s| s.kind == Kind::Sqlite) {
         interrupt::check().map_err(|e| vec![format!("{e}.")])?;
         let src = k2_home.join(&s.rel).to_string_lossy().into_owned();
-        let dst = dbdir.join(s.rel.replace('/', "%")).to_string_lossy().into_owned();
-        space::room_for(ctx, dbdir, sqlite_bytes(Path::new(&src))).map_err(|e| vec![format!("copy {src}: {e}.")])?;
+        let dst = theirs.join(name(s)).to_string_lossy().into_owned();
+        space::room_for(ctx, theirs, sqlite_bytes(Path::new(&src))).map_err(|e| vec![format!("copy {src}: {e}.")])?;
         let cmd = format!(".backup '{dst}'");
         let r = as_user(ctx, user, "sqlite3", &["-init", "/dev/null", "-cmd", ".timeout 15000", "--", src.as_str(), cmd.as_str()]);
         if !r.ok {
@@ -129,17 +149,31 @@ pub(super) fn copy_all(ctx: &Ctx, user: &User, k2_home: &Path, dbdir: &Path, sto
         }
         say(&format!("  {}: sqlite .backup, integrity_check ok", s.rel));
     }
-    // The copies are root's from here (the daemon user made them).
+    // The folder is root's from here: nothing in it can be put in another's
+    // place any more.
     // SAFETY: getegid has no preconditions.
     let my_gid = unsafe { libc::getegid() };
-    std::os::unix::fs::chown(dbdir, Some(ctx.me), Some(my_gid)).map_err(|e| vec![format!("chown {} back to root: {e}.", dbdir.display())])?;
-    for s in stores.iter().filter(|s| s.kind == Kind::Redb) {
-        let src = k2_home.join(&s.rel);
-        let dst = dbdir.join(s.rel.replace('/', "%"));
-        copy_redb(ctx, user, &src, &dst, REDB_PAUSE)?;
-        say(&format!("  {}: copied, every page's checksum ok", s.rel));
+    std::os::unix::fs::chown(theirs, Some(ctx.me), Some(my_gid)).map_err(|e| vec![format!("chown {} back to root: {e}.", theirs.display())])?;
+    for s in stores.iter().filter(|s| s.kind == Kind::Sqlite) {
+        let from = theirs.join(name(s));
+        take_over(&from, ctx.me, my_gid).and_then(|()| std::fs::rename(&from, dbdir.join(name(s)))).map_err(|e| vec![format!("take over the copy of {}: {e}.", s.rel)])?;
     }
-    Ok(())
+    // Whatever else is left there isn't this move's, and goes.
+    std::fs::remove_dir_all(theirs).map_err(|e| vec![format!("remove {}: {e}.", theirs.display())])
+}
+
+/// Makes a copy the daemon user wrote root's: opened without following a
+/// link at its name (nor waiting on a FIFO), a plain file with this one name
+/// only, then owned `uid:gid`, 0600, through the open file.
+pub(super) fn take_over(p: &Path, uid: u32, gid: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_NOCTTY).open(p)?;
+    let m = f.metadata()?;
+    if !m.is_file() || m.nlink() != 1 {
+        return Err(std::io::Error::other("not a plain file with one name"));
+    }
+    std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))
 }
 
 /// When a file was last written, and its length: the same before and after a
@@ -184,6 +218,7 @@ pub(super) fn copy_redb(ctx: &Ctx, user: &User, src: &Path, dst: &Path, pause: D
         }
         match redb_is_whole(dst) {
             Ok(()) => return Ok(()),
+            Err(e) if space::says_full(&e) => return Err(vec![format!("copy {shown}: {e}.")]),
             Err(e) => {
                 last = e;
                 quiet += u32::from(written(src) == before);
@@ -252,6 +287,32 @@ mod tests {
         }
         assert_eq!(sqlite_bytes(&d.join("k2.db")), 14_096);
         assert_eq!(sqlite_bytes(&d.join("gone.db")), 0);
+        std::fs::remove_dir_all(&d).expect("clean up");
+    }
+
+    /// A copy is taken over only as a plain file of its own: never through a
+    /// link, never one that has another name elsewhere.
+    #[test]
+    fn a_copy_is_taken_over_only_as_a_plain_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("k5-move-take-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("scratch");
+        // SAFETY: these have no preconditions.
+        let (me, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        std::fs::write(d.join("k2.db"), b"db").expect("copy");
+        std::fs::set_permissions(d.join("k2.db"), std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        take_over(&d.join("k2.db"), me, gid).expect("a plain file");
+        assert_eq!(std::fs::metadata(d.join("k2.db")).expect("meta").mode() & 0o777, 0o600);
+        std::fs::write(d.join("elsewhere"), b"secret").expect("elsewhere");
+        std::fs::set_permissions(d.join("elsewhere"), std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        std::os::unix::fs::symlink(d.join("elsewhere"), d.join("link.db")).expect("link");
+        assert!(take_over(&d.join("link.db"), me, gid).is_err(), "a link");
+        std::fs::hard_link(d.join("elsewhere"), d.join("hard.db")).expect("hard link");
+        assert!(take_over(&d.join("hard.db"), me, gid).is_err(), "a second name of another file");
+        std::fs::create_dir(d.join("dir.db")).expect("dir");
+        assert!(take_over(&d.join("dir.db"), me, gid).is_err(), "a folder");
+        assert_eq!(std::fs::metadata(d.join("elsewhere")).expect("meta").mode() & 0o777, 0o644, "the other file was changed");
         std::fs::remove_dir_all(&d).expect("clean up");
     }
 

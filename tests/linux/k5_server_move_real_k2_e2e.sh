@@ -146,8 +146,13 @@ exec "$@"
 SH
     cat >"$SHIMS/sqlite3" <<SH
 #!/bin/sh
-if [ -n "$REAL_SQLITE" ]; then exec "$REAL_SQLITE" "\$@"; fi
-exec python3 "$WORK/sqlite3.py" "\$@"
+run() { if [ -n "$REAL_SQLITE" ]; then "$REAL_SQLITE" "\$@"; else python3 "$WORK/sqlite3.py" "\$@"; fi; }
+# Threads posted while the move copies the databases: two right before
+# k2.db's copy is made and two right after it.
+case "\$*" in
+    *"/.k2/k2.db .backup "*) [ ! -f "$S/post.sh" ] || sh "$S/post.sh" before; run "\$@"; rc=\$?; [ ! -f "$S/post.sh" ] || sh "$S/post.sh" after; exit \$rc ;;
+esac
+run "\$@"
 SH
     cat >"$SHIMS/systemctl" <<SH
 #!/usr/bin/env bash
@@ -177,6 +182,7 @@ prop() {
 case "\$1" in
     show)
         u="\$2"; shift 2
+        case "\$*" in "-p User --value") [ -f "\$(unitfile "\$u")" ] && prop "\$u" User || echo; exit 0 ;; esac
         while [ \$# -gt 0 ]; do [ "\$1" = -p ] && { echo "\$2=\$(prop "\$u" "\$2")"; shift 2; continue; }; shift; done ;;
     cat)
         [ -f "\$(unitfile "\$2")" ] || exit 1
@@ -450,8 +456,13 @@ PY2
     dbs_by_bytes >"$S/dbs.before"
     grep -qx k2.db "$S/dbs.before" && grep -qx k2-threads.redb "$S/dbs.before" || fail "K2 $v: its databases: $(cat "$S/dbs.before")"
 
-    # The move.
+    # The move, with Threads posted while it copies the databases.
+    printf 'cd "%s" || exit 1\nfor i in 1 2; do env -i PATH="%s" HOME="%s" LANG=C.UTF-8 TERM=dumb k2 thread ws-one "posted $1 the copy, $i" >>"%s" 2>&1 || echo "POST FAILED" >>"%s"; done\n' \
+        "$ws1" "$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" "$H" "$S/posts.out" "$S/posts.out" >"$S/post.sh"
     k5move --from-k2 "$REL" --wait 300
+    rm -f "$S/post.sh"
+    [ -f "$S/posts.out" ] && ! grep -qF "POST FAILED" "$S/posts.out" || fail "K2 $v: no Threads were posted during the copies: $(cat "$S/posts.out" 2>&1)"
+    has "K5 (from $v): thread" "$(CWD="$ws1" cli k2 thread ws-one 2>&1)" "posted before the copy, 2" "posted after the copy, 2"
     [ "$rc" = 0 ] || { tail -40 "$SD/daemon.log" >&2; fail "K2 $v: the move: exit $rc
 $out
 $err"; }

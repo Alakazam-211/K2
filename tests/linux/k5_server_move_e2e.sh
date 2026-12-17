@@ -1010,6 +1010,7 @@ ok "commands: /usr/local/bin/k5 is K5 $VER's CLI (0755, the daemon user's, as K2
 B="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
 [ "$(printf '%s\n' "$B" | wc -l)" = 1 ] || fail "backups: $B"
 [ "$(stat -c '%a' "$B/system")" = 700 ] && [ "$(stat -c '%a' "$B/move.json")" = 600 ] || fail "backup modes"
+[ "$(stat -c '%a' "$B")" = 700 ] && [ "$(stat -c '%a' "$B/db/"* | sort -u)" = 600 ] && [ "$(ls "$B" | sort | tr '\n' ' ')" = "db move.json system tunnel " ] || fail "the backup isn't root's alone: $(ls -la "$B" "$B/db")"
 [ "$(stat -c '%a %u' "$B/db")" = "700 $(id -u)" ] || fail "db/ isn't handed back to root (here: the test's uid): $(stat -c '%a %u' "$B/db")"
 cmp -s "$B/system/k2-daemon" "$WORK/k2-daemon.orig" || fail "the saved daemon isn't K2's"
 grep -q "old root helper $K2V" "$B/system/k2-root-helper" || fail "the saved root helper"

@@ -2878,7 +2878,7 @@ mod tests {
         // only after it.
         let taken = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/move_k2/backup.rs")).expect("read");
         let taken = &taken[taken.find("fn write_all(").expect("write_all")..taken.find("#[cfg(test)]").expect("tests")];
-        let last = taken.find("write_new(&backup.join(MOVE_JSON)").expect("move.json");
+        let last = taken.find("root_replace(&backup.join(MOVE_JSON)").expect("move.json");
         for before in [".create(backup)", "commands::save(", "stores::copy_all(", "tunnel_files::save("] {
             assert!(taken.find(before).unwrap_or_else(|| panic!("no {before:?}")) < last, "{before} after move.json");
         }

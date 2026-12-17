@@ -3,6 +3,11 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.6-rc.1 — Test release
+
+- **The first test release of 0.47.6,** for trying it before everyone else. It has everything listed under 0.47.6 below. It isn't offered as an update; it's installed by hand.
+- **New since 0.47.5:** a Linux server can move from K2 to K5, and back; a mail search looks in every folder and says where each result is; a terminal keeps its saved scrollback across a restart; on a Windows server, the Server handle page says what to do when its connection helper is missing.
+
 ## 0.47.6 — Tunnel is now Server handle
 
 ### Settings

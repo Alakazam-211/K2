@@ -557,7 +557,7 @@ fn shards(cx: &mut Cx, body: &[u8]) -> Result<(), Raise> {
 }
 
 const fn py_line_head(marker: &str) -> u32 {
-    py_line(JOBS, "[ \"$as_json\" = \"1\" ] || python3 -c '", marker)
+    py_line(JOBS, "[ \"$as_json\" = \"1\" ] || K2_CP_RAW=\"$raw\" python3 -c '", marker)
 }
 
 /// The attempt line's Python on the meta (stderr), when the job has more

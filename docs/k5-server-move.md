@@ -55,7 +55,8 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
    chmod 700 k5-cli-linux-$A
    ```
 
-   Run this folder's own `k5-cli-linux-<arch>`: the `k5` command the move
+   Run it from any folder; a relative path is taken from the folder you are
+   in. Run this folder's own `k5-cli-linux-<arch>`: the `k5` command the move
    installs is the CLI that program carries, and it must be the release's
    version (another is refused).
 
@@ -230,8 +231,8 @@ after a change, how to go back); `2` usage.
   `/usr/sbin:/usr/bin:/sbin:/bin` only, by its real path, which with every
   folder above it must be root's alone. Each runs with an empty environment
   except that `PATH` and `LC_ALL=C`, with arguments only (never a shell
-  line), stdin from `/dev/null`, in a session of its own. Nothing in the
-  daemon's ExecStart folder is ever run as root.
+  line), stdin from `/dev/null`, in a session of its own, in the folder `/`.
+  Nothing in the daemon's ExecStart folder is ever run as root.
 - **The unit**: the move adds the drop-in above, reloads and restarts. It
   never stops or disables the unit, never edits the unit file, and never
   writes a user unit.

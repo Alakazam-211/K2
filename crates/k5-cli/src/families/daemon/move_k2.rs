@@ -291,6 +291,32 @@ pub struct BackOpts {
     pub dry_run: bool,
 }
 
+/// A path the owner typed, as an absolute one: a relative path is taken from
+/// the folder the owner runs the move in, once, here. Everything after this
+/// works with the absolute path (the programs the move runs start in `/`).
+pub fn absolute_path(p: &str) -> Step<String> {
+    match std::path::absolute(p).map(|a| a.into_os_string().into_string()) {
+        Ok(Ok(a)) => Ok(a),
+        Ok(Err(_)) => Err(vec![format!("{p}: the folder the move is run from has an odd name. Give the absolute path. Nothing was changed.")]),
+        Err(e) => Err(vec![format!("{p}: can't make it an absolute path ({e}). Give the absolute path. Nothing was changed.")]),
+    }
+}
+
+impl FromOpts {
+    /// These words with every path absolute.
+    fn resolved(&self) -> Step<FromOpts> {
+        let opt = |p: &Option<String>| p.as_deref().map(absolute_path).transpose();
+        Ok(FromOpts { dir: absolute_path(&self.dir)?, backup_dir: opt(&self.backup_dir)?, backup_done: opt(&self.backup_done)?, ..self.clone() })
+    }
+}
+
+impl BackOpts {
+    /// These words with the path absolute.
+    fn resolved(&self) -> Step<BackOpts> {
+        Ok(BackOpts { dir: absolute_path(&self.dir)?, ..self.clone() })
+    }
+}
+
 /// What the words after `install` ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Words {
@@ -391,8 +417,8 @@ pub fn run(rest: &[&str]) -> Exit {
             out::stderr_line(&line);
             Exit::Usage
         }
-        Words::From(o) => finish(from_k2(&o)),
-        Words::Back(o) => finish(back_to_k2(&o)),
+        Words::From(o) => finish(o.resolved().and_then(|o| from_k2(&o))),
+        Words::Back(o) => finish(o.resolved().and_then(|o| back_to_k2(&o))),
     }
 }
 
@@ -840,11 +866,14 @@ impl Ran {
 /// Runs `exe` (an absolute path) with `args` as argv, never a shell: an
 /// empty environment but [`Ctx::path`] and `LC_ALL=C`, stdin from
 /// /dev/null, in a session of its own (no controlling terminal: nothing it
-/// or a `runuser` child does can push keys into the owner's terminal).
+/// or a `runuser` child does can push keys into the owner's terminal), in
+/// the folder `/`: the owner runs the move from a folder only root can
+/// enter (/root/k5-<version>), and a program run as the daemon user must be
+/// able to enter the folder it starts in (`find` fails when it can't).
 fn exec(ctx: &Ctx, exe: &Path, args: &[&str]) -> Ran {
     use std::os::unix::process::CommandExt;
     let mut c = Command::new(exe);
-    c.args(args).env_clear().env("PATH", &ctx.path).env("LC_ALL", "C").stdin(Stdio::null());
+    c.args(args).env_clear().env("PATH", &ctx.path).env("LC_ALL", "C").stdin(Stdio::null()).current_dir("/");
     // SAFETY: setsid is async-signal-safe, takes no arguments and touches no
     // memory of this process.
     unsafe {
@@ -1308,7 +1337,7 @@ fn helper_version(bytes: &[u8]) -> Option<String> {
 fn check_release(ctx: &Ctx, dir: &str, arch: &str) -> Step<Release> {
     let d = Path::new(dir);
     if !d.is_absolute() || !d.is_dir() {
-        return Err(vec![format!("--from-k2 {dir}: not an absolute path to a folder. Nothing was changed.")]);
+        return Err(vec![format!("--from-k2 {dir}: not a folder. Nothing was changed.")]);
     }
     let platform = format!("linux-{arch}");
     let manifest = take(d, MANIFEST)?;
@@ -2231,6 +2260,41 @@ mod tests {
         assert!(asks(&["--version", "1", "--from-k2", "/x"]));
         assert!(asks(&["--back-to-k2"]));
         assert!(!asks(&["--version", "0.47.2", "--dry-run"]));
+    }
+
+    /// A relative path is the owner's folder's: it reaches the move as an
+    /// absolute one, and an absolute one as it was typed.
+    #[test]
+    fn a_relative_path_is_taken_from_the_owners_folder() {
+        let here = std::env::current_dir().expect("a folder");
+        let at = |r: &str| here.join(r).to_string_lossy().into_owned();
+        assert_eq!(absolute_path("k5-0.47.6"), Ok(at("k5-0.47.6")));
+        assert_eq!(absolute_path("./k5-0.47.6"), Ok(at("k5-0.47.6")));
+        assert_eq!(absolute_path("/root/k5-0.47.6"), Ok("/root/k5-0.47.6".to_string()));
+        let Words::From(f) = w(&["--from-k2", "rel", "--backup-dir", "b"]) else { panic!("from") };
+        let f = f.resolved().expect("resolved");
+        assert_eq!((f.dir, f.backup_dir, f.backup_done), (at("rel"), Some(at("b")), None));
+        let Words::From(f) = w(&["--from-k2", "/r", "--backup-done", "mine"]) else { panic!("from 2") };
+        assert_eq!(f.resolved().expect("resolved").backup_done, Some(at("mine")));
+        let Words::Back(b) = w(&["--back-to-k2", "backup"]) else { panic!("back") };
+        assert_eq!(b.resolved().expect("resolved").dir, at("backup"));
+    }
+
+    /// Every program the move runs starts in `/`, whatever folder the owner
+    /// is in (the daemon user can't enter root's).
+    #[test]
+    fn every_program_starts_in_the_root_folder() {
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        let ctx = Ctx { root: PathBuf::from("/"), test: true, me, path: FIXED_PATH.into() };
+        let user = User { name: "k2".into(), uid: me, gid: me, home: PathBuf::from("/home/k2") };
+        assert_ne!(std::env::current_dir().expect("a folder"), Path::new("/"), "the test runs in the crate's folder");
+        let root = run_root(&ctx, "pwd", &[]);
+        assert_eq!((root.ok, root.text().as_str()), (true, "/"), "run as root: {}", root.err);
+        if me != 0 {
+            let r = as_user(&ctx, &user, "pwd", &[]);
+            assert_eq!((r.ok, r.text().as_str()), (true, "/"), "run as the daemon user: {}", r.err);
+        }
     }
 
     /// 0.47.6 opens `--from-k2` (0.47.5 held it): nothing is held, the help

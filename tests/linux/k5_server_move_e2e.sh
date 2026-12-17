@@ -343,12 +343,20 @@ release "$REL"
 ok "release folder: K5 $VER for linux-$ARCH, every file signed with the TEST key (update-key and root-helper forms)"
 
 # ── Running the move ───────────────────────────────────────────────────
+# The move is run as the guide has it: from a folder only root can enter
+# (/root/k5-<version>). Here that is a folder this test closes to itself
+# once it is in it, so a program of the move that needs its caller's folder
+# fails, as the daemon user's would on a server.
+CLOSED="$WORK/closed"
+mkdir "$CLOSED"
 k5() { # k5 <args...>: sets out, err, rc
     set +e
-    out="$(env -u K2_HOME -u K2_PORT -u K2_HOST -u K2_HOOK_SOCK -u K2_HOOK_TOKEN -u K2_TOKEN -u K2_SESSION_ID \
+    out="$(if [ "${1:-} ${2:-}" = "daemon install" ]; then cd "${K5_CWD:-$CLOSED}" && [ -n "${K5_CWD:-}" ] || chmod 0000 "$CLOSED"; fi
+        env -u K2_HOME -u K2_PORT -u K2_HOST -u K2_HOOK_SOCK -u K2_HOOK_TOKEN -u K2_TOKEN -u K2_SESSION_ID \
         HOME="$WORK/callerhome" K2_TEST_MOVE_ROOT="$ROOT" TMPDIR="$WORK/rt/tmp" timeout 600 "$K5CLI" "$@" 2>"$WORK/err")"
     rc=$?
     set -e
+    chmod 0700 "$CLOSED"
     err="$(cat "$WORK/err")"
 }
 snapshot() { # what must not change on a refusal
@@ -420,7 +428,11 @@ printf '%s' "$out" | grep -qF "commands:       $ROOT/usr/local/bin/k5: K5's k5 C
 printf '%s' "$out" | grep -qF "$ROOT/usr/local/bin/k2 → k5" || fail "dry run: the k2 link line: $out"
 printf '%s' "$out" | grep -qF "$H/.local/bin/k2 → $ROOT/usr/local/bin/k5 (as k2)" || fail "dry run: the ~/.local/bin/k2 line: $out"
 [ "$(snapshot)" = "$before" ] || fail "the dry run changed something"
-ok "--dry-run: the plan (exit-77 drop-in, 2 databases), nothing changed"
+ok "--dry-run: the plan (exit-77 drop-in, 2 databases), nothing changed; run from a folder no program of the move can enter"
+K5_CWD="$WORK" k5 daemon install --from-k2 rel --dry-run
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "linux-$ARCH from $REL" || fail "a relative release folder: rc $rc $out $err"
+[ "$(snapshot)" = "$before" ] || fail "the dry run with a relative folder changed something"
+ok "a relative release folder is taken from the folder the owner is in"
 
 mkdir -p "$ROOT/usr/share/applications"; : >"$ROOT/usr/share/applications/dev.k5.app.desktop"
 refused "a desktop app (K5's entry)" "isn't a server by K5's rule: a K2 or K5 desktop app is installed ($ROOT/usr/share/applications/dev.k5.app.desktop)" --from-k2 "$REL"

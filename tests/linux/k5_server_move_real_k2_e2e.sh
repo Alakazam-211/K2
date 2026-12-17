@@ -218,10 +218,14 @@ ready_as() { # ready_as <product> <version> <seconds>
 # first), from folder $CWD: k2 is whatever that PATH finds.
 cli() { ( cd "${CWD:-$H}" && env -i PATH="$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" HOME="$H" LANG=C.UTF-8 TERM=dumb "$@" ); }
 k5move() { # k5move <args...>: the move, as root plays it here; sets out, err, rc
+    # Run as the guide has it: from a folder only root can enter. Here: one
+    # this test closes to itself once it is in it.
     # A failing move is a result the caller checks (no ERR trap line).
     rc=0
-    out="$(env -u K2_HOME -u K2_PORT -u K2_HOST -u K2_HOOK_SOCK -u K2_HOOK_TOKEN -u K2_TOKEN -u K2_SESSION_ID \
+    mkdir -p "$S/closed"
+    out="$(cd "$S/closed" && chmod 0000 "$S/closed" && env -u K2_HOME -u K2_PORT -u K2_HOST -u K2_HOOK_SOCK -u K2_HOOK_TOKEN -u K2_TOKEN -u K2_SESSION_ID \
         PATH="$SHIMS:$REAL_PATH" HOME="$S/callerhome" K2_TEST_MOVE_ROOT="$ROOT" TMPDIR="$S/rt/tmp" timeout 900 "$K5CLI" daemon install "$@" 2>"$S/err")" || rc=$?
+    chmod 0700 "$S/closed"
     err="$(cat "$S/err")"
 }
 has() { # has <what> <text> <want>...

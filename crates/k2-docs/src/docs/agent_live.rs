@@ -129,8 +129,31 @@ fn own_target(caller: &DocCaller, t: &Target) -> Result<(), CliResponse> {
 }
 
 fn target_or(input: &Input<'_>, caller: &DocCaller) -> Result<Target, CliResponse> {
-    target::resolve(input.str("workspace").as_deref(), &input.str("path").unwrap_or_default(), caller.default_workspace())
-        .map_err(|r| refusal(r.status, r.code, r.message))
+    // Another workspace's file is refused before the disk is
+    // read: an absolute path, or a relative one into a nested
+    // workspace, said from the request alone; `resolve`'s backstop takes a
+    // spelling the request can't place.
+    if let DocCaller::Agent { project_id, .. } = caller {
+        let path = input.str("path").unwrap_or_default();
+        if super::cross_gate::owner_without_disk(project_id, input.str("workspace").as_deref(), &path).is_some_and(|o| &o != project_id) {
+            return Err(other_workspace(path.trim()));
+        }
+    }
+    let path = input.str("path").unwrap_or_default();
+    let ws = input.str("workspace");
+    match caller {
+        // Own workspace only, before the file is read: a
+        // spelling the request can't place (a symlinked prefix) is refused
+        // as another workspace's once placed, existing or not.
+        DocCaller::Agent { project_id, .. } => target::resolve_own(ws.as_deref(), &path, project_id).map_err(|r| {
+            if r.code == target::OTHER_WORKSPACE {
+                other_workspace(path.trim())
+            } else {
+                refusal(r.status, r.code, r.message)
+            }
+        }),
+        DocCaller::Person { .. } => target::resolve(ws.as_deref(), &path, None).map_err(|r| refusal(r.status, r.code, r.message)),
+    }
 }
 
 fn runtime() -> Result<Arc<super::Runtime>, CliResponse> {

@@ -417,6 +417,57 @@ fn connect(a: &str, b: &str) {
     k2_core::db::schema::WorkspaceRelation::create(&conn, &uuid::Uuid::new_v4().to_string(), a, b, "connection").expect("connect the workspaces");
 }
 
+/// Through a share, an existing secret answers exactly as a
+/// missing file does (the same status and body, word for word): nothing
+/// about it (that it exists, its kind, its size, a credential in it) is
+/// read before the answer. Asked through the docs route itself.
+#[test]
+fn an_existing_secret_answers_exactly_as_a_missing_file() {
+    let fx = Fx::new();
+    connect(&fx.a.id, &fx.b.id);
+    let owner = caller::owner();
+    let (st, v) = fx.call(SHARE, &owner, &[], json!({ "workspace": fx.a.id, "path": "", "with": fx.b.id }));
+    assert!(st.starts_with("200"), "a person shares the whole workspace: {st}: {v}");
+    let me = agent(&fx.b);
+    let ask = |rel: &str| {
+        let params: HashMap<String, String> = [("workspace".to_string(), fx.a.id.clone()), ("path".to_string(), rel.to_string())].into();
+        let r = super::routes::handle("GET", super::routes::READ, &params, b"", &me);
+        (r.status, r.body)
+    };
+    let a = &fx.a.root;
+    let big = "x".repeat((40 << 20) + 1);
+    for (rel, body) in [
+        (".k2/secrets/token.txt", concat!("aws_secret_access_key = AKIA", "ABCDEFGHIJKLMNOP\n").to_string()),
+        (".ssh/config", "Host x\n".to_string()),
+        (".env", "PASSWORD=hunter2\n".to_string()),
+        (".k2/secrets/big.bin", big),
+    ] {
+        let p = a.join(rel);
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&p, body).expect("the secret");
+        let there = ask(rel);
+        std::fs::remove_file(&p).expect("remove it");
+        let gone = ask(rel);
+        assert_eq!(there, gone, "{rel}: an existing secret answers as a missing one");
+        assert!(gone.0.starts_with("404"), "{rel}: {gone:?}");
+    }
+    // A folder of secrets, as a path: the same as a missing one.
+    std::fs::create_dir_all(a.join(".k2/secrets/sub")).expect("a folder");
+    let there = ask(".k2/secrets/sub");
+    std::fs::remove_dir_all(a.join(".k2/secrets/sub")).expect("remove it");
+    assert_eq!(there, ask(".k2/secrets/sub"), "a secrets folder answers the same whether present or absent");
+    // Not connected: refused before the disk too, the same either way.
+    let stranger = agent(&fx.c);
+    let ask_c = |rel: &str| {
+        let params: HashMap<String, String> = [("workspace".to_string(), fx.a.id.clone()), ("path".to_string(), rel.to_string())].into();
+        let r = super::routes::handle("GET", super::routes::READ, &params, b"", &stranger);
+        (r.status, r.body)
+    };
+    let there = ask_c("notes/plan.md");
+    assert!(there.0.starts_with("403") && there.1.contains("not_connected"), "{there:?}");
+    assert_eq!(there, ask_c("notes/no-such.md"), "not connected: the same whether the file exists");
+}
+
 /// A workspace nested inside another owns its files, whichever
 /// root reaches them. The outer workspace can't share it (nested_workspace),
 /// and a relative path through the outer one is the inner workspace's file
@@ -461,14 +512,22 @@ fn a_nested_workspace_is_never_reached_through_the_outer_ones_share() {
     assert!(st.starts_with("200"), "{st}: {v}");
     let c = agent(&fx.c);
     for rel in ["sub/ws_inner/.k2/agent/ROLE.md", "sub/ws_inner/notes/x.md"] {
-        let t = super::target::resolve(Some(&fx.a.id), rel, c.default_workspace()).unwrap_or_else(|r| panic!("{rel}: {r:?}"));
+        // Keyed as a person resolves it: the nested workspace's file.
+        let t = super::target::resolve(Some(&fx.a.id), rel, None).unwrap_or_else(|r| panic!("{rel}: {r:?}"));
         assert_eq!(t.project_id, inner, "{rel}: the nested workspace's file");
         assert_eq!(t.root, inner_root, "{rel}");
         assert!(!t.rel.starts_with("sub/"), "{rel}: keyed inside the nested workspace: {}", t.rel);
         let kit = super::host::rights_for(&c.pid(), &t.key(), Some(&fx.store));
         assert!(!kit.read && !kit.edit, "{rel}: the outer share gives nothing in the nested workspace: {kit:?}");
         assert!(super::routes::rights_or_refusal(&c, &t, Some(&fx.a.id), Some(&fx.store)).is_err(), "{rel}");
+        // The agent itself is refused at resolve (`cross_backstop`): the
+        // nested workspace isn't connected to it.
+        let e = super::target::resolve(Some(&fx.a.id), rel, c.default_workspace()).expect_err(rel);
+        assert_eq!(e.code, "not_connected", "{rel}: {e:?}");
     }
+    let params: HashMap<String, String> = [("workspace".to_string(), fx.a.id.clone()), ("path".to_string(), "sub/ws_inner/.k2/secrets/t.txt".to_string())].into();
+    let r = super::routes::handle("GET", super::routes::READ, &params, b"", &c);
+    assert!(r.status.starts_with("403") && r.body.contains("not_connected"), "the nested workspace isn't connected: {} {}", r.status, r.body);
 }
 
 /// A workspace registered inside `fx.a` at `sub/ws_inner`, with its own
@@ -520,4 +579,127 @@ fn nothing_writes_into_a_nested_workspace_through_the_outer_one() {
     assert!(r.status.starts_with("403"), "{} {}", r.status, r.body);
     assert_eq!(v["error"]["code"], json!(super::agent_live::OTHER_WORKSPACE), "{v}");
     assert!(!inner_root.join("notes/new.md").exists(), "nothing was written");
+}
+
+/// GET /cli/docs/read as `who`, on `path` (in `workspace` when given).
+fn read_as(who: &DocCaller, workspace: Option<&str>, path: &str) -> (String, String) {
+    let mut params: HashMap<String, String> = [("path".to_string(), path.to_string())].into();
+    if let Some(w) = workspace {
+        params.insert("workspace".into(), w.to_string());
+    }
+    let r = super::routes::handle("GET", super::routes::READ, &params, b"", who);
+    (r.status.to_string(), r.body)
+}
+
+/// `/../<abs>` and a symlinked prefix are
+/// placed as the file they reach; an existing secret answers word for word
+/// as a missing one, through a share (connected) and without (not
+/// connected, before the disk says whether it exists).
+#[cfg(unix)]
+#[test]
+fn a_spelled_around_path_answers_as_a_missing_file() {
+    let fx = Fx::new();
+    connect(&fx.a.id, &fx.b.id);
+    let (st, v) = fx.call(SHARE, &caller::owner(), &[], json!({ "workspace": fx.a.id, "path": "", "with": fx.b.id }));
+    assert!(st.starts_with("200"), "{st}: {v}");
+    let link = fx._scratch.path().join("link-to-a");
+    std::os::unix::fs::symlink(&fx.a.root, &link).expect("a symlink to the workspace");
+    let secret = fx.a.root.join(".k2/secrets/token.txt");
+    std::fs::create_dir_all(secret.parent().expect("parent")).expect("mkdir");
+    let spellings = [
+        format!("/..{}", secret.display()),
+        format!("/../..{}", secret.display()),
+        link.join(".k2/secrets/token.txt").to_string_lossy().into_owned(),
+    ];
+    for who in [agent(&fx.b), agent(&fx.c)] {
+        for path in &spellings {
+            std::fs::write(&secret, concat!("aws_secret_access_key = AKIA", "ABCDEFGHIJKLMNOP\n")).expect("the secret");
+            let there = read_as(&who, None, path);
+            std::fs::remove_file(&secret).expect("remove it");
+            let gone = read_as(&who, None, path);
+            assert_eq!(there, gone, "{path}: an existing secret answers as a missing one");
+            assert!(gone.0.starts_with("404") || gone.1.contains("not_connected"), "{path}: {gone:?}");
+        }
+    }
+    let stranger = read_as(&agent(&fx.c), None, &spellings[2]);
+    assert!(stranger.0.starts_with("403") && stranger.1.contains("not_connected"), "not connected, through the symlink: {stranger:?}");
+}
+
+/// `doc view --out` (render) and `doc open --for`
+/// on another workspace's file are refused before the disk is read: the
+/// same answer whether the file exists.
+#[test]
+fn render_and_open_for_refuse_another_workspaces_file_before_the_disk() {
+    let fx = Fx::new();
+    connect(&fx.a.id, &fx.b.id);
+    let secret = fx.a.root.join(".k2/secrets/token.txt");
+    std::fs::create_dir_all(secret.parent().expect("parent")).expect("mkdir");
+    let me = agent(&fx.b);
+    let ask = |method: &str, route: &str, path: &str| {
+        let (params, body) = if method == "GET" {
+            ([("path".to_string(), path.to_string())].into(), String::new())
+        } else {
+            (HashMap::new(), json!({ "path": path, "for": "owner" }).to_string())
+        };
+        let r = super::routes::handle(method, route, &params, body.as_bytes(), &me);
+        (r.status.to_string(), r.body)
+    };
+    for (method, route) in [("GET", super::agent_live::RENDER), ("POST", super::agent_live::OPEN_FOR)] {
+        for path in [secret.to_string_lossy().into_owned(), fx.a.root.join("notes/plan.md").to_string_lossy().into_owned()] {
+            let existed = std::path::Path::new(&path).exists();
+            std::fs::write(&path, "x\n").expect("the file");
+            let there = ask(method, route, &path);
+            std::fs::remove_file(&path).expect("remove it");
+            let gone = ask(method, route, &path);
+            if existed {
+                std::fs::write(&path, "# plan\n").expect("put it back");
+            }
+            assert_eq!(there, gone, "{route} {path}: the same whether it exists");
+            assert!(there.0.starts_with("403") && there.1.contains(super::agent_live::OTHER_WORKSPACE), "{route} {path}: {there:?}");
+        }
+    }
+}
+
+/// Render and open-for through a symlinked prefix into
+/// a CONNECTED workspace (a spelling the request alone can't place) are
+/// refused as another workspace's before anything about the file is read:
+/// an ordinary file, one over the size cap, a folder and a missing path all
+/// answer word for word the same (no metadata, deny scan, size or kind).
+#[cfg(unix)]
+#[test]
+fn render_and_open_for_through_a_symlink_never_read_the_file() {
+    let fx = Fx::new();
+    connect(&fx.a.id, &fx.b.id);
+    let link = fx._scratch.path().join("link-to-a");
+    std::os::unix::fs::symlink(&fx.a.root, &link).expect("a symlink to the workspace");
+    let me = agent(&fx.b);
+    let ask = |method: &str, route: &str, path: &str| {
+        let (params, body) = if method == "GET" {
+            ([("path".to_string(), path.to_string())].into(), String::new())
+        } else {
+            (HashMap::new(), json!({ "path": path, "for": "owner" }).to_string())
+        };
+        let r = super::routes::handle(method, route, &params, body.as_bytes(), &me);
+        (r.status.to_string(), r.body)
+    };
+    let big = "x".repeat((40 << 20) + 1);
+    type Make = Box<dyn Fn(&std::path::Path)>;
+    let kinds: Vec<(&str, Make, Make)> = vec![
+        ("notes/view.md", Box::new(|p: &std::path::Path| std::fs::write(p, "# v\n").expect("file")), Box::new(|p: &std::path::Path| std::fs::remove_file(p).expect("rm"))),
+        ("notes/big.md", Box::new(move |p: &std::path::Path| std::fs::write(p, &big).expect("big")), Box::new(|p: &std::path::Path| std::fs::remove_file(p).expect("rm"))),
+        ("notes/a-folder", Box::new(|p: &std::path::Path| std::fs::create_dir_all(p).expect("dir")), Box::new(|p: &std::path::Path| std::fs::remove_dir_all(p).expect("rm"))),
+        ("notes/creds.txt", Box::new(|p: &std::path::Path| std::fs::write(p, concat!("aws_secret_access_key = AKIA", "ABCDEFGHIJKLMNOP\n")).expect("creds")), Box::new(|p: &std::path::Path| std::fs::remove_file(p).expect("rm"))),
+    ];
+    for (method, route) in [("GET", super::agent_live::RENDER), ("POST", super::agent_live::OPEN_FOR)] {
+        for (rel, make, unmake) in &kinds {
+            let real = fx.a.root.join(rel);
+            let spelled = link.join(rel).to_string_lossy().into_owned();
+            make(&real);
+            let there = ask(method, route, &spelled);
+            unmake(&real);
+            let gone = ask(method, route, &spelled);
+            assert_eq!(there, gone, "{route} {rel}: the same whether it exists, and whatever it is");
+            assert!(there.0.starts_with("403") && there.1.contains(super::agent_live::OTHER_WORKSPACE), "{route} {rel}: {there:?}");
+        }
+    }
 }

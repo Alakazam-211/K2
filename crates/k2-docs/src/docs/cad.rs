@@ -527,6 +527,9 @@ fn list_param(input: &Input<'_>, k: &str) -> Option<Vec<String>> {
 /// One sheet of a set: resolved, its core and the read right checked as
 /// for every docs route, then read at its current version.
 fn sheet(rt: &Arc<super::Runtime>, caller: &DocCaller, ws: Option<&str>, path: &str) -> Result<(Target, VersionId, Opened), CliResponse> {
+    if let Some(r) = routes::early_refusal(caller, ws, path) {
+        return Err(r);
+    }
     let t = target::resolve(ws, path, caller.default_workspace()).map_err(|r| refusal(r.status, r.code, r.message))?;
     if let Some(r) = precheck(&t) {
         return Err(r);
@@ -567,6 +570,9 @@ pub(super) fn av_route(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
     // The configuration: a workspace file the caller may read, read as it
     // is on disk (it isn't opened as a doc).
     let config = {
+        if let Some(r) = routes::early_refusal(caller, ws.as_deref(), &config_path) {
+            return r;
+        }
         let t = match target::resolve(ws.as_deref(), &config_path, caller.default_workspace()) {
             Ok(t) => t,
             Err(r) => return refusal(r.status, r.code, r.message),

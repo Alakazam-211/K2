@@ -681,7 +681,22 @@ pub fn share_rel(root: &str, raw: &str, must_exist: bool) -> Result<(String, boo
 /// allowed doc. `default_workspace` is the caller's own project id (agents),
 /// used when `workspace` is empty.
 pub fn resolve(workspace: Option<&str>, path: &str, default_workspace: Option<&str>) -> Result<Target, Refusal> {
-    let t = resolve_any(workspace, path, default_workspace)?;
+    resolve_checked(workspace, path, default_workspace, false)
+}
+
+/// [`resolve`] for an agent's own-workspace verbs (agent live docs: render,
+/// open-for): a file of any other workspace is `403 other_workspace`, said
+/// before anything about the file is read (its metadata, the deny scan, its
+/// size or kind), and a missing one there answers the same.
+pub fn resolve_own(workspace: Option<&str>, path: &str, own: &str) -> Result<Target, Refusal> {
+    resolve_checked(workspace, path, Some(own), true)
+}
+
+/// The code [`resolve_own`] refuses another workspace's file with.
+pub const OTHER_WORKSPACE: &str = "other_workspace";
+
+fn resolve_checked(workspace: Option<&str>, path: &str, default_workspace: Option<&str>, own_only: bool) -> Result<Target, Refusal> {
+    let t = resolve_any(workspace, path, default_workspace, own_only)?;
     let meta = std::fs::metadata(&t.abs).map_err(|_| Refusal::not_found("file_not_found", format!("no file {path}")))?;
     if is_board_file(&t.rel) {
         return Err(Refusal::board_file(&t.rel));
@@ -704,7 +719,7 @@ pub fn resolve_board(workspace: Option<&str>, path: &str, default_workspace: Opt
     if !is_board_file(path.trim()) {
         return Err(Refusal::bad("not_a_board_file", format!("{} isn't a .k5board file", path.trim())));
     }
-    let t = resolve_any(workspace, path, default_workspace)?;
+    let t = resolve_any(workspace, path, default_workspace, false)?;
     // A symlink named .k5board may point at anything: the file it reaches decides.
     if !is_board_file(&t.rel) {
         return Err(Refusal::bad("not_a_board_file", format!("{path} isn't a .k5board file")));
@@ -777,7 +792,47 @@ pub(crate) fn nested_refusal(rel: &str, inner: &str) -> Refusal {
     Refusal::declined("nested_workspace", format!("{rel} is in workspace {label}, inside this one: only {label} shares its files"))
 }
 
-fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&str>) -> Result<Target, Refusal> {
+/// The backstop of `cross_gate::before_disk`, once the path is placed on
+/// disk (a spelling the request alone couldn't place: another letter
+/// case, a symlinked prefix): an agent (`own`) reaching another
+/// workspace's file is refused here, before the file's metadata, the deny
+/// scan or its size are read: not connected, or a path no share reaches
+/// as a missing file (`missing`). `named`: the workspace as the caller
+/// named it, for the words.
+fn cross_backstop(own: Option<&str>, named: Option<&str>, project_id: &str, root: &Path, abs: &Path, missing: impl Fn() -> Refusal) -> Result<(), Refusal> {
+    let Some(own) = own.filter(|o| *o != project_id) else { return Ok(()) };
+    if !k2_core::connections::are_local_peers(own, project_id) {
+        let shown = named.map(str::trim).filter(|w| !w.is_empty()).unwrap_or(project_id);
+        return Err(Refusal { status: "403 Forbidden", code: "not_connected", message: super::cross_gate::not_connected_hint(shown) });
+    }
+    let rel = abs.strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    if super::shares::never_shared(&rel) {
+        return Err(missing());
+    }
+    Ok(())
+}
+
+/// For a path that doesn't exist: the workspace holding its nearest
+/// existing folder, that workspace's root, and the rest of the path
+/// below that root (lexical past the folder).
+fn nearest_placed(link: &Path) -> Option<(String, PathBuf, PathBuf)> {
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut at = link;
+    loop {
+        if let Ok(dir) = dunce::canonicalize(at) {
+            let (id, root) = workspace_holding(&dir).ok()?;
+            let mut rest = dir.strip_prefix(&root).ok()?.to_path_buf();
+            for t in tail.iter().rev() {
+                rest.push(t);
+            }
+            return Some((id, root, rest));
+        }
+        tail.push(at.file_name()?.to_os_string());
+        at = at.parent()?;
+    }
+}
+
+fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&str>, own_only: bool) -> Result<Target, Refusal> {
     let path = path.trim();
     if path.is_empty() {
         return Err(Refusal::bad("bad_request", "path is required"));
@@ -796,11 +851,34 @@ fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&s
         }
     };
     let named = workspace.map(str::trim).filter(|w| !w.is_empty());
+    // `own_only`: another workspace's file, existing or not, is refused
+    // before anything about it is read.
+    let other = || Refusal {
+        status: "403 Forbidden",
+        code: OTHER_WORKSPACE,
+        message: format!("'{path}' isn't your workspace: an agent makes, opens and views live docs in its own workspace only"),
+    };
+    let not_own = |id: &str| own_only && default_workspace.is_some_and(|own| own != id);
     // dunce throughout, as the jail and `nested_owner`: `\\?\C:\…` and `C:\…`
     // do not share prefixes.
     let (project_id, root, link) = if absolute {
         let link = PathBuf::from(path);
-        let abs = dunce::canonicalize(&link).map_err(|_| missing())?;
+        let abs = match dunce::canonicalize(&link) {
+            Ok(abs) => abs,
+            Err(_) => {
+                // Missing: for an agent, the workspace its nearest existing
+                // folder is in answers first, so a missing file in another
+                // workspace answers as an existing one does (not connected
+                // either way; a path no share reaches, missing either way).
+                if let Some((id, root, rest)) = default_workspace.and_then(|_| nearest_placed(&link)) {
+                    if not_own(&id) {
+                        return Err(other());
+                    }
+                    cross_backstop(default_workspace, named, &id, &root, &root.join(rest), missing)?;
+                }
+                return Err(missing());
+            }
+        };
         let (id, root) = workspace_holding(&abs)?;
         (id, root, link)
     } else {
@@ -835,6 +913,11 @@ fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&s
         Some(inner) => inner,
         None => (project_id, root),
     };
+    // Before anything about the file itself is read.
+    if not_own(&project_id) {
+        return Err(other());
+    }
+    cross_backstop(default_workspace, named, &project_id, &root, &abs, missing)?;
     if absolute {
         if let Some(ws) = named {
             let (id, _) = workspace_by_token(ws)?;
@@ -864,6 +947,7 @@ mod tests {
     fn every_path_placed_in_a_workspace_is_canonicalized_one_way() {
         for (name, src) in [
             ("target.rs", include_str!("target.rs")),
+            ("cross_gate.rs", include_str!("cross_gate.rs")),
             ("agent_live.rs", include_str!("agent_live.rs")),
             ("export.rs", include_str!("export.rs")),
             ("carry.rs", include_str!("carry.rs")),

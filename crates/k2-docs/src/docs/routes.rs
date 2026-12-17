@@ -379,6 +379,15 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
     // The target first, then its core, then the runtime (MC-5): with every
     // core off the runtime never starts, and a call says core_off, not
     // "still starting".
+    // Another workspace's file: not connected, or a path no share reaches,
+    // is answered from the request before any file metadata or content is
+    // read.
+    if let Some(r) = early_refusal(caller, input.str("workspace").as_deref(), &input.str("path").unwrap_or_default()) {
+        if path == super::export::EXPORT {
+            super::export::audit_early_refusal(None, &caller.pid(), &input, &r);
+        }
+        return r;
+    }
     let target = match target::resolve(input.str("workspace").as_deref(), &input.str("path").unwrap_or_default(), caller.default_workspace()) {
         Ok(t) => t,
         Err(r) => {
@@ -697,6 +706,20 @@ pub(crate) fn rights_or_refusal(
     rights_uncapped(caller, t, workspace_param, store).map(|r| super::cad_read_only::cap(&t.rel, super::blend_read_only::cap(&t.rel, r)))
 }
 
+/// `403 not_connected`: `shown` (the workspace as the caller named it) is
+/// no comms connection of the caller's (taught as `connections add`).
+pub(crate) fn not_connected(shown: &str) -> CliResponse {
+    refusal("403 Forbidden", "not_connected", super::cross_gate::not_connected_hint(shown))
+}
+
+/// [`super::cross_gate::before_disk`] as a response, or `None` to go on.
+pub(crate) fn early_refusal(caller: &DocCaller, workspace: Option<&str>, path: &str) -> Option<CliResponse> {
+    super::cross_gate::before_disk(caller, workspace, path).map(|e| match e {
+        super::cross_gate::Early::NotConnected(shown) => not_connected(&shown),
+        super::cross_gate::Early::Missing(r) => target_refusal(r),
+    })
+}
+
 fn rights_uncapped(
     caller: &DocCaller,
     t: &Target,
@@ -709,13 +732,7 @@ fn rights_uncapped(
             Ok(r) => r,
             Err(CrossRefusal::NotConnected) => {
                 let shown = workspace_param.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&t.project_id);
-                let shown = if shown.is_empty() { "<workspace>" } else { shown };
-                let hint = format!(
-                    "'{shown}' is not a local connection — add it with \
-                     `{CLI_NAME} connections add {shown}` (or ask your human: Settings → \
-                     Workspaces / Agents → <workspace> → Connections). Same-workspace is always allowed."
-                );
-                return Err(refusal("403 Forbidden", "not_connected", hint));
+                return Err(not_connected(shown));
             }
             // A secret path through a share: as if there were no such
             // file (the same answer as a missing one, and no card to ask).

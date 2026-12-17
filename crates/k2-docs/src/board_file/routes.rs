@@ -258,10 +258,22 @@ impl Input<'_> {
     }
 
     fn target(&self, caller: &DocCaller) -> Result<Target, CliResponse> {
+        early(caller, self.str("workspace").as_deref(), &self.str("path").unwrap_or_default())?;
         target::resolve_board(self.str("workspace").as_deref(), &self.str("path").unwrap_or_default(), caller.default_workspace()).map_err(|r| match r.code {
             "file_not_found" => refusal("404 Not Found", "not_found", r.message),
             _ => refusal(r.status, r.code, r.message),
         })
+    }
+}
+
+/// Another workspace's board: not connected, or a path no share reaches,
+/// answered before the disk is read, as the docs routes do
+/// (`docs::cross_gate`); a missing board's own shape (`404 not_found`).
+fn early(caller: &DocCaller, workspace: Option<&str>, path: &str) -> Result<(), CliResponse> {
+    match crate::docs::cross_gate::before_disk(caller, workspace, path) {
+        None => Ok(()),
+        Some(crate::docs::cross_gate::Early::NotConnected(shown)) => Err(crate::docs::routes::not_connected(&shown)),
+        Some(crate::docs::cross_gate::Early::Missing(r)) => Err(refusal("404 Not Found", "not_found", r.message)),
     }
 }
 
@@ -727,6 +739,7 @@ fn merge(input: &Input, caller: &DocCaller) -> Result<CliResponse, CliResponse> 
     need_edit(rights(caller, &t, input.str("workspace").as_deref())?)?;
     let side = |k: &str| -> Result<Target, CliResponse> {
         let p = input.str(k).ok_or_else(|| bad(format!("{k} is required: a .k5board file")))?;
+        early(caller, input.str("workspace").as_deref(), &p)?;
         let s = target::resolve_board(input.str("workspace").as_deref(), &p, caller.default_workspace()).map_err(|r| match r.code {
             "file_not_found" => refusal("404 Not Found", "not_found", r.message),
             _ => refusal(r.status, r.code, r.message),

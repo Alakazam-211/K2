@@ -70,6 +70,7 @@ pub mod claims;
 pub mod conflicts;
 pub mod core_hooks;
 pub mod cores;
+pub mod cross_gate;
 pub mod export;
 pub mod export_worker;
 pub mod host;

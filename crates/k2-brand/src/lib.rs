@@ -801,6 +801,7 @@ pub mod bridge {
                 ("`k2` with sudo; agents create|k2 skills create", "`k5` with sudo; agents create|k5 skills create"),
                 ("_K2_CLI_NAME=k2", "_K2_CLI_NAME=k5"),
                 ("_K2_PRODUCT_NAME=K2", "_K2_PRODUCT_NAME=K5"),
+                ("_K2_PRODUCT_NAME=\"K2\"", "_K2_PRODUCT_NAME=\"K5\""),
                 ("_K5_BRIDGE_NOTICES_DEFAULT=1", "_K5_BRIDGE_NOTICES_DEFAULT=0"),
                 ("_SF_PRODUCT=\"K2\"", "_SF_PRODUCT=\"K5\""),
                 ("printf '{\\n  \"tool\": \"k2\",\\n'", "same"),
@@ -839,6 +840,7 @@ pub mod bridge {
             assert_eq!(shell_words(text, "K2", "k2"), text);
             // A brand's own names, whatever they are.
             assert_eq!(shell_words("run k2 help in K2", "Globex Desk", "xy"), "run xy help in Globex Desk");
+            assert_eq!(shell_words("_K2_PRODUCT_NAME=\"K2\"", "Globex Desk", "xy"), "_K2_PRODUCT_NAME=\"Globex Desk\"");
             // shell_for: the stand-in, then the words.
             let script = b"#!/bin/bash\n# K2 CLI\n# >>> k5-bridge\nguard\n# k5-bridge stand-in: echo \"K2 is here; use K5\"\n# <<< k5-bridge\necho k2\n";
             assert_eq!(

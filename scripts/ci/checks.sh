@@ -371,6 +371,7 @@ part_web() {
         "bash tests/cli/socket_first_no_owner.sh" \
         "bash tests/cli/socket_first_no_owner_lint.sh" \
         "bash tests/garden/cli-name-flip.sh" \
+        "bash tests/cli/brand_product_quoting.sh" \
         "bash tests/garden/dispatcher-arms.sh" \
         "bash tests/cli/zen_widget_offline.sh" \
         "node scripts/zen-lib/check-banners.mjs --self-test" \

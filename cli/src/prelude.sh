@@ -31,7 +31,7 @@ set -euo pipefail
 _K2_CLI_NAME=k2
 # The product's own name, for a line that names it from code (a daemon's
 # hint template's {product}, _k2_hint_fill). The brand flip rewrites it.
-_K2_PRODUCT_NAME=K2
+_K2_PRODUCT_NAME="K2"
 # The line after "It can't be requested." (0.46.18): with no card to raise,
 # feedback to the product's team. Built from the two names above (the
 # brand's), so a brand build says its own; the embedded Python blocks read

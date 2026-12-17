@@ -619,8 +619,8 @@ mod tests {
     /// A box paired under its full name (`alice.k2.dev`) with no names list
     /// yet, a peer saved by its bare label and a notice owed to it: the
     /// sweep settles the zone of the box's own name, so when the k2.dev
-    /// list arrives the peer is still `pb` (dialed as `pb.k2.dev`), never
-    /// written as `pb.k5.dev` from a guessed first zone (Astra, M3 at
+    /// list arrives the peer is still `peerb` (dialed as `peerb.k2.dev`),
+    /// never written as `peerb.k5.dev` from a guessed first zone (Astra, M3 at
     /// 2bc1625143).
     #[test]
     fn a_full_local_name_never_qualifies_a_bare_recipient_with_the_build_zone() {
@@ -632,7 +632,7 @@ mod tests {
             names::reset_for_test();
             let peer = keypair();
             let mut store = PeerStore::default();
-            let f = pin_trusted(&mut store, peer.public_key_pem(), "pb");
+            let f = pin_trusted(&mut store, peer.public_key_pem(), "peerb");
             store.save().expect("save");
             // The name announced before: the sweep owes the peer a notice.
             notice::observe_and_issue(&PeerAddress::new("alice-old.k2.dev", ""), &store, Utc::now()).expect("baseline");
@@ -658,8 +658,8 @@ mod tests {
                 sweep_with_send(&mut send).expect("the pass with the list");
             }
             let saved = PeerStore::load().expect("load").get(&f).expect("peer").subdomain.clone();
-            assert_ne!(saved, "pb.k5.dev", "the bare recipient was qualified with the build's zone");
-            assert_eq!(saved, "pb");
+            assert_ne!(saved, "peerb.k5.dev", "the bare recipient was qualified with the build's zone");
+            assert_eq!(saved, "peerb");
             assert_eq!(
                 std::fs::read_to_string(k2_core::federation::label_zone::marker_path()).expect("marker").trim(),
                 "k2.dev",
@@ -669,7 +669,7 @@ mod tests {
             assert_eq!(rows[&f].target.subdomain, "alice.k2.dev");
             assert!(!dialed.is_empty(), "the owed notice was handed to the transport");
             if !k2_core::airgap::enabled() {
-                assert!(dialed.iter().all(|u| u == "https://pb.k2.dev"), "dialed in the box's zone: {dialed:?}");
+                assert!(dialed.iter().all(|u| u == "https://peerb.k2.dev"), "dialed in the box's zone: {dialed:?}");
             }
             names::reset_for_test();
         });

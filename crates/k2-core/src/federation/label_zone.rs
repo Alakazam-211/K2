@@ -166,7 +166,13 @@ pub fn settle_now() -> Result<Settled, String> {
     if must_wait(needs_names_list(&cfg), crate::tunnel::names::current().is_some()) {
         return Ok(Settled::Waiting);
     }
-    match super::dial::known_peer_label_zone_with(&cfg) {
+    // Past `must_wait`, a box whose zone depends on its list holds one, so
+    // the zone is known. Test builds read the zone from the list a test
+    // holds (`dial::hold_names_for_test`), not the box's: with none held
+    // there, the zone they read for a held box list.
+    let zone = super::dial::known_peer_label_zone_with(&cfg)
+        .or_else(|| crate::tunnel::names::current().map(|_| super::dial::peer_label_zone()));
+    match zone {
         Some(zone) => settle(&zone),
         None => Ok(Settled::Waiting),
     }

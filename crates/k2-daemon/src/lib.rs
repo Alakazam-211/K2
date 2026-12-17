@@ -423,6 +423,7 @@ pub mod spawn_steps;
 /// Plan 4b v6: a Claude started with the bypass pair that stops at start
 /// is told on its Thread.
 pub mod start_exit_notice;
+pub mod start_env;
 // The daemon's own stdout/stderr log files rotate at 50 MB (3 kept).
 pub mod stderr_log;
 pub mod cell_uds;

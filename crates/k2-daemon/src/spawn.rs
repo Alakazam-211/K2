@@ -265,6 +265,7 @@ fn spawn_agent_session_v2_with_inner(
     // bare-`<project_id>` slot. Default falls through to the
     // project_id-derived canonical key.
     let canonical_key = canonical_key_for_request(&req);
+    let trust_home = trust_home(&req);
 
     // Idempotency: if a session is already registered under the
     // canonical key AND its child PID is alive AND its program matches
@@ -293,7 +294,7 @@ fn spawn_agent_session_v2_with_inner(
                 &existing.args,
                 &req.env,
                 &live_cwd,
-                req.env.get("HOME").map(String::as_str),
+                trust_home.as_deref(),
                 req.project_id.as_deref(),
                 "spawn",
             ) {
@@ -377,7 +378,7 @@ fn spawn_agent_session_v2_with_inner(
         req.args.as_deref().unwrap_or(&[]),
         &req.env,
         &req.cwd,
-        req.env.get("HOME").map(String::as_str),
+        trust_home.as_deref(),
         req.project_id.as_deref(),
         "spawn",
     ) {
@@ -432,15 +433,12 @@ fn spawn_agent_session_v2_with_inner(
     // and stores `program: Option<String>` (vs legacy `command`),
     // but the wire shape is otherwise identical.
     let session_id = SessionId::new();
-    let mut env = req.env.clone();
     let mut spawn_args = req.args.clone().unwrap_or_default();
     // k2-ptyd S3 (PRD §7.5 meta): what a restarted daemon needs to adopt
     // this session. Identity only (P72).
     let mut ptyd_meta = serde_json::Map::new();
     // Agent Isolation M1 (set with the passport below).
     let spawn_isolation;
-    // The part of the environment a person set.
-    let owner_env;
     // The session's workspace: the one its caller names, else the one whose
     // folder it starts in, exactly. One value for the whole spawn: the
     // passport is made from it and Claude's bypass consent is read by it
@@ -451,6 +449,12 @@ fn spawn_agent_session_v2_with_inner(
         let conn = db.lock();
         k2_core::workspace::agent_identity::resolve_project_id(&conn, &req.cwd).unwrap_or_default()
     });
+    // The part of the environment a person set. A preset an
+    // agent chose is never the owner's (`agent_runtime_choice`): its vault
+    // references need a grant.
+    let owner_env = crate::agent_runtime_choice::owner_env(&workspace_uuid, req.env_owner_set, &req.env);
+    let mut env = req.env.clone();
+    let left_out = crate::start_env::keep_out_for(&mut env, &owner_env, !req.env_owner_set, &workspace_uuid, &req.cwd);
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — real passport at every agent spawn
     // path (wake / heartbeat / canonical / agents launch). Same seam as
@@ -478,9 +482,6 @@ fn spawn_agent_session_v2_with_inner(
         let mut iso = crate::agent_isolation::for_spawn(&session_id, &workspace_uuid, &req.cwd, true, minted);
         // K2 vault (KV19): this session's file/env secrets. References in
         // owner-set env resolve as the owner's; others need a grant (R8).
-        // Steward M1: a preset an agent chose is never the owner's
-        // (`agent_runtime_choice`): its references need a grant.
-        owner_env = crate::agent_runtime_choice::owner_env(&workspace_uuid, req.env_owner_set, &req.env);
         let refs_from = crate::vault::spawn::SpawnRefs { owner_env: owner_env.clone(), ..Default::default() };
         let delivered = crate::vault::spawn::materialize(&mut env, &workspace_uuid, &session_id.to_string(), false, &refs_from);
         // As v2_spawn (secrets-view review V2): the fence opens the folder
@@ -711,8 +712,11 @@ fn spawn_agent_session_v2_with_inner(
         // uid was allocated → nothing to free.
         None,
         // Plan 4b v6: the workspace whose accept put the pair on, if one did.
-        consent.then_some(workspace_uuid),
+        consent.then_some(workspace_uuid.clone()),
     );
+    if !left_out.is_empty() {
+        log_debug!("[agent-start] {canonical_key}: {}", crate::start_env::left_out_words(&left_out, !req.env_owner_set));
+    }
 
     // Drain any pending-live signals queued for this canonical key
     // so they become input to the fresh session. Awareness bus
@@ -741,6 +745,14 @@ fn spawn_agent_session_v2_with_inner(
         reused: false,
         launch_prompt_attached: attached,
     })
+}
+
+/// The HOME the folder-trust grant is written for, when it isn't the
+/// daemon's: the start's own, and for a fenced agent only one a person set.
+fn trust_home(req: &SpawnWorkspaceSessionRequest) -> Option<String> {
+    let home = req.env.get("HOME")?;
+    let fenced = req.project_id.as_deref().is_some_and(crate::agent_isolation::is_fenced);
+    (req.env_owner_set || !fenced).then(|| home.clone())
 }
 
 #[cfg(test)]

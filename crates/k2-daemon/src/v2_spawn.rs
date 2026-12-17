@@ -1647,8 +1647,21 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     // The workspace this session's passport names: one value, for the
     // passport and everything below that asks whose session this is.
     let workspace_uuid = scoped_principal_workspace(&req.agent_name, &req.cwd);
-    // The part of the environment a person set.
-    let mut owner_env;
+    // The part of the environment a person set (R8): the request's owner
+    // part plus the canonical preset's env (an Owner/Admin row), the latter
+    // only when a person chose the preset
+    // (`agent_runtime_choice`). Other vault references need a grant.
+    let mut owner_env = req.owner_env.clone();
+    if let Some(resolved_env) = canonical_resolved.as_ref().and_then(|r| r.env.as_ref()).filter(|_| crate::agent_runtime_choice::owner_chose(&workspace_uuid)) {
+        for (k, v) in resolved_env {
+            owner_env.insert(k.clone(), v.clone());
+        }
+    }
+    let left_out = if matches!(cfg.sandbox, k2_core::terminal::SandboxSpec::Passthrough) {
+        crate::start_env::keep_out_for(&mut cfg.env, &owner_env, false, &workspace_uuid, &req.cwd)
+    } else {
+        Vec::new()
+    };
     steps.step("session lookup and argv");
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — per-cell scoped passport + UDS.
@@ -1718,18 +1731,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         );
         // K2 vault (KV19): this session's file/env secrets (env only in a
         // sandboxed cell).
-        // R8: owner-set env = the request's owner part plus the canonical
-        // preset's env (an Owner/Admin row); other references need a grant.
         steps.step("token mint");
-        owner_env = req.owner_env.clone();
-        // Steward M1: the canonical preset's env is the owner's only when a
-        // person chose it (`agent_runtime_choice`).
-        let preset_is_owners = crate::agent_runtime_choice::owner_chose(&workspace_uuid);
-        if let Some(resolved_env) = canonical_resolved.as_ref().and_then(|r| r.env.as_ref()).filter(|_| preset_is_owners) {
-            for (k, v) in resolved_env {
-                owner_env.insert(k.clone(), v.clone());
-            }
-        }
         let refs_from = crate::vault::spawn::SpawnRefs {
             owner_env: owner_env.clone(),
             others_are_data: req.env_refs_are_data,
@@ -2224,6 +2226,10 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         per_session_uid,
         bypass_workspace,
     );
+
+    if !left_out.is_empty() {
+        log_debug!("[agent-start] {}: {}", req.agent_name, crate::start_env::left_out_words(&left_out, false));
+    }
 
     // Drain any pending-live signals that were queued while this
     // agent was offline so they become input to the fresh session.

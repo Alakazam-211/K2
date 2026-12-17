@@ -422,7 +422,16 @@ except ValueError:
         late "K2 $v: the terminal never showed what was written: $(cli k2 terminal read "$tid" --lines 20 2>&1 | tail -5)"; tid=""
     fi
     # Threads live in a store of their own (k2-threads.redb), which the
-    # running daemon holds open.
+    # running daemon holds open. A workspace has a Thread once its agent's
+    # chat is pinned: the row K2 writes then, since no agent runs here.
+    python3 - "$H/.k2/k2.db" "$created" <<'PY6'
+import json, sqlite3, sys, uuid
+db, created = sys.argv[1:]
+pid = json.JSONDecoder().raw_decode(created[created.find("{"):])[0]["projectId"]
+c = sqlite3.connect(db, timeout=15)
+c.execute("INSERT INTO workspace_sessions (id, project_id, session_id) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET session_id = excluded.session_id", (str(uuid.uuid4()), pid, str(uuid.uuid4())))
+c.commit()
+PY6
     CWD="$ws1" cli k2 thread ws-one "thread made on K2 $v" >"$S/th.out" 2>&1 || { cat "$S/th.out" >&2; fail "K2 $v: thread"; }
     has "K2 $v: thread" "$(CWD="$ws1" cli k2 thread ws-one 2>&1)" "thread made on K2 $v"
     check_data() { # check_data <who> <want reminder>...

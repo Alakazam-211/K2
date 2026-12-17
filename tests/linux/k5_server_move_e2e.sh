@@ -1084,9 +1084,9 @@ k5 daemon install --back-to-k2 "$B" --dry-run
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "DRY RUN" || fail "back dry run: $rc $err"
 # Too little free disk space: refused before anything is written, with both
 # numbers, the state of the server and the command to run again.
-echo $((100 * 1048576)) >"$ROOT/test-free-bytes"
+echo $((20 * 1048576)) >"$ROOT/test-free-bytes"
 refused "--back-to-k2 with too little free disk space" "There isn't enough free disk space to go back. Nothing was changed." --back-to-k2 "$B"
-for want in "MB needed, 100 MB free. Free at least" "  running: K5 $VER" "  a restart of this computer starts K5" "sudo apt-get clean" "Then run this again: sudo $K5CLI daemon install --back-to-k2 $B"; do
+for want in "MB needed, 20 MB free. Free at least" "  running: K5 $VER" "  a restart of this computer starts K5" "sudo apt-get clean" "Then run this again: sudo $K5CLI daemon install --back-to-k2 $B"; do
     printf '%s' "$err" | grep -qF -- "$want" || fail "the move back's free-space refusal lacks '$want':
 $err"
 done

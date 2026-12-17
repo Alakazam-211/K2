@@ -14,10 +14,11 @@
 //!   answers `too_large`, a 400 that says to ask for a `--region`, fewer
 //!   `--layers` or a smaller `--max-px` (a 4096 px drawing is about 400 KB).
 //!
-//! The pack's refusals map one to one: `Bad{code,message}` (400, exit 2),
-//! `Unreadable{message}` (422, exit 4); its `Unsupported{message}` is ours
-//! `Unsupported` for a format it doesn't draw, else `Unreadable` with its
-//! message (a binary DXF).
+//! The pack's refusals map one to one: `Bad{code,message}` (400, exit 2:
+//! `bad_region`, `bad_max_px`, `too_large`, ...), `Unreadable{message}`
+//! (422 `unreadable`, exit 4); its `Unsupported{message}` is ours
+//! `Unsupported` for a format it doesn't draw, else `UnsupportedFile` with
+//! its message (a binary DXF: 422 `unsupported`, exit 4, since 0.47.6).
 //!
 //! With the `cad-hooks` feature (on by default since 0.47.6) this compiles
 //! against the vendored pack and is listed in `BUILT_IN`, and the tests
@@ -128,7 +129,7 @@ fn error_of(e: pack::HookError, asked: Option<RenderFormat>) -> HookError {
         pack::HookError::Bad { code, message } => HookError::Bad { code, message },
         pack::HookError::Unreadable { message } => HookError::Unreadable { message },
         pack::HookError::Unsupported { .. } if asked.is_some_and(|f| !CAD.render_formats().contains(&f)) => HookError::Unsupported,
-        pack::HookError::Unsupported { message } => HookError::Unreadable { message },
+        pack::HookError::Unsupported { message } => HookError::UnsupportedFile { message },
     }
 }
 
@@ -254,8 +255,8 @@ mod tests {
         assert_eq!(error_of(bad, None), HookError::Bad { code: "name_taken".into(), message: "m".into() });
         assert_eq!(error_of(pack::HookError::Unreadable { message: "m".into() }, None), HookError::Unreadable { message: "m".into() });
         let uns = || pack::HookError::Unsupported { message: "binary DXF".into() };
-        assert_eq!(error_of(uns(), Some(RenderFormat::Png)), HookError::Unreadable { message: "binary DXF".into() }, "a file it can't draw, PNG");
-        assert_eq!(error_of(uns(), Some(RenderFormat::Svg)), HookError::Unreadable { message: "binary DXF".into() }, "a file it can't draw, SVG");
-        assert_eq!(error_of(uns(), None), HookError::Unreadable { message: "binary DXF".into() });
+        assert_eq!(error_of(uns(), Some(RenderFormat::Png)), HookError::UnsupportedFile { message: "binary DXF".into() }, "a file it can't draw, PNG");
+        assert_eq!(error_of(uns(), Some(RenderFormat::Svg)), HookError::UnsupportedFile { message: "binary DXF".into() }, "a file it can't draw, SVG");
+        assert_eq!(error_of(uns(), None), HookError::UnsupportedFile { message: "binary DXF".into() });
     }
 }

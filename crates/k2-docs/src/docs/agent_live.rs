@@ -171,11 +171,12 @@ fn options_of(body: &Value) -> Result<BTreeMap<String, String>, CliResponse> {
     }
 }
 
-fn hook_refusal(e: HookError, what: &str) -> CliResponse {
+pub(super) fn hook_refusal(e: HookError, what: &str) -> CliResponse {
     match e {
         HookError::Unsupported => routes::with_exit(refusal("422 Unprocessable Entity", "no_hook", format!("this core has no {what}")), exit::NOT_FOUND),
         HookError::Bad { code, message } => routes::with_exit(refusal("400 Bad Request", &code, message), exit::USAGE),
         HookError::Unreadable { message } => routes::with_exit(refusal("422 Unprocessable Entity", "unreadable", message), exit::NOT_FOUND),
+        HookError::UnsupportedFile { message } => routes::with_exit(refusal("422 Unprocessable Entity", "unsupported", message), exit::NOT_FOUND),
     }
 }
 

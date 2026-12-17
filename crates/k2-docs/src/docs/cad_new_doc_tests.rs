@@ -81,3 +81,49 @@ fn doc_new_dxf_makes_a_drawing_that_opens_as_a_live_cad_doc() {
     assert!(core_hooks::check_rendered(&svg).is_ok());
     super::cores::tests::all_off();
 }
+
+/// `k5 doc view x.dxf --out view.png|view.svg [--region box:…] [--layers …]
+/// [--max-px N]`: the render hook `/cli/docs/render` asks for, in a plain
+/// build, draws PNG and SVG from the pack's own drawing, and its refusals
+/// reach the caller by name, as the route answers them (`hook_refusal`):
+/// bad_region, bad_max_px and too_large (400, exit 2), unreadable and
+/// unsupported (a binary DXF; 422, exit 4).
+#[test]
+fn doc_view_dxf_draws_png_and_svg_and_names_its_refusals() {
+    let hook = core_hooks::for_path("plan.dxf").expect("the CAD core's hooks in a default build");
+    assert!(hook.renders());
+    assert_eq!(hook.render_formats(), &[RenderFormat::Png, RenderFormat::Svg]);
+    let opts: BTreeMap<String, String> = [("layers".to_string(), "WALLS:1".to_string())].into();
+    let doc = hook.empty_doc(&EmptyDocOpts { ext: "dxf".into(), name: "plan.dxf".into(), options: opts }).expect("a drawing");
+    let view = |format: RenderFormat, region: Option<&str>, max_px: u32| RenderOpts {
+        format,
+        region: region.map(str::to_string),
+        layers: vec!["WALLS".into()],
+        max_px,
+        version: 3,
+    };
+    let png = hook.render(&doc, &view(RenderFormat::Png, None, core_hooks::DEFAULT_MAX_PX)).expect("a PNG");
+    assert!(matches!(&png, Rendered::Png(b) if b.starts_with(b"\x89PNG\r\n\x1a\n")), "a real PNG");
+    assert!(core_hooks::check_rendered(&png).is_ok());
+    assert_eq!(png, hook.render(&doc, &view(RenderFormat::Png, None, core_hooks::DEFAULT_MAX_PX)).expect("again"), "deterministic");
+    let svg = hook.render(&doc, &view(RenderFormat::Svg, Some("box:0,0,100,50"), 800)).expect("an SVG of a region");
+    assert!(matches!(&svg, Rendered::Svg(s) if s.trim_start().starts_with("<svg")), "{svg:?}");
+    assert!(core_hooks::check_rendered(&svg).is_ok());
+
+    let named = |e: core_hooks::HookError| {
+        let r = super::agent_live::hook_refusal(e, "renderer");
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+        (r.status, v["error"]["code"].as_str().expect("a code").to_string(), v["error"]["exit"].as_u64().expect("an exit"))
+    };
+    let err = |o: RenderOpts, bytes: &[u8]| hook.render(bytes, &o).expect_err("refused");
+    assert_eq!(named(err(view(RenderFormat::Svg, Some("page 3"), 800), &doc)), ("400 Bad Request", "bad_region".into(), 2));
+    assert_eq!(named(err(view(RenderFormat::Svg, Some("box:5,5,1,1"), 800), &doc)), ("400 Bad Request", "bad_region".into(), 2), "min below max");
+    assert_eq!(named(err(view(RenderFormat::Png, None, core_hooks::MAX_PX + 1), &doc)), ("400 Bad Request", "bad_max_px".into(), 2));
+    assert_eq!(named(err(view(RenderFormat::Svg, None, 800), b"not a drawing at all")), ("422 Unprocessable Entity", "unreadable".into(), 4));
+    let binary = b"AutoCAD Binary DXF\r\n\x1a\x00\x00\x00\x00\x00";
+    assert_eq!(named(err(view(RenderFormat::Png, None, 800), binary)), ("422 Unprocessable Entity", "unsupported".into(), 4), "a binary DXF");
+    // too_large: the pack's code, passed through by name (the cap itself is
+    // core_hooks/cad.rs's past_the_cap_is_a_clear_too_large).
+    let big = core_hooks::HookError::Bad { code: "too_large".into(), message: "m".into() };
+    assert_eq!(named(big), ("400 Bad Request", "too_large".into(), 2));
+}

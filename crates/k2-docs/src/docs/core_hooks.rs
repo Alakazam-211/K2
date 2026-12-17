@@ -99,6 +99,9 @@ pub enum HookError {
     Bad { code: String, message: String },
     /// The doc's bytes don't read: `422`, exit 4.
     Unreadable { message: String },
+    /// The bytes are a kind of the file type the core doesn't draw (a
+    /// binary DXF): `422 unsupported`, exit 4 (0.47.6).
+    UnsupportedFile { message: String },
 }
 
 /// One core's hooks.

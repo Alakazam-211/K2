@@ -68,7 +68,7 @@
 //!   logic. Wake and proactive ensure converge on the same code.
 
 use k2_core::log_debug;
-use k2_core::workspace::launch_profile::{resolve_cwd, LaunchProfile};
+use k2_core::workspace::launch_profile::{resolve_cwd, resolve_cwd_inside, LaunchProfile};
 
 use crate::spawn::{spawn_agent_session_v2_blocking, SpawnWorkspaceSessionRequest};
 
@@ -319,9 +319,7 @@ pub fn launch_request_for(
     profile: &LaunchProfile,
 ) -> SpawnWorkspaceSessionRequest {
     let project_root = std::path::Path::new(project_path);
-    let cwd = resolve_cwd(project_root, profile.cwd.as_deref())
-        .to_string_lossy()
-        .into_owned();
+    let cwd = start_folder(workspace_id, project_root, profile).to_string_lossy().into_owned();
     SpawnWorkspaceSessionRequest {
         agent_name: agent.to_string(),
         project_id: Some(workspace_id.to_string()),
@@ -344,6 +342,19 @@ pub fn launch_request_for(
         launch_prompt: None,
         label: None,
     }
+}
+
+/// The folder a launch profile starts in. A fenced agent starts inside its
+/// project: a `cwd:` that leads anywhere else is not used, and it starts in
+/// the project folder.
+fn start_folder(workspace_id: &str, project_root: &std::path::Path, profile: &LaunchProfile) -> std::path::PathBuf {
+    if !crate::agent_isolation::is_fenced(workspace_id) {
+        return resolve_cwd(project_root, profile.cwd.as_deref());
+    }
+    resolve_cwd_inside(project_root, profile.cwd.as_deref()).unwrap_or_else(|why| {
+        log_debug!("[daemon/canonical] {}: the role file's cwd is not used ({why}); this agent's folder fence is on, so it starts in its project folder", project_root.display());
+        project_root.to_path_buf()
+    })
 }
 
 /// `projects.id` lookup by `projects.path`. Returns None when the

@@ -256,6 +256,21 @@ pub fn resolve_cwd(project_root: &Path, cwd: Option<&str>) -> PathBuf {
     }
 }
 
+/// [`resolve_cwd`] for an agent that starts inside its project only (its
+/// folder fence is on): the folder where it really is, every link followed.
+/// `Err`: it isn't a folder inside the project.
+pub fn resolve_cwd_inside(project_root: &Path, cwd: Option<&str>) -> Result<PathBuf, String> {
+    let dir = resolve_cwd(project_root, cwd);
+    if cwd.is_none() {
+        return Ok(dir);
+    }
+    let real = |p: &Path| dunce::canonicalize(p).ok().filter(|p| p.is_dir());
+    match (real(project_root), real(&dir)) {
+        (Some(root), Some(d)) if d.starts_with(&root) => Ok(d),
+        _ => Err(format!("{} isn't a folder inside this project", dir.display())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,5 +550,24 @@ coordination_level: chatty
             config.is_none(),
             "lowercase agent.md should NOT be loaded when AGENT.md is absent"
         );
+    }
+
+    /// A start kept inside its project: a relative folder, also one behind a
+    /// link that stays inside; never the home, another folder, or a link out.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_kept_inside_its_project_resolves_inside_it() {
+        let project = fs::canonicalize(scratch_project()).unwrap();
+        let outside = fs::canonicalize(scratch_project()).unwrap();
+        fs::create_dir_all(project.join("app/web")).unwrap();
+        std::os::unix::fs::symlink(project.join("app"), project.join("in")).unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("out")).unwrap();
+        for (cwd, want) in [(None, ""), (Some("."), ""), (Some("app/web"), "app/web"), (Some("in/web"), "app/web"), (Some("app/../app"), "app")] {
+            assert_eq!(resolve_cwd_inside(&project, cwd), Ok(project.join(want).components().collect()), "{cwd:?}");
+        }
+        let up = outside.to_string_lossy().into_owned();
+        for cwd in ["~", "~/x", "..", "out", "app/../..", "missing", up.as_str()] {
+            assert!(resolve_cwd_inside(&project, Some(cwd)).is_err(), "{cwd}");
+        }
     }
 }

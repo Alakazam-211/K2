@@ -10,12 +10,11 @@
 //!
 //! Registered at daemon startup via `register_all()`.
 
-use k2_core::workspace::launch_profile::{resolve_cwd, LaunchProfile};
 use k2_core::awareness::{AgentAddress, AgentSignal, InjectProvider, WakeProvider};
 use k2_core::log_debug;
 
 use crate::session_lookup;
-use crate::spawn::{spawn_agent_session_v2_blocking, SpawnWorkspaceSessionRequest};
+use crate::spawn::spawn_agent_session_v2_blocking;
 
 /// Looks up the target agent's session handle across BOTH the
 /// legacy `session_map` (Kessel-T0) and `v2_session_map`
@@ -221,7 +220,7 @@ fn try_auto_launch(agent: &str, signal: &AgentSignal) -> Result<(), String> {
     // builds the canonical key. Both this auto-launch path and the
     // /cli/agents/launch path now feed the helper the same shape,
     // so they converge on a single slot per (workspace, agent).
-    let req = launch_request_for(agent, workspace_id, &project_path, &profile);
+    let req = crate::canonical_session::launch_request_for(agent, workspace_id, &project_path, &profile);
     let outcome = spawn_agent_session_v2_blocking(req)
         .map_err(|e| format!("spawn failed: {e}"))?;
 
@@ -268,44 +267,6 @@ fn lookup_project_path(workspace_id: &str) -> Option<String> {
         |row| row.get::<_, String>(0),
     )
     .ok()
-}
-
-/// Turn a `LaunchProfile` + project root into a `SpawnWorkspaceSessionRequest`.
-/// Applies defaults for every field the profile leaves unset
-/// (matching `POST /cli/sessions/spawn`'s defaults for consistency
-/// with the explicit-spawn path).
-fn launch_request_for(
-    agent: &str,
-    workspace_id: &str,
-    project_path: &str,
-    profile: &LaunchProfile,
-) -> SpawnWorkspaceSessionRequest {
-    let project_root = std::path::Path::new(project_path);
-    let cwd = resolve_cwd(project_root, profile.cwd.as_deref())
-        .to_string_lossy()
-        .into_owned();
-
-    SpawnWorkspaceSessionRequest {
-        agent_name: agent.to_string(),
-        project_id: Some(workspace_id.to_string()),
-        cwd,
-        command: profile.command.clone(),
-        args: profile.args.clone(),
-        cols: profile.cols.unwrap_or(80),
-        rows: profile.rows.unwrap_or(24),
-        canonical_key: None,
-        // W2: profile env (AGENT.md launch-block env or the resolved
-        // preset's migration-0070 env). Values never logged.
-        env: profile
-            .env
-            .clone()
-            .map(|m| m.into_iter().collect())
-            .unwrap_or_default(),
-        // an AGENT.md launch block isn't owner-set; a preset's env is (R8)
-        env_owner_set: profile.env_owner_set,
-        launch_prompt: None,
-        label: None,
-    }
 }
 
 /// Register both providers on the k2-core ambient singletons.

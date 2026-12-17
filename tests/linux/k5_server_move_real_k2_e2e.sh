@@ -616,10 +616,12 @@ $err"
     ! restore "$B" || fail "K2 $v: the restore script follows a link"
     no_restore "a link in db/" "leak.db isn't a plain file"
     rm "$B/db/leak.db"
-    cp "$B/db/skin.db" "$B/db/..%skin.db"
+    # A copy that would be written outside ~/.k2: the script takes every name
+    # in db/ that isn't hidden, so this one starts with a folder's.
+    cp "$B/db/skin.db" "$B/db/vault%..%..%x.db"
     ! restore "$B" || fail "K2 $v: the restore script takes a name with .. in it"
     no_restore "a name with .. in it" "has .. in its name"
-    rm "$B/db/..%skin.db"
+    rm "$B/db/vault%..%..%x.db"
     # A daemon it can't read isn't taken for K2's.
     chmod 0111 "$H/.local/bin/k2-daemon"
     ! restore "$B" || fail "K2 $v: the restore script takes a daemon it can't read"
@@ -665,6 +667,7 @@ sys.exit(0 if before and len(new) == 1 and new[0] > max(before) and not lost els
 PY4
     ls "$H"/k2-before-restore-*/k2.db "$H"/k2-before-restore-*/k2-threads.redb >/dev/null || fail "K2 $v: the replaced databases weren't kept"
     n="$(dbs_sound)" || fail "K2 $v (restored): a database fails integrity_check"
+    [ ! -e "$H/x.db" ] && [ ! -e "$H/.k2/x.db" ] || fail "K2 $v: the restore script wrote outside its folders"
     ok "K2 $v: the guide's restore script puts every copy back; the real K2 has what was there at the move, nothing since, and a new Thread post keeps the old lines"
 
     # Stop this server before the next.

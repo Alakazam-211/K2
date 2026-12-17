@@ -213,9 +213,11 @@ fn empty_pair_err() -> String {
 /// on a K5 box that kept its k2.dev names) is its bare label, which `dial`
 /// builds back under that zone. A name in our other zone keeps it
 /// (`x.k2.dev` on a K5 box in k5.dev, `x.k5.dev` on one in k2.dev: each is
-/// dialed as it is).
+/// dialed as it is). While this box can't know the zone bare labels mean
+/// (`dial::known_peer_label_zone`: paired under a bare label, no names
+/// list yet) a full name is kept in full, never made bare against a
+/// guessed zone.
 fn normalize_connect_label(raw: &str) -> String {
-    let suffix = dial::peer_label_suffix();
     let mut n = raw.trim().to_lowercase();
     for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {
         let doubled = format!("{z}{z}");
@@ -223,6 +225,10 @@ fn normalize_connect_label(raw: &str) -> String {
             n.truncate(n.len() - z.len());
         }
     }
+    let Some(zone) = dial::known_peer_label_zone() else {
+        return n;
+    };
+    let suffix = format!(".{zone}");
     n.strip_suffix(suffix.as_str()).unwrap_or(&n).to_string()
 }
 

@@ -226,13 +226,77 @@ const K2_ZONE: &str = crate::hosts::FIRST_ZONE;
 /// names are under (`tunnel::names::box_platform_zone`), so a K5 box that
 /// took over a K2 install and kept its k2.dev names reads the bare labels
 /// K2 saved as k2.dev boxes (`rosita` is `rosita.k2.dev`, never
-/// `rosita.k5.dev`); with no list held, or a list in k5.dev, the build's
-/// zone. A brand that isn't ours: its box zone, as before. A peer saved
-/// by a full name or a base URL never reads this. The list held now,
-/// with the stored list loaded first when none has been in this process
-/// yet (a daemon start, before the first relay refresh).
+/// `rosita.k5.dev`). With no list held: the zone of the box's own full
+/// name when it is paired under one (`alice.k2.dev`:
+/// [`own_name_zone_of`]); else, a box paired under a bare label, which
+/// can't know its zone before its list ([`known_peer_label_zone`] is
+/// `None`), and an unnamed box: the build's zone. A brand that isn't
+/// ours: its box zone, as before. A peer saved by a full name or a base
+/// URL never reads this. The list held now, with the stored list loaded
+/// first when none has been in this process yet (a daemon start, before
+/// the first relay refresh).
+///
+/// Only for dialing and matching. Anything that writes a bare label's
+/// zone down (`label_zone::settle`, a pairing that strips the zone, a
+/// saved connection's host) asks [`known_peer_label_zone`] and never
+/// writes the build's zone as a guess.
 pub fn peer_label_zone() -> String {
-    peer_label_zone_in(held_names().as_ref())
+    known_peer_label_zone().unwrap_or_else(|| peer_label_zone_in(None))
+}
+
+/// [`peer_label_zone`] when it is known: `None` while this box is paired
+/// under a bare label and holds no names list yet (a K2 box's first boot
+/// as K5: its names may be under k2.dev or k5.dev), or its `tunnel.json`
+/// can't be read. Always known in brand k2 and in a brand that isn't ours
+/// (one zone, whatever the list says).
+pub fn known_peer_label_zone() -> Option<String> {
+    let names = held_names();
+    let own = own_config().ok()?;
+    peer_label_zone_for(names.as_ref(), Some(&own))
+}
+
+/// [`known_peer_label_zone`] with `cfg` as this box's `tunnel.json` (the
+/// caller read it already: `label_zone::settle_now`).
+pub fn known_peer_label_zone_with(cfg: &crate::tunnel::config::TunnelConfig) -> Option<String> {
+    peer_label_zone_for(held_names().as_ref(), Some(cfg))
+}
+
+/// The rule of [`known_peer_label_zone`] over a held list (`names`) and
+/// this box's tunnel config (`own`; `None`: no config). A list rules;
+/// with none, the zone of the box's own full name ([`own_name_zone_of`]),
+/// else `None` for a paired bare label (`label_zone::needs_names_list`),
+/// else the build's zone.
+pub fn peer_label_zone_for(
+    names: Option<&crate::tunnel::names::Names>,
+    own: Option<&crate::tunnel::config::TunnelConfig>,
+) -> Option<String> {
+    if crate::hosts::PRIMARY_ZONE == K2_ZONE || crate::hosts::PLATFORM_ZONE.is_none() || names.is_some() {
+        return Some(peer_label_zone_in(names));
+    }
+    if let Some(zone) = own.and_then(own_name_zone_of) {
+        return Some(zone.to_string());
+    }
+    if own.is_some_and(super::label_zone::needs_names_list) {
+        return None;
+    }
+    Some(peer_label_zone_in(None))
+}
+
+/// The zone of this box's own Connect name when `cfg` stores it in full
+/// and is paired (`label_zone::is_paired_name`) and it is under one of
+/// our platform zones (`hosts::is_platform_zone`): `k2.dev` for
+/// `alice.k2.dev`. `None` for a bare label, an unpaired box, or a name
+/// under any other zone.
+pub fn own_name_zone_of(cfg: &crate::tunnel::config::TunnelConfig) -> Option<&'static str> {
+    if !super::label_zone::is_paired_name(cfg) {
+        return None;
+    }
+    let name = cfg.subdomain.trim();
+    if !name.contains('.') || crate::hosts::box_label_any_zone(name).is_none() {
+        return None;
+    }
+    let zone = crate::hosts::box_zone_suffix_of(name)?.trim_start_matches('.');
+    crate::hosts::is_platform_zone(zone).then_some(zone)
 }
 
 /// [`peer_label_zone`] for a given held list.
@@ -385,6 +449,35 @@ fn held_names() -> Option<crate::tunnel::names::Names> {
     box_names()
 }
 
+/// This box's `tunnel.json` as [`known_peer_label_zone`] reads it.
+#[cfg(not(any(test, feature = "test-util")))]
+fn own_config() -> Result<crate::tunnel::config::TunnelConfig, String> {
+    read_own_config()
+}
+
+/// This box's `tunnel.json` (without the token), read again only when
+/// the file changed (its path, size or modified time): bare labels are
+/// dialed and matched often, and the file seldom changes.
+fn read_own_config() -> Result<crate::tunnel::config::TunnelConfig, String> {
+    type Seen = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+    static CACHE: std::sync::Mutex<Option<(Seen, crate::tunnel::config::TunnelConfig)>> = std::sync::Mutex::new(None);
+    let path = crate::tunnel::config::config_path();
+    let seen: Seen = match std::fs::metadata(&path) {
+        Ok(m) => (path, m.len(), m.modified().ok()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(crate::tunnel::config::TunnelConfig::default()),
+        Err(e) => return Err(format!("stat {}: {e}", path.display())),
+    };
+    let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((was, cfg)) = cache.as_ref() {
+        if *was == seen && seen.2.is_some() {
+            return Ok(cfg.clone());
+        }
+    }
+    let cfg = crate::tunnel::config::load_without_token()?;
+    *cache = Some((seen, cfg.clone()));
+    Ok(cfg)
+}
+
 /// This box's names list, the stored one loaded first when none has been
 /// in this process yet: a bare label dialed at a daemon start (before the
 /// first relay refresh) reads the box's own zone, never the build's by
@@ -413,6 +506,44 @@ fn held_names() -> Option<crate::tunnel::names::Names> {
     HELD_NAMES_FOR_TEST
         .with(|n| n.borrow().clone())
         .or_else(|| SHARED_NAMES_FOR_TEST.lock().unwrap_or_else(|p| p.into_inner()).clone())
+}
+
+// Test builds never read the machine's real `tunnel.json` for the zone of
+// bare labels: an unnamed box (the build's zone) unless a test on this
+// thread reads its temp home's ([`read_own_config_for_test`]).
+#[cfg(any(test, feature = "test-util"))]
+thread_local! {
+    static READ_OWN_CONFIG_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(any(test, feature = "test-util"))]
+fn own_config() -> Result<crate::tunnel::config::TunnelConfig, String> {
+    if READ_OWN_CONFIG_FOR_TEST.with(|r| r.get()) {
+        read_own_config()
+    } else {
+        Ok(crate::tunnel::config::TunnelConfig::default())
+    }
+}
+
+/// While it lives, [`peer_label_zone`] on this thread reads the
+/// `tunnel.json` of the home in use, as a daemon does (tests, under a
+/// temp home).
+#[cfg(any(test, feature = "test-util"))]
+#[must_use = "the config is read only while the guard lives"]
+pub struct OwnConfigForTest(());
+
+#[cfg(any(test, feature = "test-util"))]
+impl Drop for OwnConfigForTest {
+    fn drop(&mut self) {
+        READ_OWN_CONFIG_FOR_TEST.with(|r| r.set(false));
+    }
+}
+
+/// [`OwnConfigForTest`] (tests).
+#[cfg(any(test, feature = "test-util"))]
+pub fn read_own_config_for_test() -> OwnConfigForTest {
+    READ_OWN_CONFIG_FOR_TEST.with(|r| r.set(true));
+    OwnConfigForTest(())
 }
 
 /// The k2.dev list ([`hold_k2_dev_names_for_test`]) held for every thread,
@@ -1129,6 +1260,102 @@ mod tests {
             assert_eq!(held.primary_zone, *other);
             if crate::hosts::PRIMARY_ZONE != K2_ZONE {
                 assert_eq!(peer_label_zone_in(Some(&held)), "k2.dev", "a bare label is under the kept k2.dev zone");
+            }
+            crate::tunnel::names::reset_for_test();
+        });
+    }
+
+    /// The zone bare labels mean with no list held: the zone of the box's
+    /// own full name when it is paired under one; unknown (`None`) for a
+    /// paired bare label in a brand where the list decides; the build's
+    /// zone for an unnamed or unpaired box. A list always rules.
+    #[test]
+    fn brand_rule_with_no_list_a_paired_full_name_gives_the_zone() {
+        use crate::tunnel::config::{TunnelConfig, TOKEN_HOME_VAULT};
+        let cfg = |sub: &str, token: &str| TunnelConfig { subdomain: sub.into(), token: token.into(), ..Default::default() };
+        let ours = crate::brand::IS_OURS;
+        assert_eq!(own_name_zone_of(&cfg("alice.k2.dev", "k2c_t")), ours.then_some("k2.dev"));
+        assert_eq!(own_name_zone_of(&cfg("Alice.K5.dev", "k2c_t")), ours.then_some("k5.dev"));
+        let vaulted = TunnelConfig { subdomain: "alice.k2.dev".into(), token_home: Some(TOKEN_HOME_VAULT.to_string()), ..Default::default() };
+        assert_eq!(own_name_zone_of(&vaulted), ours.then_some("k2.dev"), "a token kept in the vault is paired");
+        assert_eq!(own_name_zone_of(&cfg("alice.k2.dev", "")), None, "unpaired: no say");
+        assert_eq!(own_name_zone_of(&cfg("alice", "k2c_t")), None, "a bare label names no zone");
+        assert_eq!(own_name_zone_of(&cfg("alice.example.com", "k2c_t")), None, "not one of our zones");
+        assert_eq!(own_name_zone_of(&cfg("a.b.k2.dev", "k2c_t")), None, "not one label");
+
+        let list = names_for_test("zephyr", "k5.dev", &["k5.dev"]);
+        let full = cfg("alice.k2.dev", "k2c_t");
+        let bare = cfg("alice", "k2c_t");
+        let unnamed = TunnelConfig::default();
+        assert_eq!(peer_label_zone_for(Some(&list), Some(&full)), Some(peer_label_zone_in(Some(&list))), "a list rules");
+        assert_eq!(peer_label_zone_for(None, Some(&unnamed)), Some(crate::hosts::ZONE.to_string()));
+        assert_eq!(peer_label_zone_for(None, None), Some(crate::hosts::ZONE.to_string()));
+        assert_eq!(peer_label_zone_for(None, Some(&cfg("alice.k2.dev", ""))), Some(crate::hosts::ZONE.to_string()), "unpaired");
+        match crate::brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(peer_label_zone_for(None, Some(&full)), Some("k2.dev".into()));
+                assert_eq!(peer_label_zone_for(None, Some(&cfg("alice.k5.dev", "k2c_t"))), Some("k2.dev".into()), "brand k2: always k2.dev");
+                assert_eq!(peer_label_zone_for(None, Some(&bare)), Some("k2.dev".into()), "brand k2 never waits");
+            }
+            "k5" => {
+                assert_eq!(peer_label_zone_for(None, Some(&full)), Some("k2.dev".into()), "the box's own name, never the build's k5.dev");
+                assert_eq!(peer_label_zone_for(None, Some(&cfg("alice.k5.dev", "k2c_t"))), Some("k5.dev".into()));
+                assert_eq!(peer_label_zone_for(None, Some(&bare)), None, "a paired bare label: unknown until its list");
+            }
+            _ => {}
+        }
+    }
+
+    /// Astra's case on the dial side: a box paired as `alice.k2.dev` with
+    /// no list dials a bare peer `bob` at `bob.k2.dev`. A box paired under
+    /// a bare label with no list (brand k5) doesn't know the zone: a typed
+    /// full name is kept in full at pairing, and a saved connection never
+    /// moves to a bare label's guessed host.
+    #[test]
+    fn a_full_local_name_dials_bare_peers_in_its_zone_and_an_unknown_zone_writes_nothing() {
+        crate::tunnel::test_support::with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let _own = read_own_config_for_test();
+            let save = |sub: &str| {
+                crate::tunnel::config::save(&crate::tunnel::config::TunnelConfig {
+                    subdomain: sub.into(),
+                    token: "k2c_own".into(),
+                    ..Default::default()
+                })
+                .expect("tunnel.json")
+            };
+            save("alice.k2.dev");
+            if crate::brand::IS_OURS {
+                assert_eq!(known_peer_label_zone().as_deref(), Some("k2.dev"));
+                if !crate::airgap::enabled() {
+                    assert_eq!(resolve_peer_base_url("bob", ""), "https://bob.k2.dev", "never the build's zone");
+                }
+                let (sub, _) = crate::federation::pairing::normalize_pair_routing("bob.k2.dev", "").expect("pair");
+                assert_eq!(sub, "bob", "bare: it means k2.dev here");
+            }
+            // Paired under a bare label, no list yet.
+            save("alice");
+            let c = crate::db::isolated_test_connection();
+            c.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+            c.execute(
+                "INSERT INTO workspace_remote_connections (id, source_project_id, remote_addr, host, agent, peer_fingerprint) VALUES ('r1', 'p1', 'r1::bob.k2.dev', 'bob.k2.dev', 'r1', 'fp-b')",
+                [],
+            )
+            .unwrap();
+            let host = || -> String { c.query_row("SELECT host FROM workspace_remote_connections WHERE id = 'r1'", [], |r| r.get(0)).unwrap() };
+            if crate::hosts::PRIMARY_ZONE != K2_ZONE && crate::brand::IS_OURS {
+                assert_eq!(known_peer_label_zone(), None, "unknown until the list");
+                let (sub, _) = crate::federation::pairing::normalize_pair_routing("bob.k5.dev", "").expect("pair");
+                assert_eq!(sub, "bob.k5.dev", "kept in full, never made bare against a guess");
+                assert_eq!(crate::federation::label_zone::repoint_remote_connections(&c, "fp-b", "bob.k2.dev", "bob2").unwrap(), 0);
+                assert_eq!(host(), "bob.k2.dev", "no guessed host written");
+                // The list arrives: the zone is known again.
+                let _list = hold_k2_dev_names_for_test();
+                assert_eq!(known_peer_label_zone().as_deref(), Some("k2.dev"));
+                assert_eq!(crate::federation::label_zone::repoint_remote_connections(&c, "fp-b", "bob.k2.dev", "bob2").unwrap(), 1);
+                assert_eq!(host(), "bob2.k2.dev");
+            } else {
+                assert!(known_peer_label_zone().is_some(), "one zone: always known");
             }
             crate::tunnel::names::reset_for_test();
         });

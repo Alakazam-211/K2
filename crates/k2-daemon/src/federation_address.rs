@@ -642,9 +642,11 @@ mod tests {
                 ..Default::default()
             };
             k2_core::tunnel::config::save(&cfg).expect("tunnel.json");
-            let mut sends = 0;
-            let mut send = |_: &FederationPeer, _: &[u8]| {
-                sends += 1;
+            // Dials read this home's tunnel.json, as the daemon does.
+            let _own = k2_core::federation::dial::read_own_config_for_test();
+            let mut dialed = Vec::new();
+            let mut send = |p: &FederationPeer, _: &[u8]| {
+                dialed.push(k2_core::federation::dial::resolve_peer_base_url(&p.subdomain, &p.base_url));
                 SendResult::Transport("not sent in tests".into())
             };
             sweep_with_send(&mut send).expect("the first pass");
@@ -665,7 +667,10 @@ mod tests {
             );
             let rows = notice::rows().expect("rows");
             assert_eq!(rows[&f].target.subdomain, "alice.k2.dev");
-            assert!(sends >= 1, "the owed notice was handed to the transport");
+            assert!(!dialed.is_empty(), "the owed notice was handed to the transport");
+            if !k2_core::airgap::enabled() {
+                assert!(dialed.iter().all(|u| u == "https://pb.k2.dev"), "dialed in the box's zone: {dialed:?}");
+            }
             names::reset_for_test();
         });
     }

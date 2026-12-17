@@ -151,8 +151,13 @@ pub fn needs_names_list(cfg: &crate::tunnel::config::TunnelConfig) -> bool {
     is_paired_name(cfg) && !cfg.subdomain.trim().contains('.')
 }
 
-/// [`settle`] with this box's zone now (`dial::peer_label_zone`), or
-/// [`Settled::Waiting`] while [`must_wait`] says so.
+/// [`settle`] with this box's zone now, or [`Settled::Waiting`] while
+/// [`must_wait`] says so or the zone isn't known
+/// (`dial::known_peer_label_zone`). The zone is never the build's as a
+/// guess: a box paired under its full name (`alice.k2.dev`) with no list
+/// yet records that name's zone (Astra, M3 at 2bc1625143: it recorded the
+/// build's, k5.dev, and the k2.dev list then spelled its bare peers
+/// `<label>.k5.dev`).
 pub fn settle_now() -> Result<Settled, String> {
     crate::tunnel::names::ensure_loaded();
     // A config that can't be read is an error (the caller defers), never
@@ -161,7 +166,10 @@ pub fn settle_now() -> Result<Settled, String> {
     if must_wait(needs_names_list(&cfg), crate::tunnel::names::current().is_some()) {
         return Ok(Settled::Waiting);
     }
-    settle(&super::dial::peer_label_zone())
+    match super::dial::known_peer_label_zone_with(&cfg) {
+        Some(zone) => settle(&zone),
+        None => Ok(Settled::Waiting),
+    }
 }
 
 /// A paired peer moved its name (`previous` to `new`, its signed address
@@ -174,7 +182,14 @@ pub fn settle_now() -> Result<Settled, String> {
 /// peer can't claim another server's unbound rows over two notices. All in
 /// one savepoint. Returns how many rows moved; a row whose new address
 /// another row already holds is left as it was.
+///
+/// A bare new label while this box can't know the zone bare labels mean
+/// (`dial::known_peer_label_zone`) moves nothing: its host would be a
+/// guess, and the rows keep the host they have.
 pub fn repoint_remote_connections(conn: &rusqlite::Connection, fingerprint: &str, previous: &str, new: &str) -> Result<usize, String> {
+    if super::dial::is_connect_subdomain_label(new) && super::dial::known_peer_label_zone().is_none() {
+        return Ok(0);
+    }
     let new_host = crate::connections::normalize_remote_host(&super::address_notice::dial_host_of(new));
     if new_host.is_empty() || previous.trim().is_empty() {
         return Ok(0);

@@ -363,18 +363,30 @@ pub fn finish_held(conn: &Connection, id: &str, why: &str, landed: crate::msg_ho
 }
 
 /// Boot: a row that says held at a prompt while no text is kept for it has
-/// nobody left to finish it; its outcome is that it failed. Returns how many.
+/// nobody left to finish it; its outcome is that it failed. A Postal
+/// message's text is kept in its stored file, not the journal: while that
+/// file is there its row is left as it is. Returns how many failed.
 pub fn fail_held_without_text(conn: &Connection) -> rusqlite::Result<usize> {
-    conn.execute(
-        "UPDATE msg_deliveries SET state = ?1, reason = ?2, finished_at_ms = ?3 \
-         WHERE state = ?4 AND id NOT IN (SELECT id FROM delivery_journal)",
-        params![
-            State::Failed.as_str(),
-            concat!(product_name!(), " restarted before the prompt was answered; send it again if it still matters"),
-            now_ms(),
-            State::HeldAtPrompt.as_str(),
-        ],
-    )
+    let held: Vec<(String, String)> = conn
+        .prepare("SELECT id, via FROM msg_deliveries WHERE state = ?1 AND id NOT IN (SELECT id FROM delivery_journal)")?
+        .query_map(params![State::HeldAtPrompt.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut failed = 0;
+    for (id, via) in held {
+        if via == "postal" && crate::postal::files::has_inbound(&id) {
+            continue;
+        }
+        failed += conn.execute(
+            "UPDATE msg_deliveries SET state = ?1, reason = ?2, finished_at_ms = ?3 WHERE id = ?4",
+            params![
+                State::Failed.as_str(),
+                concat!(product_name!(), " restarted before the prompt was answered; send it again if it still matters"),
+                now_ms(),
+                id,
+            ],
+        )?;
+    }
+    Ok(failed)
 }
 
 /// Did this message end in the recipient's inbox instead of the terminal?
@@ -389,6 +401,25 @@ pub fn is_held(d: &Delivery) -> bool {
             d.state.as_deref().and_then(parse_state),
             Some(State::HeldAtPrompt | State::HeldInPane | State::WaitingInTurn)
         )
+}
+
+/// The reason of a [`State::Refused`] row whose message still waits: the
+/// agent's raw CLI is open, so the pane handed it back.
+pub const RAW_CLI_OPEN: &str = "the raw CLI is open";
+
+/// Must this message be left alone? Held ([`is_held`]), refused only
+/// because the raw CLI is open ([`RAW_CLI_OPEN`]), or in a state this
+/// version doesn't know: whoever wrote that state still has the message, so
+/// nothing here types it, files it, expires it or lets its id go. A
+/// delivered message, and a row with no state, are not.
+pub fn is_held_or_unknown(d: &Delivery) -> bool {
+    let Some(state) = d.state.as_deref().filter(|_| !d.delivered) else { return false };
+    match parse_state(state) {
+        Some(State::HeldAtPrompt | State::HeldInPane | State::WaitingInTurn) => true,
+        Some(State::Refused) => d.reason.as_deref() == Some(RAW_CLI_OPEN),
+        Some(_) => false,
+        None => true,
+    }
 }
 
 /// Which side of a workspace's messages [`list`] returns.
@@ -780,6 +811,58 @@ mod tests {
             );
             assert_eq!(parse_state(bad), None, "{bad}");
         }
+    }
+
+    /// Every state: held ones and an unknown one are left alone, a refusal
+    /// only when the raw CLI is open, and never a delivered row or one with
+    /// no state.
+    #[test]
+    fn a_held_or_unknown_row_is_left_alone() {
+        let row = |state: Option<&str>, reason: Option<&str>, delivered: bool| Delivery {
+            state: state.map(str::to_string),
+            reason: reason.map(str::to_string),
+            delivered,
+            ..Default::default()
+        };
+        let all = [
+            State::Pending,
+            State::TypedIn,
+            State::TypedInBusy,
+            State::Failed,
+            State::SentRemote,
+            State::QueuedRemote,
+            State::DeclinedRemote,
+            State::HeldInPane,
+            State::WaitingInTurn,
+            State::Accepted,
+            State::Refused,
+            State::HeldAtPrompt,
+        ];
+        for st in all {
+            // Exhaustive: a new state has to be placed here.
+            let (plain, raw_open) = match st {
+                State::HeldAtPrompt | State::HeldInPane | State::WaitingInTurn => (true, true),
+                State::Refused => (false, true),
+                State::Pending
+                | State::TypedIn
+                | State::TypedInBusy
+                | State::Failed
+                | State::SentRemote
+                | State::QueuedRemote
+                | State::DeclinedRemote
+                | State::Accepted => (false, false),
+            };
+            let s = Some(st.as_str());
+            assert_eq!(is_held_or_unknown(&row(s, None, false)), plain, "{s:?}, no reason");
+            assert_eq!(is_held_or_unknown(&row(s, Some("not now"), false)), plain, "{s:?}, another reason");
+            assert_eq!(is_held_or_unknown(&row(s, Some("the raw CLI is open"), false)), raw_open, "{s:?}, the raw CLI is open");
+            assert!(!is_held_or_unknown(&row(s, Some("the raw CLI is open"), true)), "{s:?}, delivered");
+        }
+        for unknown in ["failed_unsent", "landed", "some_later_state", ""] {
+            assert!(is_held_or_unknown(&row(Some(unknown), None, false)), "{unknown:?}");
+            assert!(!is_held_or_unknown(&row(Some(unknown), None, true)), "{unknown:?}, delivered");
+        }
+        assert!(!is_held_or_unknown(&row(None, None, false)) && !is_held_or_unknown(&row(None, None, true)), "no state");
     }
 
     /// `k2 msg log`'s rows: in, out, a message to itself, the other side

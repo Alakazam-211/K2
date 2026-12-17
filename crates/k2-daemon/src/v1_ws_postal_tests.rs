@@ -216,3 +216,62 @@ fn the_record_dedupes_a_knock_send_once_forgot() {
     assert_eq!(fresh.body_sha256.as_deref(), Some(k2_core::hire::deliveries::body_sha256("hello").as_str()));
     assert_eq!(fresh.sender_address.as_deref(), Some("scout::initech.postal.bot"));
 }
+
+/// A knock for a message that is held, or in a state this version doesn't
+/// know, is a duplicate in flight: nothing is delivered and the record,
+/// its Postal message id included, stays as it was.
+fn a_knock_leaves_alone(state: &str, reason: Option<&str>) {
+    let (slug, path) = workspace(true);
+    let k = key(&k2_core::postal::link_label(&slug));
+    let V1Principal::Api(p) = &k else { unreachable!() };
+    let actor = format!("api-key:{}", p.id);
+    let msg_id = format!("01M{}", uuid::Uuid::new_v4().simple().to_string()[..23].to_uppercase());
+    let id = k2_core::hire::deliveries::new_id();
+    let row = || {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::hire::deliveries::get(&conn, &id).expect("the row")
+    };
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let held = k2_core::hire::deliveries::Delivery {
+            id: id.clone(),
+            via: "api-key".into(),
+            actor: Some(actor.clone()),
+            target: path.clone(),
+            postal_msg_id: Some(msg_id.clone()),
+            ..Default::default()
+        };
+        k2_core::hire::deliveries::record(&conn, &held).expect("record");
+        conn.pragma_update(None, "ignore_check_constraints", true).expect("check off");
+        let r = conn.execute("UPDATE msg_deliveries SET state = ?2, reason = ?3 WHERE id = ?1", rusqlite::params![id, state, reason]);
+        conn.pragma_update(None, "ignore_check_constraints", false).expect("check on");
+        assert_eq!(r.expect("set the state"), 1);
+    }
+    let before = row();
+    let (s, v) = knock(&k, &slug, postal("hello", Some(&msg_id)));
+    assert_eq!(s, "200 OK", "{state}: {v}");
+    assert_eq!((v["duplicate"].as_bool(), v["inFlight"].as_bool(), v["delivered"].as_bool()), (Some(true), Some(true), Some(false)), "{state}: {v}");
+    assert_eq!((v["state"].as_str(), v["deliveryId"].as_str()), (Some(state), Some(id.as_str())), "{v}");
+    let after = row();
+    assert_eq!(after.postal_msg_id.as_deref(), Some(msg_id.as_str()), "{state}: the id is kept");
+    assert_eq!(after, before, "{state}: the record is untouched");
+    assert_eq!(rows_by(&actor), 1, "{state}: nothing delivered again");
+}
+
+#[test]
+fn a_knock_for_a_held_message_keeps_its_id() {
+    a_knock_leaves_alone("held_in_pane", None);
+    a_knock_leaves_alone("waiting_in_turn", None);
+}
+
+#[test]
+fn a_knock_for_a_message_refused_because_the_raw_cli_is_open_keeps_its_id() {
+    a_knock_leaves_alone("refused", Some("the raw CLI is open"));
+}
+
+#[test]
+fn a_knock_for_a_message_in_an_unknown_state_keeps_its_id() {
+    a_knock_leaves_alone("some_later_state", None);
+}

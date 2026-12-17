@@ -118,9 +118,9 @@ fn already_delivered(postal_msg_id: &str, address: &str) -> Option<CliResponse> 
     let db = k2_core::db::shared();
     let conn = db.lock();
     let d = k2_core::hire::deliveries::by_postal_msg_id(&conn, postal_msg_id)?;
-    // Held while a prompt is open on the agent's screen, or in its inbox:
+    // Held, in a state this version doesn't know, or in the agent's inbox:
     // it has arrived once already, so the same message is a duplicate.
-    let held = k2_core::hire::deliveries::is_held(&d);
+    let held = k2_core::hire::deliveries::is_held_or_unknown(&d);
     if !d.delivered && !held && !k2_core::hire::deliveries::in_inbox(&d) {
         k2_core::hire::deliveries::release_postal_msg_id(&conn, &d.id);
         return None;

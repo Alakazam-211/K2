@@ -19,6 +19,11 @@
 //! 5. `notify` lands it (terminal by default, waking the agent; inbox; a
 //!    person's Thread), on the agent's delivery lane, and never types a
 //!    message twice: it marks the terminal try in the record first.
+//!
+//! A message whose record says it is held, or in a state this version
+//! doesn't know, is left alone: nothing is typed or put in the inbox, its
+//! record isn't touched, and its stored file is kept and looked at again
+//! every [`HELD_RETRY_SECS`], however often that takes.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -40,6 +45,8 @@ pub const MAX_MESSAGE: usize = 256 * 1024;
 /// Messages one friend may land per hour before the rest go quietly to
 /// the inbox (§7).
 pub const PER_FRIEND_HOUR: usize = 60;
+/// How long a held message is left before it is looked at again.
+const HELD_RETRY_SECS: i64 = 60;
 /// Most pages one pull walks.
 const MAX_PAGES: usize = 50;
 
@@ -312,9 +319,14 @@ pub fn deliver(
 
 // ---------------------------------------------------------------- notify
 
-fn landed_of(delivery_id: &str) -> (Landed, bool) {
+/// Where it landed so far, whether it is delivered, and whether it must be
+/// left alone (`deliveries::is_held_or_unknown`).
+fn landed_of(delivery_id: &str) -> (Landed, bool, bool) {
     db(|c| k2_core::hire::deliveries::get(c, delivery_id))
-        .map(|d| (d.landed.as_deref().and_then(|l| serde_json::from_str(l).ok()).unwrap_or_default(), d.delivered))
+        .map(|d| {
+            let held = k2_core::hire::deliveries::is_held_or_unknown(&d);
+            (d.landed.as_deref().and_then(|l| serde_json::from_str(l).ok()).unwrap_or_default(), d.delivered, held)
+        })
         .unwrap_or_default()
 }
 
@@ -353,17 +365,30 @@ pub fn land_waiting() {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notified {
     Done,
-    /// Waiting for the agent (busy) to type the pointer.
+    /// Tried again later: the agent is busy (the pointer still waits), or
+    /// the message is held.
     Later,
 }
 
 /// The SDK's `notify`, K2's side: land a stored message where its plan
 /// says, once each, then drop its inbound file.
 pub fn notify(i: &Inbound) -> Notified {
-    let (mut l, delivered) = landed_of(&i.delivery_id);
+    let (mut l, delivered, held) = landed_of(&i.delivery_id);
     if delivered {
         files::remove_inbound(&i.delivery_id);
         return Notified::Done;
+    }
+    if held {
+        if i.tries == 0 {
+            k2_core::log_debug!("[postal] {}: held, or in a state this version doesn't know; left alone, its stored file kept", i.delivery_id);
+        }
+        let mut later = i.clone();
+        later.tries = later.tries.saturating_add(1);
+        later.next_at = super::pairing::now() + HELD_RETRY_SECS;
+        if let Err(e) = files::save_inbound(&later) {
+            k2_core::log_debug!("[postal] {}: {e}", i.delivery_id);
+        }
+        return Notified::Later;
     }
     let Some(ws) = crate::postal_routes::ws_of_id(&i.workspace_id) else {
         // The workspace is gone: the stored file is all that's left.

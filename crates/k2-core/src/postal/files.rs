@@ -167,6 +167,12 @@ pub fn remove_inbound(delivery_id: &str) {
     }
 }
 
+/// Is this delivery's inbound file still there? A folder that can't be
+/// looked into counts as yes: a message is never given up on a guess.
+pub fn has_inbound(delivery_id: &str) -> bool {
+    safe_name(delivery_id) && inbound_root().join(format!("{delivery_id}.json")).try_exists().unwrap_or(true)
+}
+
 pub fn inbound() -> Vec<Inbound> {
     read_all::<Inbound>(&inbound_root()).into_iter().map(|(_, i)| i).collect()
 }

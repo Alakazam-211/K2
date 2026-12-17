@@ -274,3 +274,144 @@ fn a_friend_past_its_hourly_cap_is_counted_out() {
     assert!(!under_rate(&h, "p::bcd.postal.bot", 2_000));
     assert!(under_rate(&h, "p::bcd.postal.bot", 1_000 + 3_600 + PER_FRIEND_HOUR as i64), "an hour later it counts again");
 }
+
+/// A stored message as a restart finds it: its delivery row in `state`
+/// (any string, the column's check set aside) with `reason`, and its
+/// inbound file, planned for the terminal and the inbox.
+fn stored(b: &Box1, state: &str, reason: Option<&str>) -> Inbound {
+    let delivery_id = k2_core::hire::deliveries::new_id();
+    let message_id = k2_core::postal::new_id();
+    let from = "alice::bravo.postal.bot";
+    let plan = Plan { targets: vec![Target::Terminal, Target::Inbox { pointer: true }], wake: false, adjusted: vec![] };
+    let workspace_id = db(|c| {
+        let ws = store::handle(c, &b.handle_id).expect("the handle").workspace_id;
+        let row = k2_core::hire::deliveries::Delivery {
+            id: delivery_id.clone(),
+            via: "postal".into(),
+            target_workspace_id: Some(ws.clone()),
+            target: b.ws_path.to_string_lossy().into_owned(),
+            postal_msg_id: Some(message_id.clone()),
+            sender_address: Some(from.into()),
+            landed: Some(serde_json::to_string(&Landed { plan: Some(plan.clone()), ..Landed::default() }).unwrap()),
+            ..Default::default()
+        };
+        k2_core::hire::deliveries::record(c, &row).expect("the row");
+        ws
+    });
+    set_state(&delivery_id, state, reason);
+    let i = Inbound {
+        delivery_id,
+        message_id,
+        workspace_id,
+        to: b.scout_addr.clone(),
+        from: from.into(),
+        badge: "p_0123456789abcdef0123".into(),
+        content_type: "text/plain; charset=utf-8".into(),
+        body_b64: Inbound::encode_body(b"HELD-BODY-41c2"),
+        files: vec![],
+        held: false,
+        plan,
+        tries: 0,
+        next_at: 0,
+    };
+    files::save_inbound(&i).expect("the stored file");
+    i
+}
+
+fn set_state(id: &str, state: &str, reason: Option<&str>) {
+    db(|c| {
+        c.pragma_update(None, "ignore_check_constraints", true).expect("check off");
+        let r = c.execute("UPDATE msg_deliveries SET state = ?2, reason = ?3 WHERE id = ?1", rusqlite::params![id, state, reason]);
+        c.pragma_update(None, "ignore_check_constraints", false).expect("check on");
+        assert_eq!(r.expect("set the state"), 1);
+    })
+}
+
+fn row_of(id: &str) -> k2_core::hire::deliveries::Delivery {
+    db(|c| k2_core::hire::deliveries::get(c, id)).expect("the row")
+}
+
+/// A held message, or one in a state this version doesn't know, is left
+/// alone by every look at it: nothing typed, no inbox item, its record as
+/// it was, its stored file kept however many tries it has had. Once it is
+/// no longer held it lands.
+fn left_alone_until_released(state: &str, reason: Option<&str>) {
+    let b = setup();
+    let i = stored(&b, state, reason);
+    let before = row_of(&i.delivery_id);
+    let files_before = walk(&b.ws_path);
+    let at = now();
+    land_waiting();
+    let kept = files::inbound();
+    assert_eq!(kept.len(), 1, "{state}: the stored file is kept: {kept:?}");
+    assert_eq!((kept[0].tries, kept[0].body()), (1, i.body()), "{state}");
+    assert!((at + 60..=now() + 60).contains(&kept[0].next_at), "{state}: looked at again in a minute: {}", kept[0].next_at - at);
+    // Not before then, and no number of tries gives it up.
+    land_waiting();
+    assert_eq!(files::inbound(), kept, "{state}: not looked at before its time");
+    let worn = Inbound { tries: u32::MAX, ..i.clone() };
+    assert_eq!(notify(&worn), Notified::Later, "{state}");
+    assert_eq!(files::inbound().len(), 1, "{state}: still kept");
+    assert_eq!(row_of(&i.delivery_id), before, "{state}: its record is untouched");
+    assert_eq!(walk(&b.ws_path), files_before, "{state}: no inbox item");
+
+    set_state(&i.delivery_id, "failed", None);
+    assert_eq!(notify(&i), Notified::Done, "{state}: released");
+    assert!(row_of(&i.delivery_id).delivered, "{state}");
+    assert!(files::inbound().is_empty(), "{state}: landed, its file is gone");
+    let inbox: String = walk(&b.ws_path).into_iter().filter(|p| !files_before.contains(p)).filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+    assert!(inbox.contains("HELD-BODY-41c2"), "{state}: {inbox}");
+}
+
+#[test]
+fn a_message_held_in_the_pane_is_left_alone() {
+    left_alone_until_released("held_in_pane", None);
+}
+
+#[test]
+fn a_message_waiting_for_the_turn_is_left_alone() {
+    left_alone_until_released("waiting_in_turn", None);
+}
+
+#[test]
+fn a_message_refused_because_the_raw_cli_is_open_is_left_alone() {
+    left_alone_until_released("refused", Some("the raw CLI is open"));
+}
+
+#[test]
+fn a_message_in_an_unknown_state_is_left_alone() {
+    left_alone_until_released("some_later_state", None);
+}
+
+/// Boot: a message held at a prompt with no text in the journal is failed,
+/// but a Postal one whose stored file is there is left as it is, and not
+/// landed either. With its file gone it is failed like any other.
+#[test]
+fn a_postal_message_held_at_a_prompt_survives_a_restart_while_its_file_is_there() {
+    let b = setup();
+    let kept = stored(&b, "held_at_prompt", Some("waiting for a permission prompt to be answered"));
+    let lost = stored(&b, "held_at_prompt", None);
+    files::remove_inbound(&lost.delivery_id);
+    let other = k2_core::hire::deliveries::new_id();
+    db(|c| {
+        let row = k2_core::hire::deliveries::Delivery { id: other.clone(), via: "passport".into(), target: "b".into(), ..Default::default() };
+        k2_core::hire::deliveries::record(c, &row).expect("a message that isn't Postal's");
+    });
+    set_state(&other, "held_at_prompt", None);
+    let before = row_of(&kept.delivery_id);
+    let files_before = walk(&b.ws_path);
+
+    crate::held_messages::restore(&k2_core::db::shared(), vec![]);
+
+    for id in [&lost.delivery_id, &other] {
+        let d = row_of(id);
+        assert_eq!((d.state.as_deref(), d.delivered), (Some("failed"), false), "{d:?}");
+        assert!(d.finished_at_ms.is_some() && d.reason.is_some(), "{d:?}");
+    }
+    assert_eq!(row_of(&kept.delivery_id), before, "its stored file holds the text: left as it is");
+    land_waiting();
+    let files_now = files::inbound();
+    assert_eq!(files_now.iter().map(|i| (i.delivery_id.as_str(), i.tries)).collect::<Vec<_>>(), [(kept.delivery_id.as_str(), 1)], "looked at, and kept");
+    assert_eq!(row_of(&kept.delivery_id), before, "not landed, not typed");
+    assert_eq!(walk(&b.ws_path), files_before, "no inbox item");
+}

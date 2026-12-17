@@ -646,7 +646,7 @@ pub struct Wrapped {
 /// The program a session runs once isolated. `env` is the program's
 /// complete environment (the harness home variables name its login slot):
 /// the plan carries it, and only the program gets it, after the cgroup and
-/// the fence.
+/// the fence (the plan's own names are never part of it).
 /// Refuses (the spawn fails) rather than start a session without what it
 /// was promised.
 pub fn wrap(
@@ -674,7 +674,7 @@ pub fn wrap_with(
 ) -> Result<Wrapped, String> {
     use crate::agent_fence::{default_view, fence_env, landlock_abi, ExecSpec, ViewInputs, ARG};
     let helper = exec_helper().ok_or("the daemon has no exec helper for isolated sessions")?;
-    let env: std::collections::BTreeMap<String, String> = env.iter().filter(|(k, _)| !k.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let env: std::collections::BTreeMap<String, String> = env.iter().filter(|(k, _)| !k.is_empty() && !k.contains(['=', '\0']) && !k.starts_with(crate::agent_fence::ENV_SPEC)).map(|(k, v)| (k.clone(), v.clone())).collect();
     let mut spec = ExecSpec { v: 1, env: Some(env.len()), degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
     if iso.identity && crate::agent_scope::scope_placement() {
         // B4: the helper makes the scope around the waiting exec helper.
@@ -717,7 +717,7 @@ pub fn wrap_with(
         let path = given.get("PATH").map(String::as_str).unwrap_or("");
         let launchers: Vec<PathBuf> = crate::terminal::agent_spawn_guard::agent_clis_run(&program, &args)
             .into_iter()
-            .filter_map(|n| crate::terminal::agent_spawn_guard::locate_on_path(n, path))
+            .filter_map(|n| crate::agent_fence::installed_launcher(n, path))
             .collect();
         // The terminal devices: the device rule on the session's scope where
         // root puts it there, else the shared mode.
@@ -744,7 +744,9 @@ pub fn wrap_with(
         fence_env(&mut spec, &tmp);
         // M2: the Unix-socket block (enforce where supported, `K2_AGENT_SOCKBLOCK`).
         // The session names its hook socket and temp folder as the rule does.
-        let hook = k2_client::env_names::hand_off_name("K2_HOOK_SOCK", k2_client::env_names::BRAND_PREFIX).unwrap_or_else(|| "K2_HOOK_SOCK".into());
+        // Under the brand's own name where it has one (a job's is K2's).
+        let own = k2_client::env_names::hand_off_name("K2_HOOK_SOCK", k2_client::env_names::BRAND_PREFIX);
+        let hook = own.filter(|n| env.contains_key(n)).unwrap_or_else(|| "K2_HOOK_SOCK".into());
         if let Some(b) = crate::agent_sockblock::spec_for(tmp.parent().unwrap_or(&tmp), &tmp, env.get(&hook).map(String::as_str)) {
             if let Some(h) = &b.hook_sock {
                 spec.set.insert(hook, h.clone());

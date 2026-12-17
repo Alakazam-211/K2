@@ -64,7 +64,11 @@ fn the_helpers_environment_holds_only_these_names() {
         record: false,
     };
     let session = session_env();
-    let w = crate::agent_cgroup::wrap(&iso, "/bin/sh".into(), Vec::new(), &session.clone().into_iter().collect()).expect("wrapped");
+    // A session's variable under one of the plan's own names isn't carried.
+    let mut handed: std::collections::HashMap<String, String> = session.clone().into_iter().collect();
+    handed.insert(ENV_SPEC.into(), "{}".into());
+    handed.insert(format!("{ENV_ENTRY}0"), "A_MARK=planted".into());
+    let w = crate::agent_cgroup::wrap(&iso, "/bin/sh".into(), Vec::new(), &handed).expect("wrapped");
     let own = helper_own_names();
     for (k, v) in &w.env {
         let entry = k.strip_prefix(ENV_ENTRY).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
@@ -80,14 +84,43 @@ fn the_helpers_environment_holds_only_these_names() {
     assert_eq!(w.env[ENV_SPEC], w.spec);
 }
 
-/// The program gets exactly the carried environment (the plan's drops and
-/// settings applied): nothing of the helper's own.
+/// Each carried variable uses the `ENV_ENTRY` prefix and is unwrapped once.
+#[test]
+fn an_entry_is_a_plain_name_and_is_unwrapped_once() {
+    assert!(ENV_ENTRY.starts_with("K2_") && ENV_ENTRY.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'));
+    let inner = format!("{ENV_ENTRY}0=A=1");
+    let env = program_env(1, |k| (k == format!("{ENV_ENTRY}0")).then(|| inner.clone().into())).expect("one entry");
+    assert_eq!(env, vec![(format!("{ENV_ENTRY}0").into(), "A=1".into())]);
+    assert_eq!(plain_env_entry(format!("{ENV_ENTRY}7={inner}").as_bytes()), inner.as_bytes());
+}
+
+/// On the terminal path, the request's environment is the wrapped one as it
+/// is: nothing is added to it between the wrap and the start.
+#[test]
+fn the_terminal_path_adds_nothing_to_the_wrapped_environment() {
+    let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/terminal/daemon_pty.rs")).unwrap();
+    let from = src.find("child_env = wrapped.env.into_iter().collect();").expect("the wrapped environment");
+    let to = from + src[from..].find("let req = SpawnRequest {").expect("the request");
+    for adds in ["child_env.insert", "child_env.entry", "child_env.extend", "&mut child_env"] {
+        assert!(!src[from..to].contains(adds), "{adds} after the wrap");
+    }
+    let req = &src[to..to + src[to..].find("};").unwrap()];
+    assert!(req.contains("env: child_env,") && req.contains("env_is_whole: helper_spec.is_some(),"));
+}
+
+/// The program gets exactly the carried environment, then the plan's drops,
+/// then the plan's own settings, which win: nothing of the helper's own. An
+/// empty value stays an empty value.
 #[test]
 fn the_program_gets_the_carried_environment_and_nothing_else() {
     run_as_helper_when_asked();
-    let session = session_env();
+    let mut session = session_env();
+    session.extend(map(&[("TMPDIR", "/session/tmp"), ("SSH_AUTH_SOCK", "/session/agent"), ("CARGO_HOME", "/session/cargo")]));
     let mut spec = plan(session.len(), None);
+    fence_env(&mut spec, Path::new("/plan/tmp"));
+    // Dropped and set: the setting is last.
     spec.unset.push("K2_HOOK_TOKEN".into());
+    spec.unset.push("SET_BY_THE_PLAN".into());
     spec.set.insert("SET_BY_THE_PLAN".into(), "yes".into());
     let env = helper_env(&spec_json(&spec).unwrap(), &session, |k| (k == "HOME").then(|| "/daemon/home".to_string()));
     let out = helper_run("agent_fence::env_tests::the_program_gets_the_carried_environment_and_nothing_else", &env, &["sh", "-c", "echo BEGIN; exec env"]);
@@ -100,8 +133,14 @@ fn the_program_gets_the_carried_environment_and_nothing_else() {
     }
     let mut want = session;
     want.remove("K2_HOOK_TOKEN");
+    want.remove("SSH_AUTH_SOCK");
     want.insert("SET_BY_THE_PLAN".into(), "yes".into());
+    want.insert("TMPDIR".into(), "/plan/tmp".into());
+    for (var, sub) in FENCE_CACHE_ENV {
+        want.insert(var.to_string(), format!("/plan/cache/{sub}"));
+    }
     assert_eq!(got, want);
+    assert_eq!(got.get("EMPTY").map(String::as_str), Some(""));
 }
 
 /// A plan whose entries aren't all there, or aren't `NAME=value`, starts

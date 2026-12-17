@@ -1279,17 +1279,43 @@ fn entry_rules(dir: &Path, read_only: &[&str], v: &mut FenceView) {
     }
 }
 
+/// Folders outside `$HOME` whose programs only the server's owner installs.
+pub const SYSTEM_PROGRAMS: &[&str] = &["/usr", "/bin", "/sbin", "/opt", "/nix", "/snap", "/home/linuxbrew/.linuxbrew"];
+
+/// The installed program a start names: a bare name as the given `path`
+/// finds it, or an absolute path (no `..`) whose own folder, where it really
+/// is, is on that `path` or in a system program folder ([`SYSTEM_PROGRAMS`]).
+/// Where the program sits decides, not where a link at that place leads: a
+/// link or file in any other folder that only carries an agent CLI's name is
+/// none. What it leads to is checked link by link where it is used
+/// ([`runs_any`], [`launcher_roots`]).
+pub fn installed_launcher(named: &str, path: &str) -> Option<PathBuf> {
+    let p = Path::new(named);
+    if p.components().count() == 1 {
+        return crate::terminal::agent_spawn_guard::locate_on_path(p.file_name()?.to_str()?, path);
+    }
+    if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !std::fs::metadata(p).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let folder = std::fs::canonicalize(p.parent()?).ok()?;
+    let on_path = path.split(':').filter(|d| Path::new(d).is_absolute()).any(|d| canon(Path::new(d)) == folder);
+    (on_path || SYSTEM_PROGRAMS.iter().any(|d| folder.starts_with(d))).then(|| p.to_path_buf())
+}
+
 /// The agent CLIs whose sessions get Gemini's home ([`harness_rules`]).
 pub const GEMINI_HOME_CLIS: &[&str] = &["gemini", "agy"];
 
 /// Does this session run one of `names` (by its harness launchers,
 /// [`ViewInputs::launchers`])? A launcher counts only when it is there and
-/// it, every link on its way and its real file lie outside `~/.k2` and the
-/// credential folders of [`HOME_NEVER`] (walked with no link followed,
+/// it, every link on its way and its real file lie outside `~/.k2`, every
+/// folder the session writes and the credential folders of [`HOME_NEVER`] (walked with no link followed,
 /// [`resolve_links_no_follow`]): a launcher can't widen the fence through
 /// a target there.
 fn runs_any(i: &ViewInputs, names: &[&str]) -> bool {
     let mut never: Vec<PathBuf> = vec![canon(i.k2_home), i.k2_home.to_path_buf()];
+    let writes = [i.workspace.to_path_buf(), i.tmp_dir.to_path_buf(), fence_cache_dir(i.tmp_dir)];
+    let shared = DEVICES_RW.iter().map(PathBuf::from).chain(HOME_CACHES_RW.iter().map(|r| i.home.join(r)));
+    never.extend(writes.into_iter().chain(shared).flat_map(|p| [canon(&p), p]));
     for rel in HOME_NEVER {
         never.push(i.home.join(rel));
         never.push(canon(&i.home.join(rel)));

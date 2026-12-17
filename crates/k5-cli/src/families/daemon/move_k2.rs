@@ -153,6 +153,8 @@ mod kernel_checks;
 mod tunnel_files;
 /// The skin gateways: stopped before the restart, back from the new binary.
 mod gateways;
+/// The backup's record, and whose each part of the server is now.
+mod record;
 /// Free disk space, checked before anything is written.
 mod space;
 /// The databases under K2's home.
@@ -267,6 +269,8 @@ pub fn help() -> String {
   ignores keep-k2-home.json and runs on a database {PRODUCT} changed ({PRODUCT}'s
   migrations remove nothing it reads). The database copies stay in
   <backup>/db/: they don't hold what {PRODUCT} wrote after the move.
+  Short of disk space it changes nothing and says what to free. If it stops
+  partway, it says what state the server is in and what to run next.
 
   --unit         the K2 daemon's system unit (default {DEFAULT_UNIT})
   --backup-dir   where the backup goes (default /var/backups/k2-to-k5/<time>)
@@ -1711,7 +1715,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         space::need(&ctx.at(commands::SYS_BIN_REL), cmds.script.len() as u64, &format!("for the {CLI} command")),
         space::need(&k2_home, db_bytes + space::FIRST_START, &format!("for {PRODUCT}'s first start")),
     ];
-    let disks = space::group(&needs, &user.home, &|p| space::disk_of(&ctx, p)).map_err(|e| vec![format!("Couldn't read the free disk space: {e}. Nothing was changed.")])?;
+    let disks = space::group(&needs, &user.home, space::KEEP_HOME, &|p| space::disk_of(&ctx, p)).map_err(|e| vec![format!("Couldn't read the free disk space: {e}. Nothing was changed.")])?;
     if let Some(short) = space::short_lines(&disks) {
         let mut l = vec!["There isn't enough free disk space for the move. Nothing was changed.".to_string()];
         l.extend(short);
@@ -1774,7 +1778,12 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     // 4. The swap: drop-in, reload, root helper, k5 program, daemon. From
     // here on a failure prints the command that goes back.
     let hint = back_hint(&backup);
-    let failed = |what: String| vec![format!("THE MOVE DID NOT FINISH: {what}"), hint.clone()];
+    let failed = |what: String| {
+        let mut l = vec![format!("THE MOVE DID NOT FINISH: {what}")];
+        l.extend(record::read(&ctx, &backup).map(|r| r.state_lines(&ctx, &user)).unwrap_or_default());
+        l.push(hint.clone());
+        l
+    };
     if let Some(p) = &added {
         root_replace(Path::new(p), exit77_dropin_text().as_bytes(), 0o644).map_err(failed)?;
         let r = systemctl(&ctx, &["daemon-reload"]);
@@ -1900,68 +1909,18 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     if !backup.is_absolute() {
         return Err(vec![format!("--back-to-k2 {}: give the backup folder's absolute path. Nothing was changed.", o.dir)]);
     }
-    let bm = std::fs::symlink_metadata(&backup).map_err(|e| vec![format!("--back-to-k2 {}: {e}. Nothing was changed.", o.dir)])?;
-    if !bm.is_dir() || root_chain(&backup, &ctx.root, ctx.me).is_err() {
-        return Err(vec![format!("{}: not a backup folder this move made (a folder owned by root, it and every folder above it writable by no one else). Nothing was changed.", o.dir)]);
-    }
-    let rec_path = backup.join(MOVE_JSON);
-    let rm = std::fs::symlink_metadata(&rec_path).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", rec_path.display())])?;
-    if !rm.is_file() || rm.uid() != ctx.me || rm.mode() & 0o077 != 0 {
-        return Err(vec![format!("{}: not the move's own record (a root-only file). Nothing was changed.", rec_path.display())]);
-    }
-    let text = String::from_utf8(read_plain(&rec_path).map_err(|e| vec![format!("{}: {e}", rec_path.display())])?).map_err(|_| vec![format!("{MOVE_JSON} isn't text")])?;
-    let v = loads(&text).map_err(|_| vec![format!("{MOVE_JSON} isn't JSON. Nothing was changed.")])?;
-    let Value::Object(pairs) = &v else {
-        return Err(vec![format!("{MOVE_JSON} isn't an object. Nothing was changed.")]);
-    };
-    let need = |k: &str| str_field(pairs, k).filter(|s| !s.is_empty()).ok_or_else(|| vec![format!("{MOVE_JSON} has no {k}. Nothing was changed.")]);
-    let unit_name = need("unit")?;
-    let user_name = need("user")?;
-    let exec_s = need("exec")?;
-    let k2v = need("k2Version")?;
-    let k5v = need("k5Version")?;
-    let added = str_field(pairs, "addedDropIn");
-    check_unit_name(&unit_name)?;
-    check_user_name(&user_name)?;
-    check_exec(&exec_s)?;
-    let sys = backup.join("system");
-    let mut saved: Vec<Saved> = Vec::new();
-    if let Some(Value::Array(items)) = get(pairs, "files") {
-        for it in items {
-            let Value::Object(f) = it else { continue };
-            let (Some(what), Some(from), Some(sha)) = (str_field(f, "what"), str_field(f, "from"), str_field(f, "sha256")) else { continue };
-            if what.contains('/') || what.starts_with('.') || !Path::new(&from).is_absolute() {
-                return Err(vec![format!("{MOVE_JSON}: a bad entry ({what} from {from}). Nothing was changed.")]);
-            }
-            let p = sys.join(&what);
-            let bytes = read_plain(&p).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", p.display())])?;
-            let got = sha_hex(&bytes);
-            if got != sha {
-                return Err(vec![format!("{} doesn't match {MOVE_JSON} (sha256 {got}, recorded {sha}). Nothing was changed.", p.display())]);
-            }
-            saved.push(Saved { what, from, bytes });
-        }
-    }
-    let backs = commands::read_back(get(pairs, "commands"), &sys)?;
-    let gw_recorded = gateways::apps_in(get(pairs, "skinGateways")).map_err(|e| vec![e])?;
-    let Some(old_daemon) = saved.iter().find(|s| s.what == "k2-daemon").map(|s| s.bytes.clone()) else {
-        return Err(vec!["The backup has no saved k2-daemon. Nothing was changed.".to_string()]);
-    };
-    if let Some(found) = not_own("k2", &old_daemon) {
-        if found != "none" {
-            return Err(vec![format!("The saved daemon carries brand mark {found}, not K2's. Nothing was changed.")]);
-        }
-    }
+    let rec = record::read(&ctx, &backup)?;
+    let (unit_name, user_name, exec_s, k2v, k5v) = (rec.unit.as_str(), rec.user.as_str(), rec.exec.as_str(), rec.k2_version.as_str(), rec.k5_version.as_str());
 
-    let user = getent_user(&ctx, &user_name)?;
-    let unit = read_unit(&ctx, &unit_name, &user.home.to_string_lossy(), false)?;
+    let user = getent_user(&ctx, user_name)?;
+    let unit = read_unit(&ctx, unit_name, &user.home.to_string_lossy(), false)?;
     if unit.user != user_name || unit.exec != exec_s {
         return Err(vec![format!(
             "The unit {unit_name} now runs {} as {}, not {exec_s} as {user_name} as the backup recorded. Nothing was changed.",
             unit.exec, unit.user
         )]);
     }
-    let exec = PathBuf::from(&exec_s);
+    let exec = PathBuf::from(exec_s);
     check_self(&ctx, exec.parent())?;
     let w_daemon = writer_for(&ctx, &user, &exec).map_err(|e| vec![format!("The daemon's place: {e}. Nothing was changed.")])?;
     let now_daemon = read_place(&ctx, &user, w_daemon, &exec).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
@@ -1974,7 +1933,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     // The plan: every saved file, whatever daemon is at ExecStart now (a
     // move can stop after the root-side files and before the daemon).
     let mut plan: Vec<(Saved, Writer, Fix)> = Vec::new();
-    for s in &saved {
+    for s in &rec.saved {
         let dst = PathBuf::from(&s.from);
         let (w, now) = match s.what.as_str() {
             "k2-daemon" => (w_daemon, now_daemon.clone()),
@@ -1990,14 +1949,14 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         let fix = if now.as_deref() == Some(s.bytes.as_slice()) { Fix::Same } else { Fix::Restore };
         plan.push((s.clone(), w, fix));
     }
-    let drop_added = added.as_deref().filter(|a| std::fs::symlink_metadata(a).is_ok()).map(str::to_string);
+    let drop_added = rec.added_dropin.as_deref().filter(|a| std::fs::symlink_metadata(a).is_ok()).map(str::to_string);
     if let Some(a) = &drop_added {
         root_place(&ctx, Path::new(a)).map_err(|e| vec![format!("{a}: {e}. Nothing was changed.")])?;
     }
     // A k5 program the move put where there was none (a K2 installed before
     // 0.46.17 has none): K5's is taken away, never left behind.
     let k5_path = exec.with_file_name("k5-cli");
-    let stray_k5 = if saved.iter().any(|s| s.what == "k5-cli") {
+    let stray_k5 = if rec.saved.iter().any(|s| s.what == "k5-cli") {
         None
     } else {
         let w = writer_for(&ctx, &user, &k5_path).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
@@ -2006,7 +1965,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     };
     // The commands the move changed (none in a backup from before 0.47.6):
     // each that isn't as the backup has it.
-    let cmd_todo: Vec<&commands::Back> = backs.iter().filter(|b| !commands::is_back(&ctx, &user, b)).collect();
+    let cmd_todo: Vec<&commands::Back> = rec.commands.iter().filter(|b| !commands::is_back(&ctx, &user, b)).collect();
     for b in &cmd_todo {
         if b.by == Writer::Root {
             root_place(&ctx, &b.path).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", b.path.display())])?;
@@ -2017,6 +1976,28 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     if todo == 0 && k2_answers {
         say(&format!("{unit_name} already runs K2 {k2v} from {exec_s}, and every file the backup saved is as it has it. Nothing to do."));
         return Ok(());
+    }
+
+    // Room for every file that goes back, on each disk, before anything is
+    // written; the dry run says the same.
+    let restored = |what: &str| plan.iter().find(|(s, _, f)| s.what == what && *f == Fix::Restore).map_or(0, |(s, _, _)| s.bytes.len() as u64);
+    let cmd_bytes: u64 = cmd_todo.iter().map(|b| if let commands::Was::File { bytes, .. } = &b.was { bytes.len() as u64 } else { 0 }).sum();
+    let needs = [
+        space::need(&scratch_base(&ctx), restored("k2-daemon").max(restored("k5-cli")), "for a passing copy of K2's programs"),
+        space::need(exec.parent().unwrap_or(&user.home), restored("k2-daemon") + restored("k5-cli"), &format!("for K2's programs ({PRODUCT}'s stay on disk until the restart)")),
+        space::need(&ctx.at(HELPER_REL), restored("k2-root-helper"), "for the root helper"),
+        space::need(&ctx.at(commands::SYS_BIN_REL), cmd_bytes, "for the commands"),
+    ];
+    let disks = space::group(&needs, &user.home, space::KEEP_OTHER, &|p| space::disk_of(&ctx, p)).map_err(|e| vec![format!("Couldn't read the free disk space: {e}. Nothing was changed.")])?;
+    let again = format!("sudo {} daemon install --back-to-k2 {}", prog(), backup.display());
+    if let Some(short) = space::short_lines(&disks) {
+        let mut l = vec!["There isn't enough free disk space to go back. Nothing was changed.".to_string()];
+        l.extend(short);
+        l.extend(rec.state_lines(&ctx, &user));
+        l.push("What you can free:".to_string());
+        l.extend(space::what_to_free(&ctx, Some(&backup), false));
+        l.push(format!("Then run this again: {again}"));
+        return Err(l);
     }
 
     if o.dry_run {
@@ -2037,13 +2018,56 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         for b in &cmd_todo {
             say(&format!("  command:  {} (as before the move)", b.path.display()));
         }
+        for l in space::ok_lines(&disks) {
+            say(&format!("  space:    {l}"));
+        }
         say(&format!("  then:     restart {unit_name}, wait for K2 {k2v} on /boot-status"));
         return Ok(());
     }
 
+    let todo = BackPlan { ctx: &ctx, user: &user, backup: &backup, rec: &rec, plan: &plan, drop_added: drop_added.as_deref(), k5_path: &k5_path, stray_k5, cmd_todo: &cmd_todo, wait: o.wait };
+    put_back(&todo).map_err(|why| back_stopped_lines(why, rec.state_lines(&ctx, &user), space::what_to_free(&ctx, Some(&backup), false), &again))
+}
+
+/// A move back that stopped partway: why, the state of the server, and the
+/// command that goes on from there.
+fn back_stopped_lines(why: Vec<String>, state: Vec<String>, to_free: Vec<String>, again: &str) -> Vec<String> {
+    let full = why.iter().any(|l| space::says_full(l));
+    let mut why = why.into_iter();
+    let mut l = vec![format!("THE MOVE BACK DID NOT FINISH: {}", why.next().unwrap_or_default())];
+    l.extend(why);
+    l.extend(state);
+    if full {
+        l.push("The disk is full. What you can free:".to_string());
+        l.extend(to_free);
+    }
+    l.push(format!("{}un this again; it goes on from here: {again}", if full { "Then r" } else { "R" }));
+    l
+}
+
+/// What the move back has to put back, checked by [`back_to_k2`].
+struct BackPlan<'a> {
+    ctx: &'a Ctx,
+    user: &'a User,
+    backup: &'a Path,
+    rec: &'a record::Record,
+    plan: &'a [(Saved, Writer, Fix)],
+    drop_added: Option<&'a str>,
+    k5_path: &'a Path,
+    /// This product's k5 program where K2 had none: who takes it away.
+    stray_k5: Option<Writer>,
+    cmd_todo: &'a [&'a commands::Back],
+    wait: u64,
+}
+
+/// The move back's changes, in order, then the restart and the checks.
+fn put_back(t: &BackPlan) -> Step<()> {
+    let BackPlan { ctx, user, backup, rec, plan, drop_added, k5_path, stray_k5, cmd_todo, wait } = *t;
+    let (unit_name, exec_s, k2v) = (rec.unit.as_str(), rec.exec.as_str(), rec.k2_version.as_str());
+
     // Root's side first (unit, drop-ins, daemon.toml, the move's drop-in,
     // reload, root helper), then the k5 program, then the daemon.
-    let scratch = Scratch::new(&ctx).map_err(|e| vec![e])?;
+    let scratch = Scratch::new(ctx).map_err(|e| vec![e])?;
     scratch.open_to_user().map_err(|e| vec![e])?;
     let mut unit_changed = false;
     let order = |what: &str| match what {
@@ -2057,13 +2081,13 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     let mut reloaded = false;
     for (s, w, fix) in steps {
         if order(&s.what) >= 1 && !reloaded {
-            if let Some(a) = &drop_added {
+            if let Some(a) = drop_added {
                 std::fs::remove_file(a).map_err(|e| vec![format!("remove {a}: {e}")])?;
                 unit_changed = true;
                 say(&format!("Removed {a} (the move's drop-in)."));
             }
             if unit_changed {
-                let r = systemctl(&ctx, &["daemon-reload"]);
+                let r = systemctl(ctx, &["daemon-reload"]);
                 if !r.ok {
                     return Err(vec![format!("systemctl daemon-reload: {}", r.why())]);
                 }
@@ -2076,12 +2100,12 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
             continue;
         }
         match s.what.as_str() {
-            "k2-daemon" | "k5-cli" => put_binary(&ctx, &user, *w, &scratch.0, &s.bytes, &dst).map_err(|e| vec![e])?,
+            "k2-daemon" | "k5-cli" => put_binary(ctx, user, *w, &scratch.0, &s.bytes, &dst).map_err(|e| vec![e])?,
             "k2-root-helper" => {
                 // The kernel checks first, when the helper going back
                 // doesn't know them (kernel_checks).
                 if kernel_checks::unload_first(read_plain(&dst).ok().as_deref(), &s.bytes) {
-                    say(&kernel_checks::unload(&ctx, &dst));
+                    say(&kernel_checks::unload(ctx, &dst));
                 }
                 root_replace(&dst, &s.bytes, 0o755).map_err(|e| vec![e])?
             }
@@ -2093,12 +2117,12 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         say(&format!("Restored {} from the backup.", s.from));
     }
     if let Some(w) = stray_k5 {
-        remove_place(&ctx, &user, w, &k5_path).map_err(|e| vec![e])?;
+        remove_place(ctx, user, w, k5_path).map_err(|e| vec![e])?;
         say(&format!("Removed {} ({PRODUCT}'s {CLI} program; there was none before the move).", k5_path.display()));
     }
     let mut cmd_left: Vec<&Path> = Vec::new();
-    for b in &cmd_todo {
-        let (line, back) = commands::restore(&ctx, &user, &scratch.0, b, &k5_path).map_err(|e| vec![e])?;
+    for b in cmd_todo {
+        let (line, back) = commands::restore(ctx, user, &scratch.0, b, k5_path).map_err(|e| vec![e])?;
         say(&line);
         if !back {
             cmd_left.push(&b.path);
@@ -2106,19 +2130,19 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     }
     // Every command put back is as the backup has it, checked now: K2's
     // own boot may refresh its CLI after the restart.
-    for b in &backs {
-        if !cmd_left.contains(&b.path.as_path()) && !commands::is_back(&ctx, &user, b) {
+    for b in &rec.commands {
+        if !cmd_left.contains(&b.path.as_path()) && !commands::is_back(ctx, user, b) {
             return Err(vec![format!("The command {} isn't as the backup has it after putting it back. Run the move back again.", b.path.display())]);
         }
     }
     if !reloaded {
-        if let Some(a) = &drop_added {
+        if let Some(a) = drop_added {
             std::fs::remove_file(a).map_err(|e| vec![format!("remove {a}: {e}")])?;
             unit_changed = true;
             say(&format!("Removed {a} (the move's drop-in)."));
         }
         if unit_changed {
-            let r = systemctl(&ctx, &["daemon-reload"]);
+            let r = systemctl(ctx, &["daemon-reload"]);
             if !r.ok {
                 return Err(vec![format!("systemctl daemon-reload: {}", r.why())]);
             }
@@ -2129,36 +2153,36 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     // Only these are waited for after the restart: an App move.json
     // recorded whose gateway doesn't run now was stopped or removed since
     // the move, and K2 has none to start.
-    let gws_now = gateways::find(&exec_s, user.uid);
-    for l in gateways::stop(&ctx, &user, &exec_s, &gws_now).map_err(|e| vec![e])? {
+    let gws_now = gateways::find(exec_s, user.uid);
+    for l in gateways::stop(ctx, user, exec_s, &gws_now).map_err(|e| vec![e])? {
         say(&l);
     }
     let gw_apps: Vec<String> = gws_now.iter().map(|g| g.app.clone()).collect();
     say(&format!("Restarting {unit_name} ..."));
-    let r = systemctl(&ctx, &["restart", unit_name.as_str()]);
+    let r = systemctl(ctx, &["restart", unit_name]);
     if !r.ok {
         return Err(vec![format!("systemctl restart {unit_name}: {}", r.why())]);
     }
-    wait_ready(&ctx, &unit_name, &user.home, false, &k2v, o.wait).map_err(|e| vec![format!("K2 didn't come back: {e}"), format!("Its log: journalctl -u {unit_name} -n 80")])?;
-    let gw_lines = gateways::wait_back(&exec_s, user.uid, &gw_apps, 120).map_err(|e| vec![format!("{unit_name} runs {k2v} again, but {e}."), format!("Its log: journalctl -u {unit_name} -n 80")])?;
+    wait_ready(ctx, unit_name, &user.home, false, k2v, wait).map_err(|e| vec![format!("K2 didn't come back: {e}"), format!("Its log: journalctl -u {unit_name} -n 80")])?;
+    let gw_lines = gateways::wait_back(exec_s, user.uid, &gw_apps, 120).map_err(|e| vec![format!("{unit_name} runs {k2v} again, but {e}."), format!("Its log: journalctl -u {unit_name} -n 80")])?;
     for l in gw_lines {
         say(&format!("  {l}"));
     }
-    for l in gateways::not_waited(&gw_recorded, &gw_apps, &gateways::find(&exec_s, user.uid), &exec_s) {
+    for l in gateways::not_waited(&rec.gateways, &gw_apps, &gateways::find(exec_s, user.uid), exec_s) {
         say(&format!("  {l}"));
     }
     // Every saved file is as the backup has it now.
-    for (s, w, _) in &plan {
+    for (s, w, _) in plan {
         let dst = PathBuf::from(&s.from);
         let now = match s.what.as_str() {
-            "k2-daemon" | "k5-cli" => read_place(&ctx, &user, *w, &dst).ok().flatten(),
+            "k2-daemon" | "k5-cli" => read_place(ctx, user, *w, &dst).ok().flatten(),
             _ => read_plain(&dst).ok(),
         };
         if now.as_deref() != Some(s.bytes.as_slice()) {
             return Err(vec![format!("K2 {k2v} runs, but {} isn't as the backup has it. Run the move back again.", s.from)]);
         }
     }
-    if stray_k5.is_some() && std::fs::symlink_metadata(&k5_path).is_ok() {
+    if stray_k5.is_some() && std::fs::symlink_metadata(k5_path).is_ok() {
         return Err(vec![format!("K2 {k2v} runs, but {} is still there. Run the move back again.", k5_path.display())]);
     }
     say("");
@@ -2646,6 +2670,6 @@ mod tests {
         let back = &src[src.find("fn back_to_k2(").expect("back")..src.find("#[cfg(test)]\nmod tests").expect("tests")];
         let at = |n: &str| back.find(n).unwrap_or_else(|| panic!("no {n:?} in back_to_k2"));
         assert!(at("kernel_checks::unload(") < at("root_replace(&dst, &s.bytes, 0o755)"), "unload after the helper is replaced");
-        assert!(at("isn't as the backup has it after putting it back") < at("systemctl(&ctx, &[\"restart\", unit_name.as_str()])"), "the commands checked after the restart");
+        assert!(at("isn't as the backup has it after putting it back") < at("systemctl(ctx, &[\"restart\", unit_name])"), "the commands checked after the restart");
     }
 }

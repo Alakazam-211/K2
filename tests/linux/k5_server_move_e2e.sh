@@ -117,7 +117,7 @@ SH
 cat >"$SHIMS/cp" <<SH
 #!/bin/sh
 if [ -f "$WORK/fail-cp" ]; then
-    case "\$*" in *"\$(cat "$WORK/fail-cp")"*) echo "cp: injected failure" >&2; exit 1 ;; esac
+    case "\$*" in *"\$(cat "$WORK/fail-cp")"*) echo "cp: \$(cat "$WORK/fail-cp-says" 2>/dev/null || echo injected failure)" >&2; exit 1 ;; esac
 fi
 exec "$REAL_CP" "\$@"
 SH
@@ -538,6 +538,13 @@ recover() { # recover <name> <can start: K2|K5|any|none|late-K5 (the late start 
 $out
 $err"
     printf '%s' "$err" | grep -qF "THE MOVE DID NOT FINISH" || fail "$name: no THE MOVE DID NOT FINISH line: $err"
+    # The lines say what state the server is in: whose each part is, what
+    # runs, and what a restart of the computer starts (the daemon in place).
+    local starts=K5
+    [ "$can" != K2 ] || starts=K2
+    for want in "The server now:" "  running: " "  a restart of this computer starts $starts"; do
+        printf '%s' "$err" | grep -qF -- "$want" || fail "$name: the lines lack '$want': $err"
+    done
     line="$(printf '%s\n' "$err" | grep '^To go back to K2: sudo ' | tail -n1)"
     prog_shown="$(printf '%s' "$line" | sed -n 's/^To go back to K2: sudo \(.*\) daemon install --back-to-k2 .*$/\1/p')"
     B="$(printf '%s' "$line" | sed -n 's/^.* --back-to-k2 \(.*\)$/\1/p')"
@@ -782,6 +789,20 @@ open(p, "w").write(json.dumps(j))
 PY
 k5 daemon install --back-to-k2 "$B" --dry-run
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "DRY RUN" || fail "back dry run: $rc $err"
+# Too little free disk space: refused before anything is written, with both
+# numbers, the state of the server and the command to run again.
+echo $((100 * 1048576)) >"$ROOT/test-free-bytes"
+refused "--back-to-k2 with too little free disk space" "There isn't enough free disk space to go back. Nothing was changed." --back-to-k2 "$B"
+for want in "MB needed, 100 MB free. Free at least" "  running: K5 $VER" "  a restart of this computer starts K5" "sudo apt-get clean" "Then run this again: sudo $K5CLI daemon install --back-to-k2 $B"; do
+    printf '%s' "$err" | grep -qF -- "$want" || fail "the move back's free-space refusal lacks '$want':
+$err"
+done
+! printf '%s' "$err" | grep -qF "rm -rf $B" || fail "the refusal offers to delete the very backup it goes back with: $err"
+was="$err"
+k5 daemon install --back-to-k2 "$B" --dry-run
+[ "$rc" = 1 ] && [ "$err" = "$was" ] || fail "the move back's dry run says something else about free space: $rc $err"
+rm -f "$ROOT/test-free-bytes"
+ok "--back-to-k2 with too little free disk space: the dry run says the same; the state and the next command are named"
 k5 daemon install --back-to-k2 "$B" --wait 60
 printf '%s\n' "$out" | sed 's/^/    | /'
 [ "$rc" = 0 ] || { tail -20 "$SD/daemon.log" >&2; fail "back: exit $rc
@@ -818,6 +839,23 @@ $err"; }
     Bv="$(comm -13 <(printf '%s\n' "$before_b") <(ls -d "$ROOT/var/backups/k2-to-k5/"* | sort))"
     [ "$(printf '%s\n' "$Bv" | wc -l)" = 1 ] && [ -f "$Bv/move.json" ] || fail "move from K2 $v: its backup: $Bv"
     python3 -c "import json; assert json.load(open('$Bv/move.json'))['k2Version']=='$v'" || fail "move from K2 $v: move.json's k2Version"
+    if [ "$v" = 0.46.19 ]; then
+        # A move back that stops partway: the root helper is K2's again, the
+        # daemon K5's still. The lines say so and name the command that goes
+        # on (run right below).
+        echo "k2-daemon.k5-move" >"$WORK/fail-cp"
+        echo "error writing 'k2-daemon.k5-move': No space left on device" >"$WORK/fail-cp-says"
+        k5 daemon install --back-to-k2 "$Bv" --wait 120
+        rm -f "$WORK/fail-cp" "$WORK/fail-cp-says"
+        [ "$rc" = 1 ] || fail "a move back whose daemon can't be written: exit $rc"
+        for want in "THE MOVE BACK DID NOT FINISH: cp " "The server now:" "  as before the move: " "K5's, or the move's own: $H/.local/bin/k2-daemon" "  running: K5 $VER" \
+            "  a restart of this computer starts K5" "The disk is full. What you can free:" "Then run this again; it goes on from here: sudo $K5CLI daemon install --back-to-k2 $Bv"; do
+            printf '%s' "$err" | grep -qF -- "$want" || fail "the stopped move back lacks '$want':
+$err"
+        done
+        printf '%s' "$err" | grep "as before the move: " | grep -qF "$ROOT/usr/local/libexec/k2-root-helper" || fail "the stopped move back doesn't say the root helper is K2's: $err"
+        ok "a move back that stops partway says whose each part is, what runs, and the command that goes on"
+    fi
     k5 daemon install --back-to-k2 "$Bv" --wait 120
     [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "Back on K2 $v" || fail "back to K2 $v: $rc $out $err"
     [ "$(bs productName)" = K2 ] && [ "$(bs version)" = "$v" ] || fail "back to K2 $v: $(bs productName) $(bs version)"

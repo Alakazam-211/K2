@@ -137,15 +137,15 @@ impl Part {
 }
 
 /// The needs grouped by filesystem. `home`: the daemon's home, whose disk
-/// keeps [`KEEP_HOME`] free.
-pub(super) fn group(needs: &[Need], home: &Path, disk: &dyn Fn(&Path) -> Result<Disk, String>) -> Result<Vec<Part>, String> {
+/// keeps `keep_home` free.
+pub(super) fn group(needs: &[Need], home: &Path, keep_home: u64, disk: &dyn Fn(&Path) -> Result<Disk, String>) -> Result<Vec<Part>, String> {
     let home_disk = disk(home)?;
     let mut parts: Vec<Part> = Vec::new();
     for n in needs.iter().filter(|n| n.bytes > 0) {
         let d = disk(&n.at)?;
         match parts.iter_mut().find(|p| p.disk.same(&d)) {
             Some(p) => p.needs.push(n.clone()),
-            None => parts.push(Part { disk: d, needs: vec![n.clone()], keep: if d.same(&home_disk) { KEEP_HOME } else { KEEP_OTHER } }),
+            None => parts.push(Part { disk: d, needs: vec![n.clone()], keep: if d.same(&home_disk) { keep_home } else { KEEP_OTHER } }),
         }
     }
     Ok(parts)
@@ -235,7 +235,7 @@ mod tests {
             need(Path::new("/home/k2/.local/bin"), 180 * MB, "for the new programs"),
             need(Path::new("/usr/local/bin"), 0, "nothing"),
         ];
-        let at = |free: u64| group(&needs, Path::new("/home/k2"), &move |_| Ok(disk(1, free))).expect("parts");
+        let at = |free: u64| group(&needs, Path::new("/home/k2"), KEEP_HOME, &move |_| Ok(disk(1, free))).expect("parts");
         // 201 + 160 + 180 + 256
         assert_eq!(short_lines(&at(798)), None);
         assert_eq!(ok_lines(&at(798)), ["797 MB needed, 798 MB free on the disk with /var/backups/k2-to-k5, /tmp and /home/k2/.local/bin"]);
@@ -251,12 +251,12 @@ mod tests {
     fn each_disk_is_checked_alone_and_subvolumes_together() {
         let needs = [need(Path::new("/var/b"), 100 * MB, "for the backup"), need(Path::new("/home/k2/x"), 100 * MB, "for the programs")];
         let two = |p: &Path| Ok(if p.starts_with("/home") { disk(2, 5000) } else { disk(1, 163) });
-        let parts = group(&needs, Path::new("/home/k2"), &two).expect("parts");
+        let parts = group(&needs, Path::new("/home/k2"), KEEP_HOME, &two).expect("parts");
         let l = short_lines(&parts).expect("/var is short");
         assert_eq!(l[0], "  The disk with /var/b: 164 MB needed, 163 MB free. Free at least 1 MB on it.");
         assert_eq!(l.len(), 2, "{l:?}");
         let sub = |p: &Path| Ok(Disk { dev: if p.starts_with("/home") { 8 } else { 9 }, blocks: 7, blocks_free: 300, free: 300 * MB });
-        let parts = group(&needs, Path::new("/home/k2"), &sub).expect("parts");
+        let parts = group(&needs, Path::new("/home/k2"), KEEP_HOME, &sub).expect("parts");
         assert_eq!(parts.len(), 1, "subvolumes of one disk share its space: {parts:?}");
         assert!(short_lines(&parts).expect("short")[0].contains("456 MB needed, 300 MB free"));
     }

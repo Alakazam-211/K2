@@ -163,8 +163,9 @@ In order, with nothing changed until every check passes:
    folder (device and inode) and no `~/.k5` exists.
 
 The last lines name the backup and the exact command that goes back. A
-failure after the first change starts with `THE MOVE DID NOT FINISH` and ends
-with that command. Running the move again on a moved server says so and
+failure after the first change starts with `THE MOVE DID NOT FINISH`, says
+whose each part of the server is now (K2's or K5's), what is running and what
+a restart of the computer would start, and ends with that command. Running the move again on a moved server says so and
 exits 0.
 
 ## After: check
@@ -183,7 +184,16 @@ exits 0.
 /root/k5-$V/k5-cli-linux-$A daemon install --back-to-k2 /var/backups/k2-to-k5/<time>
 ```
 
-It works from any point a move stopped at. It checks every saved file
+It works from any point a move stopped at, and from any point an earlier move
+back stopped at. It needs free disk space too: K2's programs beside K5's until
+the restart, and a passing copy of them in `/tmp` (about 500 MB). Short of it,
+it changes nothing and says both numbers, what to free (never the backup it
+goes back with), and the command to run again. If it stops partway
+(`THE MOVE BACK DID NOT FINISH`), it says whose each part of the server is
+now, what is running, what a restart would start, and the command to run: the
+same one, which goes on from there.
+
+It checks every saved file
 against `move.json` and that the unit still runs the recorded binary as the
 recorded user, then puts back every saved file that differs, saying which:
 the unit and its drop-ins, `daemon.toml`, the move's exit-77 drop-in removed

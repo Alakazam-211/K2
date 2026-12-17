@@ -74050,7 +74050,8 @@ THE MOVE
   A FAILED BACKUP changes nothing: the move deletes the folder it made and
   nothing else, and says so, and whether the daemon still answers.
 
-  FAILED AFTER A CHANGE: the lines start with THE MOVE DID NOT FINISH and end
+  FAILED AFTER A CHANGE: the lines start with THE MOVE DID NOT FINISH, say
+  whose each part is now, what runs and what a restart would start, and end
   with the --back-to-k2 command for the backup it made.
 
 A K2 RUN BY A USER UNIT
@@ -74081,6 +74082,9 @@ GOING BACK
     K5 turns on the new k5 command in K2's kept settings; it stays on
     after going back, so K2 may link ~/.local/bin/k2 to its own k5-cli:
     running it with --version still answers with K2's version.
+    It needs about 500 MB of free disk space; short of it, it changes nothing
+    and says what to free. If it stops partway, it says what state the server
+    is in and the command to run next: the same one, it goes on from there.
 
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the

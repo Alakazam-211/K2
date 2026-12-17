@@ -43,7 +43,7 @@
 4212 crates/k2-core/src/workspace/skill_regen.rs
 4017 crates/k2-daemon/src/routes/http.rs
 4124 crates/k2-daemon/src/permission/walls.rs
-4068 crates/k2-daemon/src/daemon_main.rs
+4076 crates/k2-daemon/src/daemon_main.rs
 4049 crates/k2-daemon/src/compute_ws.rs
 4021 crates/k2-core/src/app_settings.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
@@ -53,7 +53,7 @@
 # lib/editor/ or components/Editor/.
 1581 src/renderer/components/TabBar/TabBar.tsx keep
 1061 src/renderer/components/LiveEditor/mount.ts keep
-1103 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
+1145 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
 1078 src/renderer/components/FileViewerPane/CodeEditor.tsx keep
 
 # Held: a lane is still adding to these. Both rules skip them.
@@ -71,6 +71,8 @@
 # app_settings.rs 4012->4021 (+9), 0.47.5 roster integration (queue-0.47.5-roster): MFA M1's connectMfa switch; split after 0.47.5.
 # compute_ws.rs new row at 4042, 0.47.5 roster integration (queue-0.47.5-roster): compute join links (new row); split after 0.47.5.
 # walls.rs new row at 4124, 0.47.5 roster integration (queue-0.47.5-roster): the roster's cards: generic card, owner cards, home groups, live docs, sudo, fed outbox, peer revoke, join links (new row); split after 0.47.5.
+# daemon_main.rs 4068->4076 (+8), K2's ruling 12-17: the final 0.47.6's folder-trust boot note (what the previous daemon trusted, read before the boot sweep); split in 0.47.7.
+# FileViewerPane.tsx 1103->1145 (+42), K2's ruling 12-17: the final 0.47.6's checked tab-close save (the disk is checked before a tab with unsaved edits closes); split in 0.47.7.
 held crates/k2-core/src/db/schema.rs migrations in flight
 held crates/k2-core/src/db/mod.rs migrations in flight until migrations come from build.rs
 # dispatcher.rs 17097->17156 (+59), 0.47.5 join: the guided tours', bypass consent's and Sessions' route arms beside the 0.47.1 lanes'; split in 0.47.6.

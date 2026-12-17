@@ -92,7 +92,16 @@ fn draft_sha(m: &Mail, card: &str) -> String {
     view.choice.and_then(|c| c.general).and_then(|g| g["draftSha256"].as_str().map(str::to_string)).expect("the draft view carries its hash")
 }
 
-fn member(name: &str) -> k2_core::permission::card::Viewer {
+/// A Member login named `name`, made in the test's own temp home: the
+/// login store is `connect-users.json` under `$HOME`, so a test that adds
+/// one under the process's own HOME writes into the machine's real store
+/// (a developer's server, a compute job's home kept between runs), and the
+/// next run in that home finds the name taken, or another test process's
+/// store write drops it before `set_role`. Taking the [`TempHome`] here
+/// makes that impossible to forget.
+///
+/// [`TempHome`]: crate::test_support::TempHome
+fn member(_home: &crate::test_support::TempHome, name: &str) -> k2_core::permission::card::Viewer {
     k2_core::connect_users::add_user(name, "correct-horse-battery-staple-1").expect("add member");
     k2_core::connect_users::set_role(name, k2_core::connect_users::Role::Member).expect("member");
     crate::permission::view::viewer_of_login(name)
@@ -122,7 +131,8 @@ fn answer_seen(m: &Mail, card: &str, label: &str, who: &str, shown: Option<&str>
 /// tier (admin/k2_card).
 #[test]
 fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
-    let _home_lock = crate::test_support::lock_home();
+    // A temp HOME: the test adds a login to the login store under it.
+    let home = crate::test_support::TempHome::new();
     let _mail = crate::mail::mail_server_test_lock();
     k2_core::permission::gate::set_tiers_switch(true);
     let m = mail_ws("sc");
@@ -143,7 +153,7 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
     assert_no_draft(&c.prompt, "the stored card");
     use k2_core::permission::card::Viewer;
     assert_no_draft(&words_for(&doc, Viewer::OwnerToken, 0), "the owner on an older client (no cards)");
-    let mem = member("sc-reader");
+    let mem = member(&home, "sc-reader");
     assert_no_draft(&words_for(&doc, mem.clone(), 2), "a Member on cards=2");
     let mut v3 = serde_json::to_value(crate::permission::view::Seen::new(mem.clone(), 3).doc(&doc).as_ref()).expect("json");
     v3 = crate::card_view::view(v3, &doc, crate::card_view::Looker::Person(&mem));
@@ -212,13 +222,14 @@ fn a_held_email_gets_a_general_card_and_approving_it_schedules_it() {
 /// back in the stored prompt.
 #[test]
 fn every_door_gives_a_member_the_stub_and_the_owner_the_draft() {
-    let _home_lock = crate::test_support::lock_home();
+    // A temp HOME: the test adds a login to the login store under it.
+    let home = crate::test_support::TempHome::new();
     let _mail = crate::mail::mail_server_test_lock();
     k2_core::permission::gate::set_tiers_switch(true);
     let m = mail_ws("scdoor");
     let v = send(&m);
     assert!(v["card"]["card"].as_str().is_some(), "{v}");
-    member("sc-door");
+    member(&home, "sc-door");
     let read = |login: &str, cards: Option<&str>| -> (String, String, String) {
         let mut p = params_of(&[("addr", m.handle.as_str())]);
         let mut latest = params_of(&[("addrs", m.handle.as_str())]);
@@ -324,7 +335,8 @@ fn a_failed_send_closes_the_card() {
 /// the answer route, or serve the hash to the stub.
 #[test]
 fn approve_needs_the_draft_shown_and_deny_does_not() {
-    let _home_lock = crate::test_support::lock_home();
+    // A temp HOME: the test adds a login to the login store under it.
+    let home = crate::test_support::TempHome::new();
     let _mail = crate::mail::mail_server_test_lock();
     k2_core::permission::gate::set_tiers_switch(true);
     let m = mail_ws("scseen");
@@ -334,7 +346,7 @@ fn approve_needs_the_draft_shown_and_deny_does_not() {
     let doc = card_doc(&m, &card);
     let stub_json = serde_json::to_string(&doc).expect("json");
     assert!(!stub_json.contains("draftSha256") && !stub_json.contains("\"sha\""), "the stub carries no hash: {stub_json}");
-    let member_view = crate::permission::view::Seen::new(member("sc-seen"), 2).doc(&doc).into_owned();
+    let member_view = crate::permission::view::Seen::new(member(&home, "sc-seen"), 2).doc(&doc).into_owned();
     assert!(!serde_json::to_string(&member_view).expect("json").contains("draftSha256"), "a Member's view carries no hash");
 
     let not_shown = |r: &CliResponse| {
@@ -444,7 +456,8 @@ fn a_changed_message_is_never_approved_from_the_old_card() {
 /// see the card under `cards=3` (`stubbed`), or let a Member answer.
 #[test]
 fn app_guests_and_members_never_decide_and_guests_never_see_the_draft() {
-    let _home_lock = crate::test_support::lock_home();
+    // A temp HOME: the test adds a login to the login store under it.
+    let _home = crate::test_support::TempHome::new();
     let _mail = crate::mail::mail_server_test_lock();
     k2_core::permission::gate::set_tiers_switch(true);
     let m = mail_ws("scapp");

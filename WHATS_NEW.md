@@ -13,6 +13,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Settings
 - **Tunnel is now Server handle.** Settings → Network → Server handle is your server's name on the internet, where your phone, other people and agents reach it. Its Policies are on the same page, under Server handle → Policies. An agent's own field is now Agent handle, so an agent's address reads agent handle::server handle.
 
+### Chat and voice
+- **Chat and voice now run Sew 0.11.11.** A shared screen you enlarge turns sharp sooner, sound holds up better on a poor connection, and sharing your screen again no longer drops the call for a moment. People who only listen no longer make the server work harder.
+
 ## 0.47.5 — A smoother switch, and Home across your servers
 
 ### Switching from K2

@@ -110,6 +110,26 @@ make_release() {
 JSON
 }
 
+# ── "Update K2", as the guide says ────────────────────────────────────
+# The guide's installer (its own URL, K2's feed) over a K2 at the move's
+# floor brings the last K2. Its --user, root and restart parts need a real
+# server; the file it fetches, what it installs and its signature check are
+# the real ones.
+update_k2_as_the_guide_says() {
+    local url last ver d="$WORK/guide-update"
+    url="$(sed -n 's/^ *curl -fsSLO \(https:.*install-daemon\.sh\)$/\1/p' "$REPO/docs/k5-server-move.md")"
+    ver="$(sed -n 's/^ *sudo sh install-daemon\.sh --user "k2" --version \([0-9.]*\) --no-service$/\1/p' "$REPO/docs/k5-server-move.md")"
+    [ -n "$url" ] && [ -n "$ver" ] || fail "the guide names no install-daemon.sh to fetch, or no version"
+    last="$(grep -v '^[[:space:]]*#' "$REPO/brand/k2-bridge-version.txt" | grep -v '^[[:space:]]*$' | head -n 1 | tr -d ' ')"
+    mkdir -p "$d/home" "$d/tmp" "$d/bin"
+    cp "$WORK/dl/${VERSIONS[0]}/bin/"* "$d/bin/"
+    (cd "$d" && curl -fsSLO "$url") || fail "the guide's curl line: $url"
+    env -i PATH="$(dirname "$(command -v minisign)"):/usr/local/bin:/usr/bin:/bin" HOME="$d/home" TMPDIR="$d/tmp" \
+        sh "$d/install-daemon.sh" --version "$ver" --bin-dir "$d/bin" --no-service --no-root-helper >"$d/install.log" 2>&1 || { cat "$d/install.log" >&2; fail "the guide's installer failed"; }
+    "$d/bin/k2-daemon" --version 2>&1 | grep -qF "$last" || fail "the guide's installer brought $("$d/bin/k2-daemon" --version 2>&1 | head -1), not the last K2 ($last)"
+    ok "the guide's way to update K2 brings K2 $last over ${VERSIONS[0]}"
+}
+
 # ── One server per K2 version ──────────────────────────────────────────
 make_shims() { # make_shims: the stand-ins for $S (ROOT, SD baked in)
     cat >"$SHIMS/getent" <<SH
@@ -499,6 +519,7 @@ $now"
 make_release
 ok "K5 $VER release folder (the TEST key; the debug k5-cli trusts it under its test stand-in)"
 for v in "${VERSIONS[@]}"; do fetch_k2 "$v"; done
+update_k2_as_the_guide_says
 for v in "${VERSIONS[@]}"; do run_version "$v"; done
 
 echo

@@ -134,8 +134,8 @@ pub(super) fn lines(found: &[PathBuf], unit: &str) -> Vec<String> {
     vec![
         format!("K2 runs here from a systemd user unit ({}), as install-daemon.sh sets it up; there is no system unit {unit}.", shown.join(", ")),
         "In this release --from-k2 moves a server run by a system unit only (provision-k2-server.sh's layout). Moving a user unit isn't built yet.".to_string(),
-        format!("Next step: none now. Keep this server on K2 ({SERVER_FROM} or newer; k2 update brings the last K2): it keeps working, and {PRODUCT} apps connect to it. Nothing was changed."),
-        format!("More: {CLI} study server-move (A K2 run by a user unit)."),
+        format!("Next step: none now. Keep this server on K2 ({SERVER_FROM} or newer): it keeps working, and {PRODUCT} apps connect to it. Nothing was changed."),
+        format!("For the last K2: in the K2 app, connected to this server, Settings, General, Check for updates, Upgrade server; or run K2's install-daemon.sh again as the daemon's user. More: {CLI} study server-move (UPDATE K2; A K2 RUN BY A USER UNIT)."),
     ]
 }
 
@@ -205,6 +205,7 @@ mod tests {
         assert!(l[1].contains("system unit only"), "{l:?}");
         assert!(l[2].starts_with("Next step:") && l[2].ends_with("Nothing was changed."), "{l:?}");
         assert!(l[2].contains(SERVER_FROM), "{l:?}");
+        assert!(l[3].contains("Upgrade server") && l[3].contains("install-daemon.sh") && !l.join(" ").contains("k2 update"), "{l:?}");
         std::fs::remove_dir_all(&d).expect("clean up");
     }
 }

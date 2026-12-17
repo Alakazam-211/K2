@@ -26,14 +26,36 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
 ## Before
 
 1. **K2 0.46.18 or newer, running and answering.** `k2 daemon status` as the
-   daemon user. An older K2 is refused: update K2 first (`k2 update` as the
-   daemon user brings the last K2). The floor is the server move's own, not
-   the desktop's: a server keeps `~/.k2` in place, so the move needs nothing
-   the last K2 added for the desktop switch.
+   daemon user. An older K2 is refused: update K2 first, in one of two ways
+   (`k2 update` isn't one: it only shows the newest version and its page).
+
+   - In the K2 app, connected to the server as its owner or an Admin:
+     Settings, General, **Check for updates**, **Upgrade server**, then
+     **Install & restart**.
+   - On the server, with K2's own installer (the name after `--user` is the
+     daemon's user, the unit's `User=`):
+
+     ```sh
+     sudo apt-get install -y minisign
+     curl -fsSLO https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh
+     sudo sh install-daemon.sh --user "k2" --version 0.46.21 --no-service
+     sudo systemctl restart k2-daemon.service
+     ```
+
+     It installs the last K2 (the daemon, its `k5` program and the root
+     helper, each with its signature checked), never K5. Don't leave
+     `--no-service` out: without it the installer writes a user unit beside
+     the system unit. `--version` names the last K2.
+
+   The floor is the server move's own, not the desktop's: a server keeps
+   `~/.k2` in place, so the move needs nothing the last K2 added for the
+   desktop switch.
    **Run by a system unit.** A K2 that `install-daemon.sh` set up under a
    systemd user unit (`~/.config/systemd/user/k2-daemon.service`) is refused,
    with nothing changed: moving a user unit isn't built yet. Keep that server
-   on K2 for now; it keeps working, and K5 apps connect to it.
+   on K2 for now; it keeps working, and K5 apps connect to it. The app's
+   **Upgrade server** updates it too; so does `sh install-daemon.sh` (the same
+   file as above, `--version 0.46.21` its only flag) run as the daemon's user.
 2. **`sqlite3`.** `sudo apt-get install -y sqlite3`. Without it, back up
    `~/.k2` yourself and pass `--backup-done <path>`. (The signatures are
    checked inside the program; no `minisign` is needed.)

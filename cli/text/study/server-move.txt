@@ -35,6 +35,18 @@ BEFORE (K2 0.46.18 or newer, running; K5's files at hand)
      prints the plan), with F the folder:
        sudo F/k5-cli-linux-<arch> daemon install --from-k2 F --dry-run
 
+UPDATE K2 (the server runs a K2 older than the move takes, or not the last)
+  In the K2 app, connected to the server as its owner or an Admin: Settings,
+  General, Check for updates, Upgrade server, then Install & restart.
+  Or on the server (the name after --user is the unit's User=; keep
+  --no-service: without it a user unit is written beside the system unit):
+    sudo apt-get install -y minisign
+    curl -fsSLO https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh
+    sudo sh install-daemon.sh --user "k2" --version 0.46.21 --no-service
+    sudo systemctl restart k2-daemon.service
+  It brings the last K2, never K5. K2's own update command installs nothing:
+  it shows the newest version and its page.
+
 THE MOVE
   sudo F/k5-cli-linux-<arch> daemon install --from-k2 F
     checks the files (K5 update key, sha256, K5's brand mark; root-helper
@@ -92,7 +104,8 @@ A K2 RUN BY A USER UNIT
   takes a server run by a system unit only (provision-k2-server.sh's
   layout); moving a user unit isn't built yet. It refuses, says so, and
   changes nothing. Next step: none now. Keep the server on K2 (K2's own
-  update brings the last K2): it keeps working, and K5 apps connect to it.
+  installer, run as the daemon's user with --version alone, brings it): it
+  keeps working, and K5 apps connect to it.
 
 GOING BACK
   With B the backup folder the move named (/var/backups/k2-to-k5/<time>):

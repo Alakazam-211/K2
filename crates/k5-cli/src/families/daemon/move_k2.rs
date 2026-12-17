@@ -598,10 +598,16 @@ pub fn check_running(product: &str, version: &str, min_from: &str) -> Step<()> {
         let v = if version.is_empty() { "<unknown>" } else { version };
         return Err(vec![
             format!("The running daemon is K2 {v}; the move starts from K2 {min_from} or newer."),
-            "Update K2 first (k2 update, as the daemon user, brings the last K2), then run the move again. Nothing was changed.".to_string(),
+            format!("Update K2 first. {} Then run the move again. Nothing was changed.", update_k2_line()),
         ]);
     }
     Ok(())
+}
+
+/// How a K2 server gets the last K2 (K2's own `k2 update` downloads
+/// nothing: it shows the newest version and its page).
+pub fn update_k2_line() -> String {
+    format!("In the K2 app, connected to this server: Settings, General, Check for updates, Upgrade server, then Install & restart. Or on the server, with K2's own installer (install-daemon.sh): {CLI} study server-move has the commands under UPDATE K2.")
 }
 
 /// What sits at ExecStart must be K2's daemon (mark `k2`, or none for the
@@ -2310,9 +2316,33 @@ mod tests {
         let guide = include_str!("../../../../../docs/k5-server-move.md");
         for (name, text) in [("help", help.as_str()), ("study page", study), ("docs/k5-server-move.md", guide)] {
             assert!(text.contains(&format!("{bridge} or newer")), "{name} doesn't name the floor {bridge}");
-            let rest = text.replace(bridge, "");
+            // The last K2 is named once more, only as the version its installer
+            // is asked for.
+            let last = format!("--version {}", k2_client::takeover_marker::bridge_version());
+            let rest = text.replace(bridge, "").replace(&last, "");
             assert!(!rest.contains("0.46."), "{name} names a K2 0.46.x other than the bridge {bridge}");
+            assert!(!text.contains("k2 update` as the") && !text.contains("k2 update brings"), "{name} says K2's update command installs something");
         }
+    }
+
+    /// The commands that bring a K2 server the last K2, the same in the
+    /// guide and the study page: K2's own feed (never a K5 release) and its
+    /// installer, as root for the daemon user, then a restart.
+    #[test]
+    fn the_guide_and_the_page_say_how_to_update_k2() {
+        let study = include_str!("../../../../../cli/text/study/server-move.txt");
+        let guide = include_str!("../../../../../docs/k5-server-move.md");
+        for (name, text) in [("study page", study), ("docs/k5-server-move.md", guide)] {
+            for want in [
+                "apt-get install -y minisign",
+                "curl -fsSLO https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh",
+                format!("sh install-daemon.sh --user \"k2\" --version {} --no-service", k2_client::takeover_marker::bridge_version()).as_str(),
+                "systemctl restart k2-daemon.service",
+            ] {
+                assert!(text.contains(want), "{name} lacks {want:?}");
+            }
+        }
+        assert!(study.contains("\nUPDATE K2"), "the refusal names this part of the page");
     }
 
     #[test]
@@ -2419,6 +2449,10 @@ mod tests {
             let e = check_running("K2", old, SERVER_FROM).unwrap_err();
             assert!(e[0].contains("the move starts from K2 0.46.18 or newer"), "{old}: {e:?}");
             assert!(e[1].contains("Update K2 first") && e[1].contains("Nothing was changed."), "{old}: {e:?}");
+            // Both ways that work are named, and never K2's command that
+            // only shows the newest version.
+            assert!(e[1].contains("Upgrade server") && e[1].contains("install-daemon.sh") && e[1].contains("UPDATE K2"), "{old}: {e:?}");
+            assert!(!e.join(" ").contains("k2 update"), "{old}: {e:?}");
         }
         let e = check_running(PRODUCT, "0.47.2", SERVER_FROM).unwrap_err();
         assert!(e[0].contains("already"), "{e:?}");

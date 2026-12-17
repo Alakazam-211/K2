@@ -435,11 +435,30 @@ impl<'a> Carry<'a> {
         for sh in list {
             let Some(rest) = moves(&sh) else { continue };
             shares::remove(&self.store, &sh.owner, &sh.sharee, &sh.path)?;
-            shares::put(&self.store, &shares::Share { path: format!("{}{rest}", to.rel), ..sh })?;
-            n += 1;
+            let (was, with) = (sh.path.clone(), sh.sharee.clone());
+            match follow_move(sh, format!("{}{rest}", to.rel)) {
+                Some(moved) => {
+                    shares::put(&self.store, &moved)?;
+                    n += 1;
+                }
+                None => log_debug!("[docs] the share of {was} with {with} ended: its new path is never shared"),
+            }
         }
         Ok(n)
     }
+}
+
+/// A share whose file or folder moved to `path`: the share route's walls
+/// hold after a move too. It ends on a path no
+/// share reaches (`shares::never_shared`); an agent's write share that
+/// lands in a private folder (its setup) keeps read only
+/// (`share_route::setup_write_blocked`). Otherwise it names `path`.
+pub(crate) fn follow_move(sh: shares::Share, path: String) -> Option<shares::Share> {
+    if shares::never_shared(&path) {
+        return None;
+    }
+    let write = sh.write && !(sh.by.starts_with(super::host::AGENT_PREFIX) && super::share_route::setup_write_blocked(&path));
+    Some(shares::Share { path, write, ..sh })
 }
 
 /// A row the kit can't read, as opposed to a store that can't answer now.
@@ -562,6 +581,38 @@ fn file_moved(rt: &Runtime, key: &DocKey, abs: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Moving a file keeps the share route's walls.
+    /// An agent's write share of notes/temp.md moved onto .k2/agent/ROLE.md
+    /// keeps read only; a person's keeps write (people aren't held to the
+    /// agent rule); a share moved onto a secret path ends; any other move
+    /// keeps the share as it was, under the new name.
+    #[test]
+    fn a_moved_share_keeps_the_share_routes_walls() {
+        let share = |by: &str, path: &str, folder: bool| shares::Share {
+            owner: "a".into(),
+            sharee: "b".into(),
+            path: path.into(),
+            folder,
+            write: true,
+            history: true,
+            comment: false,
+            by: by.into(),
+            at_ms: 1,
+        };
+        let moved = follow_move(share("agent:a", "notes/temp.md", false), ".k2/agent/ROLE.md".into()).expect("it stays, read only");
+        assert_eq!((moved.path.as_str(), moved.write, moved.history), (".k2/agent/ROLE.md", false, true), "{moved:?}");
+        let moved = follow_move(share("agent:a", "notes", true), "sub/.k5/skills".into()).expect("a folder too");
+        assert!(!moved.write, "a private folder at any depth: {moved:?}");
+        let moved = follow_move(share("person:owner", "notes/temp.md", false), ".k2/agent/ROLE.md".into()).expect("a person's");
+        assert!(moved.write, "a person's share keeps write: {moved:?}");
+        for secret in [".k2/secrets/token.txt", ".ssh/config", ".env", ".ssh", ".k2/vault/k"] {
+            assert_eq!(follow_move(share("person:owner", "notes/temp.md", false), secret.into()), None, "{secret}: a person's ends");
+            assert_eq!(follow_move(share("agent:a", "notes/temp.md", false), secret.into()), None, "{secret}: an agent's ends");
+        }
+        let moved = follow_move(share("agent:a", "notes/temp.md", false), "notes/final.md".into()).expect("an ordinary move");
+        assert_eq!((moved.path.as_str(), moved.write), ("notes/final.md", true));
+    }
 
     #[test]
     fn a_shelf_keeps_the_folder_and_the_ending() {

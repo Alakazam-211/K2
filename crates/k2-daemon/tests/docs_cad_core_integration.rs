@@ -49,6 +49,14 @@ mod dwg_support;
 const OWNER: &str = "owner-token-docs-cad-core";
 const WHY: &str = concat!(k2_core::product_name!(), " can't save drawing edits yet; this file opens read-only.");
 const WHY_WHOLE: &str = "Drawings change through edits; whole-file saves aren't supported yet.";
+/// 0.47.6: undo, redo and revert on a .dxf have their own words.
+const WHY_UNDO: &str = concat!(
+    "Undo on drawings isn't available yet. To take back your last change, delete what you added or set the fields back with the entity verbs; ",
+    k2_core::cli_name!(),
+    " doc log <file> lists versions, and ",
+    k2_core::cli_name!(),
+    " doc entity diff <V1> <V2> <file> shows what a change did."
+);
 
 fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
@@ -368,16 +376,16 @@ async fn the_cad_core_headless() {
     assert_eq!((&status_before["version"], &status_before["disk"]["state"]), (&json!(7), &json!("clean")), "{status_before}");
     // A person (the owner token) included: no whole-file write of any
     // drawing. A .dxf changes through its edit verbs (the Steward's words);
-    // a .dwg is read only.
-    for (p, why) in [(&plan, WHY_WHOLE), (&site, WHY)] {
-        for (route, body) in [
-            ("/cli/docs/write", json!({"path": p, "base": "7", "bytesB64": "AAAA"})),
-            ("/cli/docs/restore", json!({"path": p, "version": 1})),
-            ("/cli/docs/undo", json!({"path": p})),
+    // a .dwg is read only. Undo on a .dxf says undo isn't built yet (0.47.6).
+    for (p, why, undo_why) in [(&plan, WHY_WHOLE, WHY_UNDO), (&site, WHY, WHY)] {
+        for (route, body, want) in [
+            ("/cli/docs/write", json!({"path": p, "base": "7", "bytesB64": "AAAA"}), why),
+            ("/cli/docs/restore", json!({"path": p, "version": 1}), why),
+            ("/cli/docs/undo", json!({"path": p}), undo_why),
         ] {
             let (st, out) = http(port, "POST", &format!("{route}?token={OWNER}"), Some(&body.to_string()));
             let v = refused(route, st, &out, 409, "cad_writer_disabled");
-            assert_eq!((&v["error"]["hint"], &v["error"]["exit"]), (&json!(why), &json!(3)), "{route}: {out}");
+            assert_eq!((&v["error"]["hint"], &v["error"]["exit"]), (&json!(want), &json!(3)), "{route}: {out}");
         }
         let url = format!("ws://127.0.0.1:{port}/cli/docs/live?token={OWNER}&doc={}", enc(p));
         let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.expect("a socket");

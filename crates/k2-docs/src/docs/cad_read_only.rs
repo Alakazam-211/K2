@@ -37,7 +37,7 @@
 
 use std::io::Read;
 
-use k2_core::{docs_cores, product_name};
+use k2_core::{cli_name, docs_cores, product_name};
 use k2_mpc_base::index::{IndexDraft, IndexLimits, IndexRefused, IndexSpec};
 use k2_mpc_base::session::{AgentWrites, BlobMerge, BlobPack, SaveMerge};
 use k2_mpc_dxf::DxfPack;
@@ -81,6 +81,25 @@ pub const WHY: &str = concat!(product_name!(), " can't save drawing edits yet; t
 /// The refusal's words for a whole-file write of a drawing that takes the
 /// edit verbs (a `.dxf` while they are on), for people and agents alike.
 pub const WHY_WHOLE: &str = "Drawings change through edits; whole-file saves aren't supported yet.";
+
+/// The refusal's words for `undo`, `redo` and `revert` on a drawing that
+/// takes the edit verbs (0.47.6, K2 Cores' undo note): undo isn't built for
+/// drawings yet (the kit's blob undo comes later), so it says what to do
+/// now. Whole-file writes keep [`WHY_WHOLE`]. A `restore` is a whole-file
+/// write (refused too), so it isn't offered here.
+pub const WHY_UNDO: &str = concat!(
+    "Undo on drawings isn't available yet. To take back your last change, delete what you added or set the fields back with the entity verbs; ",
+    cli_name!(),
+    " doc log <file> lists versions, and ",
+    cli_name!(),
+    " doc entity diff <V1> <V2> <file> shows what a change did."
+);
+
+/// The undo routes, which get [`WHY_UNDO`] on a drawing that takes the
+/// edit verbs.
+fn is_undo_route(path: &str) -> bool {
+    matches!(path, super::routes::UNDO | super::routes::REDO | super::routes::REVERT)
+}
 
 /// The CAD pack's edit verbs on a `.dxf`, by their first two words: the
 /// pack's own list (`k2_mpc_dxf::edit::NAMES`), so a verb it adds is known
@@ -143,7 +162,19 @@ pub fn cap(rel: &str, r: super::host::DocRights) -> super::host::DocRights {
 pub fn refusal(rel: &str) -> CliResponse {
     // A drawing that takes the edit verbs changes through them; a whole-file
     // save of it isn't supported (people included: the Steward's rule).
-    let why = if verbs_on(rel) { WHY_WHOLE } else { WHY };
+    refusal_with(rel, if verbs_on(rel) { WHY_WHOLE } else { WHY })
+}
+
+/// [`refusal`] for a call on `path`: an undo, redo or revert of a drawing
+/// that takes the edit verbs says [`WHY_UNDO`], not the whole-file words.
+pub fn refusal_on(path: &str, rel: &str) -> CliResponse {
+    if is_undo_route(path) && verbs_on(rel) {
+        return refusal_with(rel, WHY_UNDO);
+    }
+    refusal(rel)
+}
+
+fn refusal_with(rel: &str, why: &str) -> CliResponse {
     let mut r = super::routes::with_exit(super::caller::refusal("409 Conflict", CODE, why), k2_mpc_base::tools::exit::REFUSED);
     if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&r.body) {
         if let Some(e) = v.get_mut("error").and_then(serde_json::Value::as_object_mut) {
@@ -164,7 +195,7 @@ pub fn refused(path: &str, rel: &str, writes: bool, argv: Option<&[String]>) -> 
         return None;
     }
     let verb = path == super::routes::TOOL && argv.is_some_and(is_edit_verb);
-    (writes || (verb && !verbs_on(rel))).then(|| refusal(rel))
+    (writes || (verb && !verbs_on(rel))).then(|| refusal_on(path, rel))
 }
 
 /// The docs socket's decline for a drawing K2 must not write: `(code,
@@ -352,6 +383,45 @@ mod tests {
         set_edit_verbs_for_test(Some(false));
         assert!(!cap("plan.dxf", full()).edit, "the switch off again");
         assert!(refused(tool, "plan.dxf", false, Some(&mv)).is_some());
+        set_edit_verbs_for_test(None);
+        super::super::cores::tests::all_off();
+    }
+
+    /// 0.47.6 (K2 Cores' undo note): undo, redo and revert on a `.dxf` that
+    /// takes the edit verbs are refused with their own words, what to do
+    /// now; a whole-file write (write, edit, restore, use-theirs) keeps the
+    /// whole-file words, and a `.dwg` (no edit verbs) keeps the read-only
+    /// words for all of them.
+    #[test]
+    fn undo_redo_and_revert_on_a_drawing_say_undo_isnt_built_yet() {
+        let _m = super::super::cores::tests::mirror_lock();
+        super::super::cores::tests::all_off();
+        super::super::cores::set_for_test("cad", true);
+        set_edit_verbs_for_test(Some(true));
+        let hint = |route: &str, rel: &str| -> (serde_json::Value, serde_json::Value) {
+            let r = refused(route, rel, true, None).unwrap_or_else(|| panic!("{route} {rel}: refused"));
+            assert_eq!(r.status, "409 Conflict", "{route}");
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!((v["error"]["code"].as_str(), v["error"]["exit"].as_u64()), (Some(CODE), Some(3)), "{route}: {v}");
+            assert_eq!(v["error"]["path"], serde_json::json!(rel), "{v}");
+            (v["error"]["hint"].clone(), v)
+        };
+        for route in [super::super::routes::UNDO, super::super::routes::REDO, super::super::routes::REVERT] {
+            let (h, v) = hint(route, "plan.dxf");
+            assert_eq!(h, serde_json::json!(WHY_UNDO), "{route}: {v}");
+            assert_eq!(hint(route, "site.dwg").0, serde_json::json!(WHY), "{route}: a .dwg is read-only");
+        }
+        for route in ["/cli/docs/write", "/cli/docs/edit", "/cli/docs/restore", "/cli/docs/use-theirs"] {
+            assert_eq!(hint(route, "plan.dxf").0, serde_json::json!(WHY_WHOLE), "{route}: a whole-file write");
+        }
+        use k2_core::brand::CLI_NAME;
+        assert_eq!(
+            WHY_UNDO,
+            format!(
+                "Undo on drawings isn't available yet. To take back your last change, delete what you added or set the fields back with the entity verbs; {CLI_NAME} doc log <file> lists versions, and {CLI_NAME} doc entity diff <V1> <V2> <file> shows what a change did."
+            )
+        );
+        assert!(!WHY_UNDO.contains("restore"), "restore is a whole-file write, refused on a drawing: never offered");
         set_edit_verbs_for_test(None);
         super::super::cores::tests::all_off();
     }

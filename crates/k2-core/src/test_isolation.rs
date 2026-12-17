@@ -280,6 +280,19 @@ mod tests {
         assert!(!home_is_isolated(Path::new("/home/k2-x-home-0123456789abcdef0123456789abcdef"), Some(Path::new("/home/k2-x-home-0123456789abcdef0123456789abcdef")), &roots), "the real home, whatever its name");
     }
 
+    /// A home made by `TempHome::under` outside every temp root (k2-daemon's
+    /// fence test keeps one in the checkout's target/) is a test's own: the
+    /// store guard lets the daemon's stores open there (final pass 12-16:
+    /// the guard refused `target/k2t/k2t-<8 hex>` in a full k2-daemon run).
+    #[test]
+    fn a_temp_home_made_under_any_folder_is_a_test_home() {
+        let parent = std::env::temp_dir().join(format!("k2-under-{}-{}", std::process::id(), line!()));
+        let home = crate::test_env::TempHome::under(&parent);
+        assert!(home_is_isolated(home.path(), Some(Path::new("/Users/someone")), &[]), "{}", home.path().display());
+        drop(home);
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
     /// macOS's temp root is `/var/...`, a link to `/private/var/...`. A home
     /// under the root that doesn't exist yet must resolve through the same
     /// link. Built with a real link so Linux checks it too.

@@ -512,15 +512,17 @@ impl TempHome {
         Self::new()
     }
 
-    /// A fresh temp home under `parent` (`<parent>/k2t-<8 hex>`), for a test
-    /// whose home must sit in no crowded system folder. A folder fence lists
-    /// every entry of a system folder (`/tmp`, `/var`) that holds the home,
-    /// so a home under a busy `/tmp` can overflow what a session start
-    /// carries, and whether it does then depends on the machine.
+    /// A fresh temp home under `parent` (`<parent>/k2-test-home-<32 hex>`),
+    /// for a test whose home must sit in no crowded system folder. A folder
+    /// fence lists every entry of a system folder (`/tmp`, `/var`) that holds
+    /// the home, so a home under a busy `/tmp` can overflow what a session
+    /// start carries, and whether it does then depends on the machine. Its
+    /// name is a stub home's ([`StubHome`]), so the prod-isolation guard
+    /// knows it as a test's own home wherever `parent` is
+    /// (`test_isolation::home_is_isolated`).
     pub fn under(parent: &Path) -> Self {
         std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("create {}: {e}", parent.display()));
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        Self::at(parent.join(format!("k2t-{}", &id[..8])))
+        Self::at(parent.join(format!("k2-test-home-{}", uuid::Uuid::new_v4().simple())))
     }
 
     fn at(home: PathBuf) -> Self {

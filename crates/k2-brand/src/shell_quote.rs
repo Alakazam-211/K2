@@ -104,12 +104,10 @@ fn frame(kind: Kind) -> Frame {
 }
 
 fn starts(t: &[char], i: usize, s: &str) -> bool {
-    let mut j = i;
-    for c in s.chars() {
+    for (j, c) in (i..).zip(s.chars()) {
         if t.get(j) != Some(&c) {
             return false;
         }
-        j += 1;
     }
     true
 }
@@ -216,14 +214,14 @@ pub fn places(text: &str, mark: char) -> Vec<Place> {
                         break;
                     }
                     let place = if raw { Place::HeredocRaw } else { Place::Heredoc };
-                    out.extend(std::iter::repeat(place).take(line.matches(mark).count()));
+                    out.extend(std::iter::repeat_n(place, line.matches(mark).count()));
                 }
             }
             continue;
         }
         if c == '#' && lines_code && (i == 0 || separator(t[i - 1])) {
             let e = t[i..].iter().position(|&x| x == '\n').map_or(n, |p| i + p);
-            out.extend(std::iter::repeat(Place::Comment).take(t[i..e].iter().filter(|&&x| x == mark).count()));
+            out.extend(std::iter::repeat_n(Place::Comment, t[i..e].iter().filter(|&&x| x == mark).count()));
             i = e;
             continue;
         }

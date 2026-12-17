@@ -90,6 +90,7 @@ git -C "$repo" config user.email test@example.invalid
 printf 'x\n' > "$repo/src/f.txt"
 printf 'id = "k5"\n' > "$repo/brand/k5/brand.toml"
 printf '/.k2/*\n' > "$repo/.gitignore"
+printf '[toolchain]\nchannel = "1.98.7"\n' > "$repo/rust-toolchain.toml"
 git -C "$repo" add -A
 git -C "$repo" commit -qm "base"
 BASE="$(git -C "$repo" rev-parse HEAD)"
@@ -284,7 +285,7 @@ assert run_argv[:2] == ["compute", "run"], run_argv
 assert "--secret" not in run_argv, "a macOS node takes no --secret: %r" % run_argv
 assert pairs(run_argv, "--preset") == ["k2-release-intel"], run_argv
 assert pairs(run_argv, "--workspace") == ["k2-rel-ws"], run_argv
-assert pairs(run_argv, "--needs") == ["node@22,bun,cmake@3"], run_argv
+assert pairs(run_argv, "--needs") == ["node@22,bun,cmake@3,rust@1.98.7+target:x86_64-apple-darwin"], run_argv
 assert pairs(run_argv, "--cpus") == ["7"] and pairs(run_argv, "--mem") == ["12G"], run_argv
 assert pairs(run_argv, "--artifact") == ["dist-intel-unsigned/*"], run_argv
 # Bounded and first in the queue (0.47.5): it must end well inside the 12 h approval.
@@ -326,6 +327,22 @@ fi
     && grep -q "oauth baked" "$tmp/out" && pass "collect: verified receipt + build-info oauth baked + daemon bake check, unpacked" \
     || fail "collect happy path" "$(cat "$tmp/out")"
 no_values "macOS: no OAuth value or zone in argv, the k2 log or the printed output" "$tmp/k2.argv.jsonl" "$tmp/k2.log" "$tmp/out"
+
+# 1b. The pin is the one of the commit that is built, never the checkout's
+#     working tree's; a commit without one is not sent.
+printf '[toolchain]\nchannel = "1.0.0"\n' > "$repo/rust-toolchain.toml"
+if run_ic 'k2_intel_compute_start' && grep -q "rust@1.98.7+target:x86_64-apple-darwin" "$tmp/k2.argv.jsonl" && ! grep -q "rust@1.0.0" "$tmp/k2.argv.jsonl"; then
+    pass "the Rust pin sent is the built commit's"
+else
+    fail "pin of the commit" "$(cat "$tmp/out"); $(head -1 "$tmp/k2.argv.jsonl")"
+fi
+git -C "$repo" checkout -q -- rust-toolchain.toml
+NO_PIN="$(git -C "$repo" commit-tree "${BASE}:brand" -m "no pin")"
+if ! run_ic 'k2_intel_compute_start' K2_SHADOW_COMMIT="$NO_PIN" && [ ! -s "$tmp/k2.log" ] && grep -q "has no Rust pin (rust-toolchain.toml)" "$tmp/out"; then
+    pass "a commit with no Rust pin: nothing submitted, the release stops and says why"
+else
+    fail "no pin" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
+fi
 
 # 2. The operator's own .k2/compute.toml: used beside ours, back byte for byte.
 mkdir -p "$repo/.k2"

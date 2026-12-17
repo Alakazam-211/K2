@@ -59,6 +59,10 @@
 #   - --workspace "$K2_COMPUTE_WORKSPACE" (so the job runs as that workspace)
 #   - --env "BUILD_BRAND_DIR=<brand/id>" --env "BUILD_BRAND_TREE=<tree>"
 #   - --needs node@22,bun,cmake@3 (aws-lc-sys may want cmake; mise has it)
+#     and rust@<pin>+target:x86_64-apple-darwin, the pin as that commit's
+#     rust-toolchain.toml has it: the node installs the compiler and the
+#     Intel standard library before the job starts, which a job can't (the
+#     node's toolchains are read-only to it). No pin there: not sent.
 #   The job's disk is the workspace grant's (k2 compute grant --max-disk;
 #   `k2 compute run` has no per-job disk flag), e.g. 60 GB.
 #
@@ -111,6 +115,9 @@
 # unpacks it and performs Developer ID signing, Rosetta launch check,
 # notarization, and DMG packaging locally in Step 7.2. A submit/fetch/verify
 # error after a valid opt-in falls back to the local Intel cross-build.
+
+# shellcheck source=scripts/lib/rust-pin.sh
+source "$(dirname "${BASH_SOURCE[0]}")/rust-pin.sh"
 
 K2_INTEL_MAC_BUILD="${K2_INTEL_MAC_BUILD:-local}"
 K2_INTEL_COMPUTE_FELL_BACK=""
@@ -374,13 +381,19 @@ k2_intel_compute_start() {
     K2_INTEL_COMPUTE_COMMIT="$commit"
     K2_INTEL_COMPUTE_TREE="$(git rev-parse "${commit}^{tree}")"
 
+    local pin
+    if ! pin="$(K2_RUST_PIN_REPO="$(git rev-parse --show-toplevel)" k2_rust_pin "$commit")"; then
+        _k2ic_stop "commit ${commit:0:12} has no Rust pin (rust-toolchain.toml): the node can't be told which compiler to install"
+        return 1
+    fi
+
     # The pinned node, and alone on it (--exclusive): no other job, its own
     # workspace's included, shares the node while the OAuth values are in
     # the build's env.
     local -a args=(compute run "$K2_INTEL_MAC_NODE")
     # --mem: the node's cap must allow it (the fat-LTO link of the Intel app
     # peaks near 14 GB, and macOS swaps beyond).
-    args+=(--sha "$commit" --cpus 7 --mem "${K2_INTEL_COMPUTE_MEM:-12G}" --needs node@22,bun,cmake@3 --detach --json --expect 25m)
+    args+=(--sha "$commit" --cpus 7 --mem "${K2_INTEL_COMPUTE_MEM:-12G}" --needs "node@22,bun,cmake@3,rust@${pin}+target:x86_64-apple-darwin" --detach --json --expect 25m)
     args+=(--exclusive --why "K2 release build: Intel Mac app, alone on the node while it holds the OAuth values")
     # Bounded, and first in the node's queue (header): it has to end well
     # inside the signing approval's 12 h, whatever the node is doing.

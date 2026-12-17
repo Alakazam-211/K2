@@ -126,6 +126,7 @@ for pair in "K2_MAC_APP_NAME=$K2RN_APP" "K2_DAEMON_HELPER_APP=$K2RN_DAEMON_APP" 
 done
 echo "Names: ${K2RN_APP} with ${K2RN_DAEMON_APP} and ${K2RN_SCREEN_APP} (brand ${K2RN_BRAND_ID})."
 
+# On a node the job's --needs brought it (scripts/lib/release-intel-compute.sh).
 if ! rustup target list --installed | grep -qx x86_64-apple-darwin; then
     echo "Adding x86_64-apple-darwin target..."
     rustup target add x86_64-apple-darwin

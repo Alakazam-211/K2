@@ -13,6 +13,7 @@
 //! | [`caller`] | who is calling, and the participant K2 stamps for them (K2) |
 //! | [`target`] | workspace + path → a jailed doc key, and the deny list (K2) |
 //! | [`shares`] | cross-workspace shares on the kit's host table (MI25) |
+//! | [`share_route`] | `k5 doc share`, `unshare`, `shares`: people, and agents for their own workspace (0.47.6) |
 //! | [`agent_live`] | `k5 doc new`, `doc open --for`, `doc view --out`: the agent's own-workspace routes (0.47.2) |
 //! | [`core_hooks`] | the pack hooks for agent live docs: `empty_doc` (`k5 doc new`) and `render` (`k5 doc view`), per core (0.47.2) |
 //! | [`cores`] | Settings → Cores → Multiplayer: the per-core switches, the `core_off` gate, turning a core on or off |
@@ -84,6 +85,9 @@ mod person_writer;
 pub mod preview;
 pub mod routes;
 pub mod say;
+pub mod share_route;
+#[cfg(test)]
+mod share_route_tests;
 pub mod shares;
 pub mod target;
 pub mod theirs;

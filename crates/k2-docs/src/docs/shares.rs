@@ -2,7 +2,8 @@
 //!
 //! An agent may open a doc in **another** workspace only when both hold:
 //! the two workspaces are connected (comms), **and** a person (owner token,
-//! or an Admin/Owner login) shared that file, or a folder above it, with
+//! or an Admin/Owner login), or the owning workspace's own agent (0.47.6,
+//! [`super::share_route`]), shared that file, or a folder above it, with
 //! the agent's workspace. Shares are off by default, read-only by default;
 //! `write`, `history` and `comment` (a read-only share may comment; `write`
 //! implies it) are separate grants. Revoking deletes the row, and
@@ -42,7 +43,8 @@ pub struct Share {
     /// written before comments: no.
     #[serde(default)]
     pub comment: bool,
-    /// Who shared it (`person:<key>`).
+    /// Who shared it: `person:<key>`, or `agent:<project id>` (an agent
+    /// shares its own workspace's files, 0.47.6).
     pub by: String,
     pub at_ms: u64,
 }
@@ -104,6 +106,11 @@ pub fn put(store: &DocStore, s: &Share) -> Result<Option<Share>, StoreError> {
     Ok(prev)
 }
 
+/// The share at one key, when there is one.
+pub fn get(store: &DocStore, owner: &str, sharee: &str, path: &str) -> Result<Option<Share>, StoreError> {
+    Ok(store.host_get(NS, &key(owner, sharee, path))?.and_then(|v| decode(&v)))
+}
+
 /// Remove one share; returns it when it existed.
 pub fn remove(store: &DocStore, owner: &str, sharee: &str, path: &str) -> Result<Option<Share>, StoreError> {
     let k = key(owner, sharee, path);
@@ -126,6 +133,19 @@ pub fn list(store: &DocStore, owner: Option<&str>, sharee: Option<&str>) -> Resu
         .into_iter()
         .filter_map(|(_, v)| decode(&v))
         .filter(|s| sharee.is_none_or(|w| s.sharee == w))
+        .collect())
+}
+
+/// The shares into and out of workspace `ws`: those it made (owner) and
+/// those made with it (sharee); with `with`, only those between the two.
+pub fn involving(store: &DocStore, ws: &str, with: Option<&str>) -> Result<Vec<Share>, StoreError> {
+    Ok(store
+        .host_scan(NS, "")?
+        .into_iter()
+        .filter_map(|(_, v)| decode(&v))
+        .filter(|s| {
+            (s.owner == ws && with.is_none_or(|w| s.sharee == w)) || (s.sharee == ws && with.is_none_or(|w| s.owner == w))
+        })
         .collect())
 }
 
@@ -225,6 +245,29 @@ mod tests {
         assert_eq!(list(&st, Some("a"), None).expect("list").len(), 2);
         assert_eq!(list(&st, None, Some("b")).expect("list").len(), 2);
         assert_eq!(list(&st, None, Some("z")).expect("list").len(), 0);
+        drop(st);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    /// A workspace's list holds what it shared and what was shared with
+    /// it; `with` keeps only the pair, both ways.
+    #[test]
+    fn involving_lists_into_and_out_of_a_workspace() {
+        let (st, dir) = store();
+        put(&st, &share("a", "b", "x.md", false, false, false)).expect("put");
+        put(&st, &share("b", "a", "y.md", false, false, false)).expect("put");
+        put(&st, &share("c", "a", "z.md", false, false, false)).expect("put");
+        put(&st, &share("b", "c", "w.md", false, false, false)).expect("put");
+        let paths = |v: Vec<Share>| {
+            let mut p: Vec<String> = v.into_iter().map(|s| s.path).collect();
+            p.sort();
+            p
+        };
+        assert_eq!(paths(involving(&st, "a", None).expect("list")), ["x.md", "y.md", "z.md"]);
+        assert_eq!(paths(involving(&st, "a", Some("b")).expect("list")), ["x.md", "y.md"]);
+        assert_eq!(paths(involving(&st, "c", None).expect("list")), ["w.md", "z.md"]);
+        assert_eq!(get(&st, "a", "b", "x.md").expect("get").map(|s| s.path).as_deref(), Some("x.md"));
+        assert_eq!(get(&st, "b", "a", "x.md").expect("get"), None, "keys are one-way");
         drop(st);
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

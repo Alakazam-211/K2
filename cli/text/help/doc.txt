@@ -358,10 +358,27 @@ verb; k2 doc explain <MPC-E…> plan.k5board says what an error means. A board's
 bytes are only written through its format's codec, so every other doc verb
 (cat, write, restore, versions …) refuses a .k5board: board_file, exit 4 (not
 a doc).
-Sharing with another workspace (people only):
-  k2 doc share <file-or-folder> --with <ws> [--write] [--history] [--comment] -w <ws>
-                                      (--comment: a read-only share may comment)
-  k2 doc unshare <file-or-folder> --with <ws> -w <ws> · shares [-w <ws>] [--with <ws>]
+Sharing with another workspace (people and agents):
+  k2 doc share <file-or-folder> --with <ws> [--write] [--history] [--comment] [-w <ws>]
+      Let another workspace's people and agents open a file or folder of YOUR
+      workspace, live, as the same doc (never a copy). Read-only unless you add:
+        --write     they may edit
+        --history   they may read and restore earlier versions
+        --comment   a read-only share may still comment
+      An agent shares on its own authority, within its own workspace only (no
+      -w needed; people name it with -w), and never wider than its own rights
+      there (sharing --write needs edit, and --history needs history; else
+      exit 3, share_wider_than_yours).
+      Every share is attributed to whoever made it and shown to the people of
+      both workspaces.
+  k2 doc unshare <file-or-folder> --with <ws> [-w <ws>]
+      Take a share back; their open sessions lose it within seconds. Whoever
+      shared it, the server's owner and its Admins may unshare.
+  k2 doc shares [-w <ws>] [--with <ws>]
+      List the shares into and out of a workspace (an agent: its own): what,
+      with whom, which rights, and who shared it (--json: when, atMs).
+  Before you share, check whom you're bringing in (k2 connections list);
+  share the smallest folder or file that does the job, and unshare when done.
 
 Flags (any verb): -w/--workspace <ws> (a relative path is then inside it;
 default: the file you name, from where you stand) · --on-behalf-of <person>

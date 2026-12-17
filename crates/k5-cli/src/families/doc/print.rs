@@ -1205,17 +1205,16 @@ pub fn share(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
         i += 1;
     }
     let args = ctx.parse(&rest)?;
+    // -w: the workspace the file is in (an agent's own when absent; a
+    // person names it, else the server refuses).
     if with.is_empty() {
         return Err(ctx.usage(format!(
-            "{CLI_NAME} doc {verb} <file-or-folder> --with <workspace> -w <its workspace>"
+            "{CLI_NAME} doc {verb} <file-or-folder> --with <workspace> [-w <its workspace>]"
         )));
-    }
-    if ctx.ws.is_empty() {
-        return Err(ctx.usage("name the workspace the file is in: -w <workspace>"));
     }
     if args.len() != 1 {
         return Err(ctx.usage(format!(
-            "{CLI_NAME} doc {verb} <file-or-folder> --with <workspace> -w <ws>"
+            "{CLI_NAME} doc {verb} <file-or-folder> --with <workspace> [-w <ws>]"
         )));
     }
     let rel = args[0].clone();
@@ -1281,11 +1280,12 @@ pub fn shares(ctx: &mut Ctx, words: &[String]) -> Step {
         for sh in &rs {
             let g = grants(sh, 7)?;
             pr.line(&format!(
-                "{}:{}{} -> {}  ({g})",
+                "{}:{}{} -> {}  ({g}){}",
                 sg(sh, "owner", 8)?,
                 gt_or(sh, "path", 8)?.map_or_else(|| ".".to_string(), st),
                 if tr(sh, "folder", 8)? { "/" } else { "" },
-                sg(sh, "sharee", 8)?
+                sg(sh, "sharee", 8)?,
+                gt_or(sh, "by", 8)?.map_or_else(String::new, |b| format!("  by {}", st(b)))
             ));
         }
         Ok(Exit::Ok)

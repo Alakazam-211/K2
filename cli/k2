@@ -74443,12 +74443,15 @@ PSD/PSB FILES (layers, claims and comments)
 
 RIGHTS
   Your own workspace: read, edit and history. Another workspace: it must
-  be connected to yours (k2 connections) AND a person must share the file
-  or a folder with yours. A share is read-only unless it grants write;
-  history (k2 doc log) is its own grant, and so is commenting on a
-  read-only share (edit includes it). Refused: not_connected,
-  doc_not_shared (ask with the permission card the error names),
-  doc_forbidden (read-only), history_forbidden, forbidden_comment.
+  be connected to yours (k2 connections) AND a person, or that workspace's
+  agent, must share the file or a folder with yours. A share is read-only
+  unless it grants write; history (k2 doc log) is its own grant, and so is
+  commenting on a read-only share (edit includes it). Refused:
+  not_connected, doc_not_shared (ask with the permission card the error
+  names), doc_forbidden (read-only), history_forbidden, forbidden_comment.
+  You may share your own workspace's files and folders yourself (k2 doc
+  share --help): never wider than your own rights (share_wider_than_yours),
+  and you take back only the shares you made (not_your_share).
   Secrets, the vault folder, git's own folder, files K2 writes itself
   (AGENTS.md, K2's skills) and K2's other .k2/ configuration are never live
   docs (exit 4, declined); nor is any file over 32 MiB.
@@ -125254,10 +125257,27 @@ verb; k2 doc explain <MPC-E…> plan.k5board says what an error means. A board's
 bytes are only written through its format's codec, so every other doc verb
 (cat, write, restore, versions …) refuses a .k5board: board_file, exit 4 (not
 a doc).
-Sharing with another workspace (people only):
-  k2 doc share <file-or-folder> --with <ws> [--write] [--history] [--comment] -w <ws>
-                                      (--comment: a read-only share may comment)
-  k2 doc unshare <file-or-folder> --with <ws> -w <ws> · shares [-w <ws>] [--with <ws>]
+Sharing with another workspace (people and agents):
+  k2 doc share <file-or-folder> --with <ws> [--write] [--history] [--comment] [-w <ws>]
+      Let another workspace's people and agents open a file or folder of YOUR
+      workspace, live, as the same doc (never a copy). Read-only unless you add:
+        --write     they may edit
+        --history   they may read and restore earlier versions
+        --comment   a read-only share may still comment
+      An agent shares on its own authority, within its own workspace only (no
+      -w needed; people name it with -w), and never wider than its own rights
+      there (sharing --write needs edit, and --history needs history; else
+      exit 3, share_wider_than_yours).
+      Every share is attributed to whoever made it and shown to the people of
+      both workspaces.
+  k2 doc unshare <file-or-folder> --with <ws> [-w <ws>]
+      Take a share back; their open sessions lose it within seconds. Whoever
+      shared it, the server's owner and its Admins may unshare.
+  k2 doc shares [-w <ws>] [--with <ws>]
+      List the shares into and out of a workspace (an agent: its own): what,
+      with whom, which rights, and who shared it (--json: when, atMs).
+  Before you share, check whom you're bringing in (k2 connections list);
+  share the smallest folder or file that does the job, and unshare when done.
 
 Flags (any verb): -w/--workspace <ws> (a relative path is then inside it;
 default: the file you name, from where you stand) · --on-behalf-of <person>
@@ -127476,9 +127496,10 @@ if v.get("hint"):
                 esac
             done
             _doc_parse ${rest[@]+"${rest[@]}"}
-            [ -n "$with" ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> -w <its workspace>"
-            [ -n "$_DOC_WS" ] || _doc_die usage "name the workspace the file is in: -w <workspace>"
-            [ ${#_DOC_ARGS[@]} -eq 1 ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> -w <ws>"
+            # -w: the workspace the file is in (an agent's own when absent;
+            # a person names it, else the server refuses).
+            [ -n "$with" ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> [-w <its workspace>]"
+            [ ${#_DOC_ARGS[@]} -eq 1 ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> [-w <ws>]"
             local rel="${_DOC_ARGS[0]}"
             if [ "$verb" = share ]; then
                 _doc_call POST /cli/docs/share "$(_doc_body "$rel" with "$with" @write "$write" @history "$history" @comment "$comment")"
@@ -127511,7 +127532,7 @@ if not rows:
     print("No shares.")
 for s in rows:
     grants = ["read"] + [g for g in ("write", "history", "comment") if s.get(g)]
-    print("%s:%s%s -> %s  (%s)" % (s.get("owner"), s.get("path") or ".", "/" if s.get("folder") else "", s.get("sharee"), ", ".join(grants)))
+    print("%s:%s%s -> %s  (%s)%s" % (s.get("owner"), s.get("path") or ".", "/" if s.get("folder") else "", s.get("sharee"), ", ".join(grants), ("  by %s" % s["by"]) if s.get("by") else ""))
 ' ;;
         blame)
             local range="" form="rendered"

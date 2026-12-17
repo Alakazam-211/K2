@@ -507,12 +507,32 @@ fn doc_answers_as_the_shell_does() {
         stop("erase-participant: no pseudonym", &["erase-participant", "--participant", "p1", "a.md"], 2),
         // covers: doc share
         r("share", &["share", "docs", "--with", "ws2", "-w", "ws1", "--write", "--comment"], vec![ok(r#"{"share":{"path":"docs","folder":true,"write":true,"comment":true}}"#)], 0),
-        stop("share: no -w", &["share", "docs", "--with", "ws2"], 2),
+        // No -w: the server decides (an agent's own workspace; a person is
+        // asked to name it).
+        r("share: no -w", &["share", "docs", "--with", "ws2"], vec![ok(r#"{"share":{"path":"docs","folder":true,"by":"agent:p1"}}"#)], 0),
+        r(
+            "share: no -w, a person",
+            &["share", "docs", "--with", "ws2"],
+            vec![Reply::Answer(400, r#"{"ok":false,"error":{"code":"bad_request","hint":"workspace is required: the workspace whose file you share","exit":2}}"#.into())],
+            2,
+        ),
+        r(
+            "share --write wider than yours",
+            &["share", "site.dwg", "--with", "ws2", "--write"],
+            vec![Reply::Answer(403, r#"{"ok":false,"error":{"code":"share_wider_than_yours","hint":"you can't share site.dwg with --write: you don't have edit there yourself, and a share is never wider than your own rights","exit":3}}"#.into())],
+            3,
+        ),
+        r(
+            "unshare: not your share",
+            &["unshare", "a.md", "--with", "ws2"],
+            vec![Reply::Answer(403, r#"{"ok":false,"error":{"code":"not_your_share","hint":"a.md is shared with that workspace by person:owner, not you: only whoever shared it, the owner or an Admin can take back that share","exit":3}}"#.into())],
+            3,
+        ),
         stop("share: no --with", &["share", "docs", "-w", "ws1"], 2),
         // covers: doc unshare
         r("unshare", &["unshare", "a.md", "--with=ws2", "--workspace", "ws1"], vec![ok(r#"{"removed":{"path":"a.md"}}"#)], 0),
         // covers: doc shares
-        r("shares", &["shares", "--with", "ws2"], vec![ok(r#"{"shares":[{"owner":"ws1","path":"docs","folder":true,"sharee":"ws2","history":true},{"owner":"ws1","sharee":"ws3"}]}"#)], 0),
+        r("shares", &["shares", "--with", "ws2"], vec![ok(r#"{"shares":[{"owner":"ws1","path":"docs","folder":true,"sharee":"ws2","history":true,"by":"agent:p1"},{"owner":"ws1","sharee":"ws3","by":""},{"owner":"ws2","path":"a.md","sharee":"ws1","write":true,"by":"person:owner"}]}"#)], 0),
         r("shares: none", &["shares"], vec![ok("{}")], 0),
     ];
     for c in v {

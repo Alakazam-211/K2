@@ -179,12 +179,15 @@ PSD/PSB FILES (layers, claims and comments)
 
 RIGHTS
   Your own workspace: read, edit and history. Another workspace: it must
-  be connected to yours (k2 connections) AND a person must share the file
-  or a folder with yours. A share is read-only unless it grants write;
-  history (k2 doc log) is its own grant, and so is commenting on a
-  read-only share (edit includes it). Refused: not_connected,
-  doc_not_shared (ask with the permission card the error names),
-  doc_forbidden (read-only), history_forbidden, forbidden_comment.
+  be connected to yours (k2 connections) AND a person, or that workspace's
+  agent, must share the file or a folder with yours. A share is read-only
+  unless it grants write; history (k2 doc log) is its own grant, and so is
+  commenting on a read-only share (edit includes it). Refused:
+  not_connected, doc_not_shared (ask with the permission card the error
+  names), doc_forbidden (read-only), history_forbidden, forbidden_comment.
+  You may share your own workspace's files and folders yourself (k2 doc
+  share --help): never wider than your own rights (share_wider_than_yours),
+  and you take back only the shares you made (not_your_share).
   Secrets, the vault folder, git's own folder, files K2 writes itself
   (AGENTS.md, K2's skills) and K2's other .k2/ configuration are never live
   docs (exit 4, declined); nor is any file over 32 MiB.

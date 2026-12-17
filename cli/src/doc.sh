@@ -2162,9 +2162,10 @@ if v.get("hint"):
                 esac
             done
             _doc_parse ${rest[@]+"${rest[@]}"}
-            [ -n "$with" ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> -w <its workspace>"
-            [ -n "$_DOC_WS" ] || _doc_die usage "name the workspace the file is in: -w <workspace>"
-            [ ${#_DOC_ARGS[@]} -eq 1 ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> -w <ws>"
+            # -w: the workspace the file is in (an agent's own when absent;
+            # a person names it, else the server refuses).
+            [ -n "$with" ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> [-w <its workspace>]"
+            [ ${#_DOC_ARGS[@]} -eq 1 ] || _doc_die usage "k2 doc $verb <file-or-folder> --with <workspace> [-w <ws>]"
             local rel="${_DOC_ARGS[0]}"
             if [ "$verb" = share ]; then
                 _doc_call POST /cli/docs/share "$(_doc_body "$rel" with "$with" @write "$write" @history "$history" @comment "$comment")"
@@ -2197,7 +2198,7 @@ if not rows:
     print("No shares.")
 for s in rows:
     grants = ["read"] + [g for g in ("write", "history", "comment") if s.get(g)]
-    print("%s:%s%s -> %s  (%s)" % (s.get("owner"), s.get("path") or ".", "/" if s.get("folder") else "", s.get("sharee"), ", ".join(grants)))
+    print("%s:%s%s -> %s  (%s)%s" % (s.get("owner"), s.get("path") or ".", "/" if s.get("folder") else "", s.get("sharee"), ", ".join(grants), ("  by %s" % s["by"]) if s.get("by") else ""))
 ' ;;
         blame)
             local range="" form="rendered"

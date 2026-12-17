@@ -21,8 +21,8 @@
 //! | `/cli/docs/undo`, `/cli/docs/redo` | POST | edit | `undo` / `redo` | P16 |
 //! | `/cli/docs/approve` | POST | the named person | `set_approval` | P29 |
 //! | `/cli/docs/approvals` | GET | read (others' records: history) | `approvals` | P30 |
-//! | `/cli/docs/shares` | GET | a person | host table ([`super::shares`]) | MI25 |
-//! | `/cli/docs/share`, `/cli/docs/unshare` | POST | a person (Admin floor for logins) | host table | MI25 |
+//! | `/cli/docs/shares` | GET | a person; an agent: its own workspace's | host table ([`super::shares`], [`super::share_route`]) | MI25 |
+//! | `/cli/docs/share`, `/cli/docs/unshare` | POST | a person (Admin floor for logins); an agent: its own workspace, never wider than its own rights, its own shares (0.47.6) | host table | MI25 |
 //! | `/cli/docs/lease` | POST | edit (release: read; break: owner) | tier 0 only: `acquire_lease` … `break_lease` | K-T0-2 |
 //! | `/cli/docs/export` | POST | read (+ history with `version`; edit where it lands) | `export` / `export --version`: `file_now_to` / `file_at_to`, `ExportRegistry::export` ([`super::export`]) | P24 |
 //! | `/cli/docs/export/targets` | GET | read | `ExportRegistry::targets_for` + the worker's `describe` | P24 |
@@ -90,7 +90,6 @@ use k2_mpc_base::{DocError, ParticipantKind};
 
 use super::caller::{refusal, DocCaller};
 use super::host::{self, CrossRefusal, DocRights, Principal};
-use super::shares::{self, Share};
 use super::target::{self, Target};
 use k2_daemon_ctx::CliResponse;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
@@ -366,7 +365,7 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
         return ok(json!({ "pool": super::pool_json() }));
     }
     if matches!(path, SHARES | SHARE | UNSHARE) {
-        return shares_route(path, caller, &input);
+        return super::share_route::handle(path, caller, &input);
     }
     // The AV reading of a set of drawings: each drawing (and the
     // configuration) is resolved, gated and rights-checked on its own.
@@ -730,7 +729,7 @@ fn rights_uncapped(
                         "error": {
                             "code": "doc_not_shared",
                             "hint": format!(
-                                "{} is in workspace {ws}, which hasn't shared it with yours. A person shares it ({CLI_NAME} doc share), or you ask with a permission card",
+                                "{} is in workspace {ws}, which hasn't shared it with yours. A person or that workspace's agent shares it ({CLI_NAME} doc share), or you ask with a permission card",
                                 t.rel
                             ),
                             "workspace": ws,
@@ -2090,129 +2089,13 @@ pub(super) fn approval_json(a: &Approval) -> Value {
 
 // ── shares (MI25) ─────────────────────────────────────────────────────
 
-/// `shares` / `share` / `unshare`: people only (the owner token, a login
-/// at the Admin floor, a shell tab). An agent asks with a Permission Card
-/// (`docs.share`); it never shares by itself.
-fn shares_route(path: &str, caller: &DocCaller, input: &Input) -> CliResponse {
-    let Principal::Person(by) = caller.principal() else {
-        return refusal(
-            "403 Forbidden",
-            "person_only",
-            "only a person shares files with another workspace; ask with a permission card",
-        );
-    };
-    let rt = match super::runtime() {
-        Ok(rt) => rt,
-        Err(u) => return refusal("503 Service Unavailable", "docs_unavailable", u.message()),
-    };
-    let Some(store) = rt.store() else {
-        return refusal("503 Service Unavailable", "docs_unavailable", "live docs are restarting; run the command again");
-    };
-    let ws = |k: &str| -> Result<Option<String>, CliResponse> {
-        match input.str(k).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-            None => Ok(None),
-            Some(t) => target::workspace_root(&t).map(|(id, _)| Some(id)).map_err(target_refusal),
-        }
-    };
-    if path == SHARES {
-        let (owner, with) = match (ws("workspace"), ws("with")) {
-            (Ok(o), Ok(w)) => (o, w),
-            (Err(r), _) | (_, Err(r)) => return r,
-        };
-        return match shares::list(&store, owner.as_deref(), with.as_deref()) {
-            Ok(list) => ok(json!({ "shares": list })),
-            Err(e) => refusal("500 Internal Server Error", "docs_failed", e.to_string()),
-        };
-    }
-    let owner_tok = match input.str("workspace").filter(|s| !s.trim().is_empty()) {
-        Some(t) => t,
-        None => return bad("workspace is required: the workspace whose file you share"),
-    };
-    let with_tok = match input.str("with").filter(|s| !s.trim().is_empty()) {
-        Some(t) => t,
-        None => return bad("with is required: the workspace you share it with"),
-    };
-    let (owner, root) = match target::workspace_root(&owner_tok) {
-        Ok(x) => x,
-        Err(r) => return target_refusal(r),
-    };
-    let (sharee, _) = match target::workspace_root(&with_tok) {
-        Ok(x) => x,
-        Err(r) => return target_refusal(r),
-    };
-    if owner == sharee {
-        return bad("a workspace always has its own files; name another workspace");
-    }
-    let raw_path = input.str("path").unwrap_or_default();
-    let pid = format!("{}{by}", host::PERSON_PREFIX);
-    if path == UNSHARE {
-        let rel = match target::share_rel(&root, &raw_path, false) {
-            Ok((rel, _)) => rel,
-            Err(r) => return target_refusal(r),
-        };
-        return match shares::remove(&store, &owner, &sharee, &rel) {
-            Ok(Some(s)) => {
-                host::audit("doc-unshare", &pid, format!("{owner}:{} with={sharee}", show_rel(&s.path)));
-                ok(json!({ "removed": s }))
-            }
-            Ok(None) => refusal("404 Not Found", "share_not_found", "no such share"),
-            Err(e) => refusal("500 Internal Server Error", "docs_failed", e.to_string()),
-        };
-    }
-    let (rel, folder) = match target::share_rel(&root, &raw_path, true) {
-        Ok(x) => x,
-        Err(r) => return target_refusal(r),
-    };
-    let flag = |k: &str| match input.body.get(k) {
-        Some(Value::Bool(b)) => *b,
-        _ => input.str(k).is_some_and(|v| v == "1" || v == "true"),
-    };
-    let s = Share {
-        owner: owner.clone(),
-        sharee: sharee.clone(),
-        path: rel,
-        folder,
-        write: flag("write"),
-        history: flag("history"),
-        comment: flag("comment"),
-        by: pid.clone(),
-        at_ms: host::now_ms(),
-    };
-    match shares::put(&store, &s) {
-        Ok(prev) => {
-            host::audit(
-                "doc-share",
-                &pid,
-                format!(
-                    "{owner}:{} with={sharee} folder={} write={} history={} comment={}",
-                    show_rel(&s.path),
-                    s.folder,
-                    s.write,
-                    s.history,
-                    s.comment
-                ),
-            );
-            ok(json!({ "share": s, "replaced": prev }))
-        }
-        Err(e) => refusal("500 Internal Server Error", "docs_failed", e.to_string()),
-    }
-}
-
-/// The share route's entry for a permission card's apply (`docs.share`):
-/// the same handler, as the answering person (the card checks the Admin
-/// floor first).
-pub fn share_entry(by: &DocCaller, from: &str, path: &str, with_project: &str, write: bool, history: bool) -> CliResponse {
-    let params = HashMap::new();
-    let input = Input {
-        params: &params,
-        body: json!({ "workspace": from, "path": path, "with": with_project, "write": write, "history": history }),
-    };
-    shares_route(SHARE, by, &input)
-}
+/// The share route's entry for a permission card's apply (`docs.share`),
+/// kept here for its callers: [`super::share_route::share_entry`].
+pub use super::share_route::share_entry;
 
 /// A workspace's handle, else its name, else its id (refusal words and the
 /// card's `from=`, which the workspace resolver takes back).
-fn workspace_label(project_id: &str) -> String {
+pub(super) fn workspace_label(project_id: &str) -> String {
     let db = k2_core::db::shared();
     let conn = db.lock();
     k2_core::db::schema::Project::get(&conn, project_id)
@@ -2220,14 +2103,6 @@ fn workspace_label(project_id: &str) -> String {
         .map(|p| if p.handle.trim().is_empty() { p.name } else { p.handle })
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| project_id.to_string())
-}
-
-fn show_rel(rel: &str) -> &str {
-    if rel.is_empty() {
-        "."
-    } else {
-        rel
-    }
 }
 
 // ── shapes ────────────────────────────────────────────────────────────
@@ -2753,14 +2628,8 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_never_shares_and_a_person_never_acts_on_behalf() {
-        let agent = DocCaller::Agent { project_id: "p1".into(), session: None };
+    fn a_person_never_acts_on_behalf() {
         let params = HashMap::new();
-        for (m, r) in [("GET", SHARES), ("POST", SHARE), ("POST", UNSHARE)] {
-            let resp = handle(m, r, &params, br#"{"workspace":"x","path":"a.md","with":"y"}"#, &agent);
-            assert!(resp.status.starts_with("403"), "{m} {r}: {}", resp.status);
-            assert!(resp.body.contains("person_only"), "{}", resp.body);
-        }
         let person = super::super::caller::owner();
         let resp = handle("GET", READ, &params, br#"{"path":"a.md","onBehalfOf":"owner"}"#, &person);
         assert!(resp.status.starts_with("400"), "{}", resp.status);

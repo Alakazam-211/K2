@@ -1223,6 +1223,23 @@ mod tests {
 
     const ZONE: &str = "globex.example";
 
+    /// A zone accepted by `parse` in this build: the brand's tenant zone in a
+    /// partner build, else the fixture `ZONE`.
+    fn test_zone() -> &'static str {
+        TENANT_ZONE.unwrap_or(ZONE)
+    }
+
+    /// A full active names block accepted by `parse` in this build (v7):
+    /// multi-zone in our brands, single-zone in a partner brand's own box zone.
+    fn full_for_brand() -> String {
+        match TENANT_ZONE {
+            None => full(),
+            Some(own) => format!(
+                r#"{{"names":[{{"zone":"{own}","fqdn":"alice.{own}","features":{{"e2e":true,"voice":true,"nested":true,"apps_edge":true,"mail":true}},"turn":"turn.alice.{own}"}}],"primaryZone":"{own}","namesVersion":7,"namesStatus":"ok"}}"#
+            ),
+        }
+    }
+
     fn wire(body: &str) -> WireNames {
         serde_json::from_str(body).expect("test body is JSON")
     }
@@ -1275,7 +1292,7 @@ mod tests {
 
     #[test]
     fn a_full_list_parses_in_order() {
-        let (n, dropped) = active(parse(&wire(&full())));
+        let (n, dropped) = active(parse_for(&wire(&full()), None));
         assert!(dropped.is_empty(), "{dropped:?}");
         assert_eq!(n.version, 7);
         assert_eq!(n.primary_zone, "partner.example");
@@ -1299,13 +1316,23 @@ mod tests {
             ]
         );
         assert_eq!(n.primary().fqdn, "alice.partner.example");
+        if let Some(own) = TENANT_ZONE {
+            assert!(malformed(parse(&wire(&full()))).contains("is not this brand's zone"));
+            let (n, dropped) = active(parse(&wire(&full_for_brand())));
+            assert!(dropped.is_empty(), "{dropped:?}");
+            assert_eq!(n.version, 7);
+            assert_eq!(n.primary_zone, own);
+            assert_eq!(n.primary().fqdn, format!("alice.{own}"));
+            assert_eq!(n.primary().features, ["apps_edge", "e2e", "mail", "nested", "voice"]);
+            assert_eq!(n.primary().turn.as_deref(), Some(format!("turn.alice.{own}").as_str()));
+        }
     }
 
     /// The app edge counts only on the PRIMARY zone, and only with the
     /// switch on: `full()`'s edge is on its other zone.
     #[test]
     fn the_app_edge_zone_is_the_primary_zone_s_own() {
-        let (n, _) = active(parse(&wire(&full())));
+        let (n, _) = active(parse_for(&wire(&full()), None));
         assert_eq!(app_edge_zone_in(Mode::On, Some(&n)), None, "the edge is on globex.example, not the primary");
         let mut edged = n.clone();
         edged.primary_zone = ZONE.to_string();
@@ -1356,12 +1383,13 @@ mod tests {
             r#"{"fqdn":"bob.globex.example"}"#.to_string(),
             r#""bob.globex.example""#.to_string(),
         ];
+        let z = test_zone();
         let mut list: Vec<String> = bad.to_vec();
-        list.push(entry("partner.example", "alice.partner.example"));
-        list.push(entry("partner.example", "bob.partner.example")); // second entry, same zone
-        let (n, dropped) = active(parse(&wire(&ok_body(3, "partner.example", &list))));
+        list.push(entry(z, &format!("alice.{z}")));
+        list.push(entry(z, &format!("bob.{z}"))); // second entry, same zone
+        let (n, dropped) = active(parse(&wire(&ok_body(3, z, &list))));
         assert_eq!(n.entries.len(), 1, "{n:?}");
-        assert_eq!(n.entries[0].fqdn, "alice.partner.example");
+        assert_eq!(n.entries[0].fqdn, format!("alice.{z}"));
         assert_eq!(
             dropped.len(),
             bad.len() + 1,
@@ -1375,48 +1403,52 @@ mod tests {
 
     #[test]
     fn a_malformed_block_is_refused_whole() {
-        let one = [entry(ZONE, &format!("alice.{ZONE}"))];
+        let z = test_zone();
+        let one = [entry(z, &format!("alice.{z}"))];
         assert!(malformed(parse(&wire(
             r#"{"names":"x","namesStatus":"ok","namesVersion":1}"#
         )))
         .contains("not a list"));
         let no_status = format!(
-            r#"{{"names":[{}],"primaryZone":"{ZONE}","namesVersion":1}}"#,
+            r#"{{"names":[{}],"primaryZone":"{z}","namesVersion":1}}"#,
             one[0]
         );
         assert!(malformed(parse(&wire(&no_status))).contains("without namesStatus"));
         for v in [r#""7""#, "-1", "1.5", "null"] {
-            let body = ok_body(1, ZONE, &one)
+            let body = ok_body(1, z, &one)
                 .replace(r#""namesVersion":1"#, &format!(r#""namesVersion":{v}"#));
             assert!(
                 malformed(parse(&wire(&body))).contains("namesVersion"),
                 "{v}"
             );
         }
-        let status = ok_body(1, ZONE, &one).replace(r#""ok""#, r#""maybe""#);
+        let status = ok_body(1, z, &one).replace(r#""ok""#, r#""maybe""#);
         assert!(malformed(parse(&wire(&status))).contains("unknown namesStatus"));
         assert!(
             malformed(parse(&wire(&ok_body(1, "partner.example", &one)))).contains("primaryZone")
         );
-        let no_primary = ok_body(1, ZONE, &one).replace(r#""primaryZone":"globex.example","#, "");
+        let no_primary = ok_body(1, z, &one).replace(&format!(r#""primaryZone":"{z}","#), "");
         assert!(malformed(parse(&wire(&no_primary))).contains("primaryZone"));
-        // The primary's own entry was invalid: no usable primary.
+        // The primary's own entry was invalid: no usable primary (needs a
+        // surviving entry in a second zone, so tested without the single-zone
+        // tenant filter).
         let list = [
             entry(ZONE, "ALICE.globex.example"),
             entry("partner.example", "alice.partner.example"),
         ];
-        assert!(malformed(parse(&wire(&ok_body(1, ZONE, &list)))).contains("primaryZone"));
+        assert!(malformed(parse_for(&wire(&ok_body(1, ZONE, &list)), None)).contains("primaryZone"));
         assert!(
-            malformed(parse(&wire(&ok_body(1, ZONE, &[entry(ZONE, "x")]))))
+            malformed(parse(&wire(&ok_body(1, z, &[entry(z, "x")]))))
                 .contains("no valid name")
         );
         let many: Vec<String> = (0..=MAX_NAMES)
             .map(|i| entry(&format!("z{i}.example"), &format!("a.z{i}.example")))
             .collect();
         assert!(malformed(parse(&wire(&ok_body(1, "z0.example", &many)))).contains("at most"));
-        let ok_empty =
-            r#"{"names":[],"primaryZone":"globex.example","namesVersion":2,"namesStatus":"ok"}"#;
-        assert!(malformed(parse(&wire(ok_empty))).contains("no names"));
+        let ok_empty = format!(
+            r#"{{"names":[],"primaryZone":"{z}","namesVersion":2,"namesStatus":"ok"}}"#
+        );
+        assert!(malformed(parse(&wire(&ok_empty))).contains("no names"));
     }
 
     #[test]
@@ -1448,10 +1480,11 @@ mod tests {
     // ── apply + store ──
 
     fn v(version: u64) -> NamesAnswer {
+        let z = test_zone();
         parse(&wire(&ok_body(
             version,
-            ZONE,
-            &[entry(ZONE, &format!("alice{version}.{ZONE}"))],
+            z,
+            &[entry(z, &format!("alice{version}.{z}"))],
         )))
     }
 
@@ -1505,26 +1538,44 @@ mod tests {
         with_temp_home(|| {
             reset_for_test();
             let c = cfg("k2c_good");
-            let two = [
-                entry(ZONE, &format!("alice.{ZONE}")),
-                entry("partner.example", "alice.partner.example"),
-            ];
-            assert_eq!(
-                apply(&parse(&wire(&ok_body(3, ZONE, &two))), &c),
-                ApplyOutcome::Replaced
-            );
-            assert_eq!(fqdns().len(), 2);
-            let one = [entry("partner.example", "bob.partner.example")];
-            assert_eq!(
-                apply(&parse(&wire(&ok_body(4, "partner.example", &one))), &c),
-                ApplyOutcome::Replaced
-            );
-            assert_eq!(
-                fqdns(),
-                vec!["bob.partner.example"],
-                "the new list only, nothing kept from v3"
-            );
-            assert_eq!(version(), Some(4));
+            if let Some(own) = TENANT_ZONE {
+                let first = format!(
+                    r#"{{"names":[{{"zone":"{own}","fqdn":"alice.{own}","features":{{"e2e":true,"voice":true}},"turn":"turn.alice.{own}"}}],"primaryZone":"{own}","namesVersion":3,"namesStatus":"ok"}}"#
+                );
+                assert_eq!(apply(&parse(&wire(&first)), &c), ApplyOutcome::Replaced);
+                assert_eq!(fqdns(), vec![format!("alice.{own}")]);
+                let one = [entry(own, &format!("bob.{own}"))];
+                assert_eq!(
+                    apply(&parse(&wire(&ok_body(4, own, &one))), &c),
+                    ApplyOutcome::Replaced
+                );
+                let held = current().expect("active");
+                assert_eq!(fqdns(), vec![format!("bob.{own}")], "the new list only, nothing kept from v3");
+                assert_eq!(held.entries[0].features, vec!["e2e"], "v3 features are not merged");
+                assert_eq!(held.entries[0].turn, None, "v3 turn is not kept");
+                assert_eq!(version(), Some(4));
+            } else {
+                let two = [
+                    entry(ZONE, &format!("alice.{ZONE}")),
+                    entry("partner.example", "alice.partner.example"),
+                ];
+                assert_eq!(
+                    apply(&parse(&wire(&ok_body(3, ZONE, &two))), &c),
+                    ApplyOutcome::Replaced
+                );
+                assert_eq!(fqdns().len(), 2);
+                let one = [entry("partner.example", "bob.partner.example")];
+                assert_eq!(
+                    apply(&parse(&wire(&ok_body(4, "partner.example", &one))), &c),
+                    ApplyOutcome::Replaced
+                );
+                assert_eq!(
+                    fqdns(),
+                    vec!["bob.partner.example"],
+                    "the new list only, nothing kept from v3"
+                );
+                assert_eq!(version(), Some(4));
+            }
         });
     }
 
@@ -1532,20 +1583,21 @@ mod tests {
     fn the_same_version_is_a_no_op_and_any_other_one_replaces() {
         with_temp_home(|| {
             reset_for_test();
+            let z = test_zone();
             let c = cfg("k2c_good");
             assert_eq!(apply(&v(5), &c), ApplyOutcome::Replaced);
             let before = fs::read(store_path()).expect("store");
             let same_version_other_list = parse(&wire(&ok_body(
                 5,
-                ZONE,
-                &[entry(ZONE, &format!("carol.{ZONE}"))],
+                z,
+                &[entry(z, &format!("carol.{z}"))],
             )));
             assert_eq!(apply(&same_version_other_list, &c), ApplyOutcome::Unchanged);
-            assert_eq!(fqdns(), vec![format!("alice5.{ZONE}")]);
+            assert_eq!(fqdns(), vec![format!("alice5.{z}")]);
             assert_eq!(fs::read(store_path()).expect("store"), before);
             // namesVersion is a hash: a lower value is just another list.
             assert_eq!(apply(&v(4), &c), ApplyOutcome::Replaced);
-            assert_eq!(fqdns(), vec![format!("alice4.{ZONE}")]);
+            assert_eq!(fqdns(), vec![format!("alice4.{z}")]);
             assert_eq!(version(), Some(4));
         });
     }
@@ -1554,6 +1606,7 @@ mod tests {
     fn none_revokes_the_names_and_a_later_list_brings_them_back() {
         with_temp_home(|| {
             reset_for_test();
+            let z = test_zone();
             let c = cfg("k2c_good");
             assert_eq!(apply(&v(5), &c), ApplyOutcome::Replaced);
             let none = |ver: u64| {
@@ -1583,7 +1636,7 @@ mod tests {
                 "revoked survives a restart"
             );
             assert_eq!(apply(&v(7), &c), ApplyOutcome::Replaced);
-            assert_eq!(fqdns(), vec![format!("alice7.{ZONE}")]);
+            assert_eq!(fqdns(), vec![format!("alice7.{z}")]);
         });
     }
 
@@ -1592,7 +1645,7 @@ mod tests {
         with_temp_home(|| {
             reset_for_test();
             let c = cfg("k2c_good");
-            assert_eq!(apply(&parse(&wire(&full())), &c), ApplyOutcome::Replaced);
+            assert_eq!(apply(&parse(&wire(&full_for_brand())), &c), ApplyOutcome::Replaced);
             let held = state().expect("held");
             #[cfg(unix)]
             {
@@ -1663,13 +1716,16 @@ mod tests {
     fn features_are_an_object_of_true_or_false_and_the_store_keeps_that_form() {
         with_temp_home(|| {
             reset_for_test();
-            let body = r#"{"names":[{"zone":"globex.example","fqdn":"alice.globex.example","features":{"voice":true,"e2e":true,"mail":false,"later_word":true}}],"primaryZone":"globex.example","namesVersion":9007199254740991,"namesStatus":"ok"}"#;
-            let (n, dropped) = active(parse(&wire(body)));
+            let z = test_zone();
+            let body = format!(
+                r#"{{"names":[{{"zone":"{z}","fqdn":"alice.{z}","features":{{"voice":true,"e2e":true,"mail":false,"later_word":true}}}}],"primaryZone":"{z}","namesVersion":9007199254740991,"namesStatus":"ok"}}"#
+            );
+            let (n, dropped) = active(parse(&wire(&body)));
             assert!(dropped.is_empty(), "{dropped:?}");
             assert_eq!(n.version, 9_007_199_254_740_991, "a 53-bit version");
             assert_eq!(n.entries[0].features, vec!["e2e", "later_word", "voice"]);
             let c = cfg("k2c_feat");
-            assert_eq!(apply(&parse(&wire(body)), &c), ApplyOutcome::Replaced);
+            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
             let stored: Value = serde_json::from_str(&fs::read_to_string(store_path()).expect("store")).expect("json");
             assert_eq!(
                 stored["names"][0]["features"],
@@ -1680,8 +1736,10 @@ mod tests {
             sync(&c);
             assert_eq!(current().expect("read back").entries[0].features, vec!["e2e", "later_word", "voice"]);
             // No features key, or null: the entry is kept with none.
-            let none = r#"{"names":[{"zone":"globex.example","fqdn":"alice.globex.example"}],"primaryZone":"globex.example","namesVersion":1,"namesStatus":"ok"}"#;
-            assert!(active(parse(&wire(none))).0.entries[0].features.is_empty());
+            let none = format!(
+                r#"{{"names":[{{"zone":"{z}","fqdn":"alice.{z}"}}],"primaryZone":"{z}","namesVersion":1,"namesStatus":"ok"}}"#
+            );
+            assert!(active(parse(&wire(&none))).0.entries[0].features.is_empty());
             reset_for_test();
         });
     }
@@ -1694,10 +1752,11 @@ mod tests {
     fn a_store_in_the_old_list_form_is_set_aside_once_and_replaced() {
         with_temp_home(|| {
             reset_for_test();
+            let z = test_zone();
             let c = cfg("k2c_old");
             let owner = super::super::unpair::token_fingerprint("k2c_old");
             let old = format!(
-                r#"{{"v":1,"owner":"{owner}","names":[{{"zone":"globex.example","fqdn":"alice.globex.example","features":["e2e"]}}],"primaryZone":"globex.example","namesVersion":5,"namesStatus":"ok"}}"#
+                r#"{{"v":1,"owner":"{owner}","names":[{{"zone":"{z}","fqdn":"alice.{z}","features":["e2e"]}}],"primaryZone":"{z}","namesVersion":5,"namesStatus":"ok"}}"#
             );
             fs::create_dir_all(store_path().parent().expect("dir")).expect("mkdir");
             fs::write(store_path(), &old).expect("write the old store");
@@ -1707,8 +1766,10 @@ mod tests {
             sync(&c);
             assert_eq!(state(), None, "read once per token, not again");
             // The same version as the old file still replaces it: nothing is held.
-            let body = r#"{"names":[{"zone":"globex.example","fqdn":"alice.globex.example","features":{"e2e":true}}],"primaryZone":"globex.example","namesVersion":5,"namesStatus":"ok"}"#;
-            assert_eq!(apply(&parse(&wire(body)), &c), ApplyOutcome::Replaced);
+            let body = format!(
+                r#"{{"names":[{{"zone":"{z}","fqdn":"alice.{z}","features":{{"e2e":true}}}}],"primaryZone":"{z}","namesVersion":5,"namesStatus":"ok"}}"#
+            );
+            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
             let raw = fs::read_to_string(store_path()).expect("store");
             assert!(raw.contains(r#""features": {"#) && !raw.contains(r#""features": ["#), "rewritten in today's form: {raw}");
             reset_for_test();
@@ -1796,10 +1857,20 @@ mod tests {
         let own_name = format!("acme.{p}");
         let own_box = names_of(p, &[(p, own_name.as_str()), ("partner.example", "acme.partner.example")]);
         assert_eq!(mode_from(None, None, None), Mode::Off, "no list, no setting");
-        assert_eq!(mode_from(None, None, Some(&own_box)), Mode::Off, "a primary in the build's zone");
-        assert_eq!(mode_from(None, Some("shadow"), Some(&own_box)), Mode::Shadow);
+        if crate::brand::IS_OURS {
+            assert_eq!(mode_from(None, None, Some(&own_box)), Mode::Off, "a primary in the build's zone");
+            assert_eq!(mode_from(None, Some("shadow"), Some(&own_box)), Mode::Shadow);
+            assert_eq!(mode_from(None, Some("bogus"), Some(&own_box)), Mode::Off);
+        } else {
+            // A partner brand has no platform zone: any held list turns the
+            // switch on by itself, and tunnel.json cannot turn it off.
+            assert_eq!(mode_from(None, None, Some(&own_box)), Mode::On, "partner brand: own zone is on by itself");
+            assert_eq!(mode_from(None, Some("shadow"), Some(&own_box)), Mode::On, "partner brand: tunnel.json cannot hold shadow");
+            assert_eq!(mode_from(None, Some("off"), Some(&own_box)), Mode::On, "partner brand: tunnel.json cannot turn it off");
+            assert_eq!(mode_from(None, Some("shadow"), None), Mode::Shadow);
+            assert_eq!(mode_from(None, Some("bogus"), None), Mode::Off);
+        }
         assert_eq!(mode_from(None, Some("on"), None), Mode::On);
-        assert_eq!(mode_from(None, Some("bogus"), Some(&own_box)), Mode::Off);
         assert_eq!(mode_from(None, None, Some(&partner_box())), Mode::On, "partner primary");
         assert_eq!(
             mode_from(None, Some("off"), Some(&partner_box())),
@@ -1891,58 +1962,99 @@ mod tests {
         with_temp_home(|| {
             reset_for_test();
             let mut c = cfg("k2c_seam");
-            let body = ok_body(
-                4,
-                ZONE,
-                &[entry(ZONE, &format!("acme.{ZONE}")), entry("k2.dev", "acme.k2.dev")],
-            );
-            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
-            assert_eq!(mode_for(&c), Mode::On, "a non-k2.dev primary is on by itself");
-            assert_eq!(primary_host(&c, "acme"), format!("acme.{ZONE}"));
-            assert_eq!(hosts(&c, "acme"), vec![format!("acme.{ZONE}"), "acme.k2.dev".to_string()]);
-
-            // A list in the build's zone (k2.dev in brand k2, k5.dev in k5).
             let p = crate::hosts::PRIMARY_ZONE;
-            let built = crate::hosts::box_host("acme");
             let renamed = format!("renamed.{p}");
-            reset_for_test();
-            let body = ok_body(5, p, &[entry(p, &renamed)]);
-            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
-            assert_eq!(mode_for(&c), Mode::Off);
-            assert_eq!(primary_host(&c, "acme"), built, "off: built from the label");
-            c.names_mode = Some("shadow".to_string());
-            assert_eq!(primary_host(&c, "acme"), built, "shadow: built, disagreement logged");
-            c.names_mode = Some("on".to_string());
-            assert_eq!(primary_host(&c, "acme"), renamed, "on: the list");
-            // The public URL (status, /boot-status publicHost) follows it.
-            c.subdomain = " acme ".to_string();
-            assert_eq!(c.public_url(), Some(format!("https://{renamed}")));
-            assert_eq!(held_primary_zone().as_deref(), Some(p));
-            c.names_mode = Some("off".to_string());
-            assert_eq!(c.public_url(), Some(format!("https://{built}")), "off: as before");
-            c.subdomain = String::new();
-            assert_eq!(c.public_url(), None);
-            c.names_mode = Some("on".to_string());
+            if crate::brand::IS_OURS {
+                let built = crate::hosts::box_host("acme");
+                let body = ok_body(
+                    4,
+                    ZONE,
+                    &[entry(ZONE, &format!("acme.{ZONE}")), entry("k2.dev", "acme.k2.dev")],
+                );
+                assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+                assert_eq!(mode_for(&c), Mode::On, "a non-k2.dev primary is on by itself");
+                assert_eq!(primary_host(&c, "acme"), format!("acme.{ZONE}"));
+                assert_eq!(hosts(&c, "acme"), vec![format!("acme.{ZONE}"), "acme.k2.dev".to_string()]);
 
-            // this_primary_host reads the switch from tunnel.json on disk.
-            crate::tunnel::config::save(&c).expect("save");
-            assert_eq!(mode(), Mode::On);
-            assert_eq!(this_primary_host("acme"), renamed);
-            c.names_mode = None;
-            crate::tunnel::config::save(&c).expect("save");
-            assert_eq!(mode(), Mode::Off);
-            assert_eq!(this_primary_host("acme"), built);
+                // A list in the build's zone (k2.dev in brand k2, k5.dev in k5).
+                reset_for_test();
+                let body = ok_body(5, p, &[entry(p, &renamed)]);
+                assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+                assert_eq!(mode_for(&c), Mode::Off);
+                assert_eq!(primary_host(&c, "acme"), built, "off: built from the label");
+                c.names_mode = Some("shadow".to_string());
+                assert_eq!(primary_host(&c, "acme"), built, "shadow: built, disagreement logged");
+                c.names_mode = Some("on".to_string());
+                assert_eq!(primary_host(&c, "acme"), renamed, "on: the list");
+                // The public URL (status, /boot-status publicHost) follows it.
+                c.subdomain = " acme ".to_string();
+                assert_eq!(c.public_url(), Some(format!("https://{renamed}")));
+                assert_eq!(held_primary_zone().as_deref(), Some(p));
+                c.names_mode = Some("off".to_string());
+                assert_eq!(c.public_url(), Some(format!("https://{built}")), "off: as before");
+                c.subdomain = String::new();
+                assert_eq!(c.public_url(), None);
+                c.names_mode = Some("on".to_string());
+
+                // this_primary_host reads the switch from tunnel.json on disk.
+                crate::tunnel::config::save(&c).expect("save");
+                assert_eq!(mode(), Mode::On);
+                assert_eq!(this_primary_host("acme"), renamed);
+                c.names_mode = None;
+                crate::tunnel::config::save(&c).expect("save");
+                assert_eq!(mode(), Mode::Off);
+                assert_eq!(this_primary_host("acme"), built);
+            } else {
+                // A partner brand has no platform zone: any held list in its
+                // own box zone turns the switch on by itself, and tunnel.json
+                // cannot turn it off. Use a non-reserved server label ("acme"
+                // is reserved by the tenant check).
+                let built_zoe = crate::hosts::box_host("zoe");
+                let body = ok_body(4, p, &[entry(p, &format!("zoe.{p}"))]);
+                assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+                assert_eq!(mode_for(&c), Mode::On, "partner brand: held list is on by itself");
+                assert_eq!(primary_host(&c, "zoe"), format!("zoe.{p}"));
+                assert_eq!(hosts(&c, "zoe"), vec![format!("zoe.{p}")]);
+
+                let body = ok_body(5, p, &[entry(p, &renamed)]);
+                assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+                assert_eq!(mode_for(&c), Mode::On);
+                assert_eq!(primary_host(&c, "zoe"), renamed);
+                c.subdomain = " zoe ".to_string();
+                assert_eq!(c.public_url(), Some(format!("https://{renamed}")));
+                assert_eq!(held_primary_zone().as_deref(), Some(p));
+                c.names_mode = Some("off".to_string());
+                assert_eq!(mode_for(&c), Mode::On, "tunnel.json cannot turn a partner box off");
+                assert_eq!(c.public_url(), Some(format!("https://{renamed}")));
+                c.subdomain = String::new();
+                assert_eq!(c.public_url(), None);
+                crate::tunnel::config::save(&c).expect("save");
+                assert_eq!(this_primary_host("zoe"), renamed);
+
+                // With no held list, tunnel.json controls mode() and built host applies.
+                fs::remove_file(store_path()).expect("remove store");
+                reset_for_test();
+                c.names_mode = Some("on".to_string());
+                crate::tunnel::config::save(&c).expect("save");
+                assert_eq!(mode(), Mode::On);
+                assert_eq!(this_primary_host("zoe"), built_zoe);
+                c.names_mode = None;
+                crate::tunnel::config::save(&c).expect("save");
+                assert_eq!(mode(), Mode::Off);
+                assert_eq!(this_primary_host("zoe"), built_zoe);
+            }
 
             // A list in our OTHER zone (a K5 box that kept k2.dev): on by
             // itself, whatever tunnel.json says, so the box serves its list.
-            let other = if p == "k2.dev" { "k5.dev" } else { "k2.dev" };
-            reset_for_test();
-            let body = ok_body(6, other, &[entry(other, &format!("acme.{other}"))]);
-            assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
-            assert_eq!(mode_for(&c), Mode::On, "{other}: on by itself");
-            assert_eq!(this_primary_host("acme"), format!("acme.{other}"));
-            assert!(!managed_by_provider(&c), "{other} is ours");
-            assert_eq!(box_zone(), other);
+            if let Some(other) = crate::hosts::PLATFORM_ZONES.get(1) {
+                reset_for_test();
+                let body = ok_body(6, other, &[entry(other, &format!("acme.{other}"))]);
+                assert_eq!(apply(&parse(&wire(&body)), &c), ApplyOutcome::Replaced);
+                assert_eq!(mode_for(&c), Mode::On, "{other}: on by itself");
+                assert_eq!(this_primary_host("acme"), format!("acme.{other}"));
+                assert!(!managed_by_provider(&c), "{other} is ours");
+                assert_eq!(box_zone(), *other);
+            }
             reset_for_test();
         });
     }
@@ -1973,16 +2085,21 @@ mod tests {
     fn managed_by_provider_only_with_a_held_partner_primary() {
         with_temp_home(|| {
             reset_for_test();
-            let k2 = crate::hosts::PRIMARY_ZONE;
-            let ours = entry(k2, &format!("acme.{k2}"));
-            let theirs = entry("partner.example", "acme.partner.example");
+            let p = crate::hosts::PRIMARY_ZONE;
             let c = cfg("k2c_partner");
             assert!(!managed_by_provider(&c), "no list");
-            let k2_primary = parse(&wire(&ok_body(1, k2, &[ours.clone(), theirs.clone()])));
-            assert_eq!(apply(&k2_primary, &c), ApplyOutcome::Replaced);
-            assert!(!managed_by_provider(&c), "a k2.dev primary");
-            let partner = parse(&wire(&ok_body(2, "partner.example", &[ours, theirs])));
-            assert_eq!(apply(&partner, &c), ApplyOutcome::Replaced);
+            if crate::brand::IS_OURS {
+                let ours = entry(p, &format!("acme.{p}"));
+                let theirs = entry("partner.example", "acme.partner.example");
+                let k2_primary = parse(&wire(&ok_body(1, p, &[ours.clone(), theirs.clone()])));
+                assert_eq!(apply(&k2_primary, &c), ApplyOutcome::Replaced);
+                assert!(!managed_by_provider(&c), "a platform-zone primary");
+                let partner = parse(&wire(&ok_body(2, "partner.example", &[ours, theirs])));
+                assert_eq!(apply(&partner, &c), ApplyOutcome::Replaced);
+            } else {
+                let partner = parse(&wire(&ok_body(2, p, &[entry(p, &format!("zoe.{p}"))])));
+                assert_eq!(apply(&partner, &c), ApplyOutcome::Replaced);
+            }
             assert!(managed_by_provider(&c), "a partner primary");
             reset_for_test(); // a daemon restart
             assert!(managed_by_provider(&c), "the stored list, read at once");
@@ -2101,38 +2218,40 @@ mod tests {
             reset_for_test();
             let _env = crate::test_env::EnvVar::remove(MODE_ENV);
             let c = cfg("k2c_partner");
+            let pz = TENANT_ZONE.unwrap_or("partner.example");
             let none = |v: u64| {
                 parse(&wire(&format!(
-                    r#"{{"names":[],"namesVersion":{v},"namesStatus":"none","primaryZone":"partner.example"}}"#
+                    r#"{{"names":[],"namesVersion":{v},"namesStatus":"none","primaryZone":"{pz}"}}"#
                 )))
             };
             assert_eq!(apply(&none(1), &c), ApplyOutcome::Replaced);
             assert_eq!(mode_for(&c), Mode::Off, "no list before: the answer's zone is not read");
 
-            let partner = entry("partner.example", "acme.partner.example");
-            let ok = parse(&wire(&ok_body(2, "partner.example", &[partner.clone()])));
+            let partner = entry(pz, &format!("zoe.{pz}"));
+            let ok = parse(&wire(&ok_body(2, pz, std::slice::from_ref(&partner))));
             assert_eq!(apply(&ok, &c), ApplyOutcome::Replaced);
             assert_eq!(apply(&none(3), &c), ApplyOutcome::Replaced);
             assert_eq!(state(), Some(BoxNames::Revoked { version: 3 }));
             assert_eq!(mode_for(&c), Mode::On, "the zone the names were revoked from");
             assert_eq!(held_primary_zone(), None, "status shows no list");
             let stored = fs::read_to_string(store_path()).expect("stored");
-            assert!(stored.contains("\"revokedFrom\": \"partner.example\""), "{stored}");
+            assert!(stored.contains(&format!("\"revokedFrom\": \"{pz}\"")), "{stored}");
             reset_for_test(); // a daemon restart
             sync(&c); // the first relay refresh (or released()) loads the store
             assert_eq!(mode_for(&c), Mode::On, "read back from the store");
             assert_eq!(apply(&none(4), &c), ApplyOutcome::Replaced);
             assert_eq!(mode_for(&c), Mode::On, "a second none keeps the zone");
-            let back = parse(&wire(&ok_body(5, "partner.example", &[partner])));
+            let back = parse(&wire(&ok_body(5, pz, &[partner])));
             assert_eq!(apply(&back, &c), ApplyOutcome::Replaced);
             let stored = fs::read_to_string(store_path()).expect("stored");
             assert!(!stored.contains("revokedFrom"), "an active list has none: {stored}");
 
-            let k2 = crate::hosts::PRIMARY_ZONE;
-            let ours = parse(&wire(&ok_body(6, k2, &[entry(k2, &format!("acme.{k2}"))])));
-            assert_eq!(apply(&ours, &c), ApplyOutcome::Replaced);
-            assert_eq!(apply(&none(7), &c), ApplyOutcome::Replaced);
-            assert_eq!(mode_for(&c), Mode::Off, "a k2.dev box stays on its tunnel.json setting");
+            if let Some(plat) = crate::hosts::PLATFORM_ZONE {
+                let ours = parse(&wire(&ok_body(6, plat, &[entry(plat, &format!("acme.{plat}"))])));
+                assert_eq!(apply(&ours, &c), ApplyOutcome::Replaced);
+                assert_eq!(apply(&none(7), &c), ApplyOutcome::Replaced);
+                assert_eq!(mode_for(&c), Mode::Off, "a platform-zone box stays on its tunnel.json setting");
+            }
             reset_for_test();
         });
     }

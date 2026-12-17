@@ -11,11 +11,19 @@ use crate::tunnel::connector::{self, TestReachability};
 use crate::tunnel::test_support::with_temp_home;
 use crate::tunnel::FrpcBinary;
 
+/// A partner zone accepted by `names::parse` in this build: the brand's
+/// tenant zone in a partner build, else a fixture partner zone.
+fn partner_zone() -> &'static str {
+    names::TENANT_ZONE.unwrap_or("partner.example")
+}
+
+fn partner_v(version: u64) -> String {
+    let z = partner_zone();
+    format!(r#"{{"names":[{{"zone":"{z}","fqdn":"alice.{z}","features":{{"e2e":true}}}}],"primaryZone":"{z}","namesVersion":{version},"namesStatus":"ok"}}"#)
+}
+
 const PORT: u16 = 57841;
-const PARTNER_V2: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":2,"namesStatus":"ok"}"#;
-const K2_V2: &str = r#"{"names":[{"zone":"k2.dev","fqdn":"alice.k2.dev","features":{"e2e":true}}],"primaryZone":"k2.dev","namesVersion":2,"namesStatus":"ok"}"#;
 const NONE_V3: &str = r#"{"names":[],"namesVersion":3,"namesStatus":"none"}"#;
-const PARTNER_V4: &str = r#"{"names":[{"zone":"partner.example","fqdn":"alice.partner.example","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":4,"namesStatus":"ok"}"#;
 
 fn true_bin() -> PathBuf {
     crate::test_env::true_bin()
@@ -79,7 +87,7 @@ fn none_stops_serving_keeps_the_files_and_a_later_ok_resumes() {
         let _reach = TestReachability::install(|_| true);
         let cfg = seed();
         let seen = watch_hooks();
-        hold(PARTNER_V2, &cfg);
+        hold(&partner_v(2), &cfg);
         assert!(!released(&cfg));
         let st = connector::start(None, PORT, &frpc()).expect("start");
         assert!(st.running);
@@ -113,13 +121,13 @@ fn none_stops_serving_keeps_the_files_and_a_later_ok_resumes() {
 
         // A later ok: the names are back, the tunnel may start (it was
         // running when they went, so even without auto-start).
-        hold(PARTNER_V4, &cfg);
+        hold(&partner_v(4), &cfg);
         assert!(!released(&cfg));
         assert_eq!(after_refresh(&cfg, true), Step::Resumed { start: true });
         assert_eq!(*seen.resumed.lock().expect("seen"), vec![true]);
         let back = connector::start(None, PORT, &frpc()).expect("starts again");
         assert!(back.running && !back.names_released);
-        assert_eq!(back.public_url.as_deref(), Some("https://alice.partner.example"));
+        assert_eq!(back.public_url, Some(format!("https://alice.{}", partner_zone())));
         connector::stop("test").expect("stop");
         reset_for_test();
         names::reset_for_test();
@@ -135,14 +143,14 @@ fn a_restart_while_released_stays_stopped() {
         let _reach = TestReachability::install(|_| true);
         let cfg = seed();
         let seen = watch_hooks();
-        hold(PARTNER_V2, &cfg);
+        hold(&partner_v(2), &cfg);
         hold(NONE_V3, &cfg);
         names::reset_for_test(); // the daemon restarts
         assert!(released(&cfg), "the store keeps the state and its zone");
         let refused = connector::start(None, PORT, &frpc()).expect_err("no start at boot");
         assert!(refused.contains("released its names"), "{refused}");
         assert!(connector::status().names_released);
-        hold(PARTNER_V4, &cfg);
+        hold(&partner_v(4), &cfg);
         assert_eq!(after_refresh(&cfg, true), Step::Resumed { start: false });
         assert_eq!(*seen.resumed.lock().expect("seen"), vec![false]);
         reset_for_test();
@@ -165,8 +173,23 @@ fn own_v2() -> String {
 fn with_the_switch_off_none_is_only_recorded() {
     with_temp_home(|| {
         let _reach = TestReachability::install(|_| true);
-        let _env = crate::test_env::EnvVar::remove(names::MODE_ENV);
         let cfg = seed();
+        if !crate::brand::IS_OURS {
+            // A partner brand has no platform zone: holding a list in its own
+            // zone turns the switch on by itself, so switch-off below uses the
+            // test-only env override.
+            let _no_env = crate::test_env::EnvVar::remove(names::MODE_ENV);
+            hold(&own_v2(), &cfg);
+            hold(NONE_V3, &cfg);
+            assert_eq!(names::mode_for(&cfg), names::Mode::On, "partner brand: own zone stays on");
+            std::fs::remove_file(names::store_path()).expect("remove store");
+            names::reset_for_test();
+        }
+        let _env = if crate::brand::IS_OURS {
+            crate::test_env::EnvVar::remove(names::MODE_ENV)
+        } else {
+            crate::test_env::EnvVar::set(names::MODE_ENV, "off")
+        };
         let seen = watch_hooks();
         let own = crate::hosts::box_host("alice");
         hold(&own_v2(), &cfg);
@@ -214,7 +237,7 @@ fn a_k2_dev_box_with_the_switch_on_acts() {
         let _env = crate::test_env::EnvVar::set(names::MODE_ENV, "on");
         let cfg = seed();
         let _seen = watch_hooks();
-        hold(K2_V2, &cfg);
+        hold(&own_v2(), &cfg);
         connector::start(None, PORT, &frpc()).expect("start");
         hold(NONE_V3, &cfg);
         assert_eq!(after_refresh(&cfg, false), Step::Released { stopped: true });

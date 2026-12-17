@@ -94,7 +94,7 @@ fn every_vector_parses_as_k2_web_means_it() {
         let expect = &c["expect"];
         let wire: WireNames = serde_json::from_value(expect.clone())
             .unwrap_or_else(|e| panic!("{name}: the names fields: {e}"));
-        let got = parse(&wire);
+        let got = parse_for(&wire, None);
         if DAEMON_IS_STRICTER.contains(&name) {
             assert!(matches!(got, NamesAnswer::Malformed(_)), "{name}: the daemon refuses it, got {got:?}");
             stricter.push(name);
@@ -103,6 +103,9 @@ fn every_vector_parses_as_k2_web_means_it() {
         match expect.get("namesStatus").and_then(Value::as_str) {
             None => {
                 assert_eq!(got, NamesAnswer::Absent, "{name}");
+                if TENANT_ZONE.is_some() {
+                    assert_eq!(parse(&wire), NamesAnswer::Absent, "{name}: tenant parse");
+                }
                 absent += 1;
             }
             Some("none") => {
@@ -111,6 +114,9 @@ fn every_vector_parses_as_k2_web_means_it() {
                     dropped: Vec::new(),
                 };
                 assert_eq!(got, want, "{name}");
+                if TENANT_ZONE.is_some() {
+                    assert_eq!(parse(&wire), want, "{name}: tenant parse");
+                }
                 revoked += 1;
             }
             Some("ok") => {
@@ -121,6 +127,20 @@ fn every_vector_parses_as_k2_web_means_it() {
                 assert_eq!(n.version, version_of(expect, name), "{name}");
                 assert_eq!(Some(n.primary_zone.as_str()), expect["primaryZone"].as_str(), "{name}");
                 assert_eq!(n.entries, entries_of(expect, name), "{name}");
+                if let Some(own) = TENANT_ZONE {
+                    if n.entries.iter().any(|e| e.zone != own) {
+                        assert!(
+                            matches!(parse(&wire), NamesAnswer::Malformed(ref why) if why.contains("is not this brand's zone")),
+                            "{name}: partner build must refuse foreign-zone vector"
+                        );
+                    } else {
+                        assert_eq!(
+                            parse(&wire),
+                            NamesAnswer::Usable { names: BoxNames::Active(n), dropped },
+                            "{name}: partner build must accept its own tenant-zone vector"
+                        );
+                    }
+                }
                 active += 1;
             }
             Some(other) => panic!("{name}: unknown namesStatus {other:?}"),

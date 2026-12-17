@@ -69,10 +69,20 @@ fn check_share(ctx: &Ctx) -> Check {
     if owner == ctx.workspace_id {
         return Check::Moved(format!("{from} is {} itself", ctx.workspace_handle));
     }
+    // No share reaches a secret path, so there is nothing to ask;
+    // said from the path as asked, before the disk is read (whether it
+    // exists isn't the asker's to learn), and again for the resolved path.
+    let hidden = || Check::Moved(format!("{path} holds secrets or private files; a share never reaches it"));
+    if crate::docs::shares::never_shared(path) {
+        return hidden();
+    }
     let (rel, _) = match crate::docs::target::share_rel(&root, path, true) {
         Ok(x) => x,
         Err(r) => return Check::Moved(r.message),
     };
+    if crate::docs::shares::never_shared(&rel) {
+        return hidden();
+    }
     let Some(store) = crate::docs::runtime().ok().and_then(|rt| rt.store()) else {
         return Check::Moved("live docs are restarting".into());
     };

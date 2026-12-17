@@ -13,7 +13,7 @@ use k2_mpc_base::store::DocStore;
 use super::caller::{self, DocCaller};
 use super::host::DocRights;
 use super::routes::{Input, SHARE, SHARES, UNSHARE};
-use super::share_route::{wider_refusal, wider_than, with_store, NOT_YOUR_SHARE, OTHER_WORKSPACE, WIDER_THAN_YOURS};
+use super::share_route::{wider_refusal, wider_than, with_store, NOT_YOUR_SHARE, OTHER_WORKSPACE, PROTECTED_PATH, WIDER_THAN_YOURS};
 use crate::test_support::{Scratch, TempHome};
 
 /// Dropped in field order: the store, then its folder, then the home.
@@ -260,5 +260,153 @@ fn an_agents_share_and_unshare_are_attributed_in_the_audit() {
         assert!(outcome.starts_with(&format!("{}:notes/plan.md with={}", fx.a.id, fx.b.id)), "{outcome}");
         assert!(outcome.contains(&format!("agent_workspace=share-a-{}", &fx.a.id[..8])), "its workspace: {outcome}");
         assert!(outcome.contains(&session), "its session: {outcome}");
+    }
+}
+
+/// An agent never shares its own setup under `.k2/` writable (nor the
+/// whole workspace, which holds it), and never shares a secrets folder at
+/// all; read-only shares of `.k2/agent` are fine. These walls are an
+/// agent's, not a person's.
+#[test]
+fn an_agent_never_shares_its_setup_writable_or_secrets_at_all() {
+    let fx = Fx::new();
+    let a = &fx.a.root;
+    std::fs::create_dir_all(a.join(".k2/agent")).expect("agent folder");
+    std::fs::write(a.join(".k2/agent/ROLE.md"), "# role\n").expect("role");
+    std::fs::create_dir_all(a.join(".k2/secrets")).expect("secrets");
+    std::fs::write(a.join(".k2/secrets/token.txt"), "x\n").expect("a secret");
+    std::fs::create_dir_all(a.join(".ssh")).expect("ssh");
+    let me = agent(&fx.a);
+    let with = fx.b.id.as_str();
+
+    let (st, v) = fx.call(SHARE, &me, &[], json!({ "path": ".k2/agent/ROLE.md", "with": with, "write": true }));
+    refused(&st, &v, PROTECTED_PATH);
+    assert_eq!(
+        v["error"]["hint"],
+        json!(".k2/agent/ROLE.md is under .k2/, which holds the agent's own setup; share it read-only, or share the files you mean"),
+        "{v}"
+    );
+    // The folder itself, the whole .k2/, and the whole workspace (it holds .k2/).
+    for path in [".k2/agent", ".k2", "", "."] {
+        let (st, v) = fx.call(SHARE, &me, &[], json!({ "path": path, "with": with, "write": true }));
+        refused(&st, &v, PROTECTED_PATH);
+    }
+    let (st, v) = fx.call(SHARE, &me, &[], json!({ "path": ".k2/agent", "with": with }));
+    assert!(st.starts_with("200"), "a read-only share of .k2/agent: {st}: {v}");
+    let (st, v) = fx.call(SHARE, &me, &[], json!({ "path": ".k2/agent/ROLE.md", "with": with, "comment": true }));
+    assert!(st.starts_with("200"), "read-only with comments: {st}: {v}");
+
+    for path in [".k2/secrets", ".k2/secrets/token.txt", ".ssh"] {
+        for write in [false, true] {
+            let (st, v) = fx.call(SHARE, &me, &[], json!({ "path": path, "with": with, "write": write }));
+            refused(&st, &v, PROTECTED_PATH);
+            assert!(v["error"]["hint"].as_str().is_some_and(|h| h.ends_with("holds secrets or private files; it is never shared")), "{v}");
+        }
+    }
+    let shared: Vec<String> = fx.shares(&me, json!({})).iter().map(|s| s["path"].as_str().expect("path").to_string()).collect();
+    assert_eq!(shared.len(), 2, "only the two read-only shares: {shared:?}");
+
+    // The walls are an agent's: a person shares these.
+    let owner = caller::owner();
+    for body in [
+        json!({ "workspace": fx.a.id, "path": ".k2/agent/ROLE.md", "with": fx.c.id, "write": true }),
+        json!({ "workspace": fx.a.id, "path": "", "with": fx.c.id, "write": true }),
+        json!({ "workspace": fx.a.id, "path": ".k2/secrets", "with": fx.c.id }),
+    ] {
+        let (st, v) = fx.call(SHARE, &owner, &[], body.clone());
+        assert!(st.starts_with("200"), "a person isn't held to them: {body}: {st}: {v}");
+    }
+}
+
+/// A share never reaches a secret path, whoever made it and
+/// whatever folder it names. Through a person's read-only share of the
+/// whole workspace, and an agent's of `.k2/`, the other side reads
+/// `.k2/secrets/**` and `.ssh/**` as no file at all (and the kit's own
+/// rights say no read), while the other files in the same share read.
+#[test]
+fn a_share_never_reaches_secrets_but_the_rest_reads() {
+    let fx = Fx::new();
+    let a = &fx.a.root;
+    for (rel, body) in [(".k2/secrets/token.txt", "t\n"), (".ssh/config", "Host x\n"), (".k2/agent/ROLE.md", "# role\n")] {
+        let p = a.join(rel);
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&p, body).expect("file");
+    }
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        for other in [&fx.b.id, &fx.c.id] {
+            k2_core::db::schema::WorkspaceRelation::create(&conn, &uuid::Uuid::new_v4().to_string(), &fx.a.id, other, "connection")
+                .expect("connect the workspaces");
+        }
+    }
+    let owner = caller::owner();
+    let (st, v) = fx.call(SHARE, &owner, &[], json!({ "workspace": fx.a.id, "path": "", "with": fx.b.id }));
+    assert!(st.starts_with("200"), "a person shares the whole workspace read-only: {st}: {v}");
+    let (st, v) = fx.call(SHARE, &agent(&fx.a), &[], json!({ "path": ".k2", "with": fx.c.id }));
+    assert!(st.starts_with("200"), "an agent shares .k2 read-only: {st}: {v}");
+
+    // What the other side may read, as every docs route asks it (and the kit).
+    let reads = |reader: &Ws, rel: &str| -> Result<bool, String> {
+        let me = agent(reader);
+        let t = super::target::resolve(Some(&fx.a.id), rel, me.default_workspace()).map_err(|r| format!("{} {}", r.status, r.code))?;
+        let kit = super::host::rights_for(&me.pid(), &t.key(), Some(&fx.store)).read;
+        match super::routes::rights_or_refusal(&me, &t, Some(&fx.a.id), Some(&fx.store)) {
+            Ok(r) => {
+                assert_eq!(r.read, kit, "{rel}: the routes and the kit agree");
+                Ok(r.read)
+            }
+            Err(resp) => {
+                assert!(!kit, "{rel}: refused by the route, refused by the kit");
+                let v: Value = serde_json::from_str(&resp.body).expect("json");
+                Err(format!("{} {}", resp.status, v["error"]["code"].as_str().expect("code")))
+            }
+        }
+    };
+    for (reader, what) in [(&fx.b, "the person's whole-workspace share"), (&fx.c, "the agent's .k2 share")] {
+        assert_eq!(reads(reader, ".k2/secrets/token.txt"), Err("404 Not Found file_not_found".into()), "{what}: no such file through a share");
+        let ssh = reads(reader, ".ssh/config");
+        assert!(matches!(&ssh, Err(e) if e.starts_with("404") || e.starts_with("422")), "{what}: .ssh never reads: {ssh:?}");
+        assert_eq!(reads(reader, ".k2/agent/ROLE.md"), Ok(true), "{what}: the rest of the share reads");
+    }
+    assert_eq!(reads(&fx.b, "notes/plan.md"), Ok(true), "a normal file in the whole-workspace share");
+    let outside = reads(&fx.c, "notes/plan.md");
+    assert!(matches!(&outside, Err(e) if e.contains("doc_not_shared")), "outside the .k2 share: {outside:?}");
+    // The share rows themselves never cover a secret path (what any listing
+    // through a share asks).
+    let rows = fx.shares(&owner, json!({ "workspace": fx.a.id }));
+    for row in &rows {
+        let s: super::shares::Share = serde_json::from_value(row.clone()).expect("a share");
+        for secret in [".k2/secrets/token.txt", ".k2/secrets", ".ssh/config"] {
+            assert!(!s.covers(secret), "{}: covers {secret}", s.path);
+        }
+        assert!(s.covers(".k2/agent/ROLE.md"), "{}", s.path);
+    }
+}
+
+/// The rule that no share reaches a secret path holds for the
+/// secret FOLDERS themselves too (`.ssh`, `.aws`, `.gnupg`, `.kube`,
+/// `.auth`, at any depth), so a share row never covers one and an agent's
+/// share of one is refused.
+#[test]
+fn a_secret_folder_is_never_shared_or_covered() {
+    let fx = Fx::new();
+    for folder in [".ssh", ".aws", ".gnupg", ".kube", ".auth", "sub/.ssh"] {
+        assert!(super::shares::never_shared(folder), "{folder}");
+        let whole = super::shares::Share {
+            owner: "a".into(),
+            sharee: "b".into(),
+            path: String::new(),
+            folder: true,
+            write: false,
+            history: false,
+            comment: false,
+            by: "person:owner".into(),
+            at_ms: 1,
+        };
+        assert!(!whole.covers(folder), "{folder}: a whole-workspace share never covers it");
+        std::fs::create_dir_all(fx.a.root.join(folder)).expect("folder");
+        let (st, v) = fx.call(SHARE, &agent(&fx.a), &[], json!({ "path": folder, "with": fx.b.id }));
+        refused(&st, &v, PROTECTED_PATH);
     }
 }

@@ -125267,7 +125267,8 @@ Sharing with another workspace (people and agents):
       An agent shares on its own authority, within its own workspace only (no
       -w needed; people name it with -w), and never wider than its own rights
       there (sharing --write needs edit, and --history needs history; else
-      exit 3, share_wider_than_yours).
+      exit 3, share_wider_than_yours). Nor its own setup under .k2/ with
+      --write, nor a secrets folder at all (exit 3, share_protected_path).
       Every share is attributed to whoever made it and shown to the people of
       both workspaces.
   k2 doc unshare <file-or-folder> --with <ws> [-w <ws>]

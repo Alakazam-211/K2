@@ -717,6 +717,9 @@ fn rights_uncapped(
                 );
                 return Err(refusal("403 Forbidden", "not_connected", hint));
             }
+            // A secret path through a share: as if there were no such
+            // file (the same answer as a missing one, and no card to ask).
+            Err(CrossRefusal::Hidden) => return Err(refusal("404 Not Found", "file_not_found", format!("no file {}", t.rel))),
             Err(CrossRefusal::NotShared) => {
                 // `workspace` + `path` let the permission wrapper fill in
                 // `k2 permission request docs.share from= path=` (walls.rs).

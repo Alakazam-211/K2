@@ -191,6 +191,9 @@ pub enum CrossRefusal {
     NotConnected,
     /// Connected, but nobody shared this file or a folder above it (MI25).
     NotShared,
+    /// A path no share reaches (`shares::never_shared`: `.k2/secrets`, the
+    /// secret-path rules): answered as no file at all.
+    Hidden,
 }
 
 /// A parsed pid.
@@ -293,6 +296,10 @@ pub fn agent_rights(agent_project: &str, space: &str, rel: &str, store: Option<&
     // Set-aside history keys stay within their owning workspace.
     if super::carry::is_shelf(rel) {
         return Err(CrossRefusal::NotShared);
+    }
+    // Secrets: never through a share, whatever it names.
+    if super::shares::never_shared(rel) {
+        return Err(CrossRefusal::Hidden);
     }
     let granted = store.and_then(|st| match super::shares::grant_all(st, space, agent_project, rel) {
         Ok(g) => g,

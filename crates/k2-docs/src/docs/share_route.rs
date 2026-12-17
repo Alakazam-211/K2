@@ -19,7 +19,11 @@
 //!   the history right, `--comment` the comment right; else `403
 //!   share_wider_than_yours`, exit 3, and nothing is written;
 //! - it **changes or takes back only the shares it made** (`by` is its own
-//!   pid): another's share at the same path is `403 not_your_share`.
+//!   pid): another's share at the same path is `403 not_your_share`;
+//! - **never its setup writable, never secrets** ([`protected_path`]): no
+//!   `--write` share under `.k2/` (or of the whole workspace, which holds
+//!   it), and no share at all of a secrets folder: `403
+//!   share_protected_path`, exit 3.
 //!
 //! An agent lists the shares into and out of its own workspace. Every share
 //! and unshare names who made it (`by`: `person:<key>` or `agent:<project
@@ -46,6 +50,9 @@ pub const OTHER_WORKSPACE: &str = super::agent_live::OTHER_WORKSPACE;
 pub const WIDER_THAN_YOURS: &str = "share_wider_than_yours";
 /// An agent tried to change or take back a share someone else made.
 pub const NOT_YOUR_SHARE: &str = "not_your_share";
+/// An agent asked for a writable share of its own setup (`.k2/`), or any
+/// share of a secrets folder.
+pub const PROTECTED_PATH: &str = "share_protected_path";
 
 /// The routes' entry: an agent's workspace pinned, the running store, then
 /// [`with_store`].
@@ -121,6 +128,10 @@ fn named_ws(input: &Input<'_>, k: &str) -> Result<Option<String>, CliResponse> {
 /// The grants a share asks for that `own` doesn't hold, as flags and as
 /// rights: `None` when it is no wider than `own`.
 pub fn wider_than(own: DocRights, write: bool, history: bool, comment: bool) -> Option<(Vec<&'static str>, Vec<&'static str>)> {
+    // Fails closed: with no read there, no share at all.
+    if !own.read {
+        return Some((vec!["any rights"], vec!["read"]));
+    }
     let mut flags = Vec::new();
     let mut rights = Vec::new();
     if write && !own.edit {
@@ -150,6 +161,45 @@ pub fn wider_refusal(path: &str, flags: &[&str], rights: &[&str]) -> CliResponse
             rights.join(" and ")
         ),
     )
+}
+
+/// The private-folder segment `rel` passes through, as `rel` spells it
+/// (`.k2`, `.k5`, `.k2so`, at any depth: a nested workspace's too), when
+/// it passes through one.
+fn dot_dir_in(rel: &str) -> Option<&str> {
+    rel.split(['/', '\\']).find(|s| k2_core::paths::is_workspace_dot_dir(s))
+}
+
+/// Whether an agent may not hold a write share of `rel`: the whole
+/// workspace, or anything in a private folder (its setup). The share route
+/// refuses one ([`protected_path`]); a move turns one read-only
+/// (`carry`).
+pub(crate) fn setup_write_blocked(rel: &str) -> bool {
+    rel.trim().is_empty() || rel.trim() == "." || dot_dir_in(rel).is_some()
+}
+
+/// An agent's walls on the path itself (people aren't held to them): no
+/// share of a path no share reaches ([`shares::never_shared`]: secrets, the
+/// vault, protected files), and no writable share of its setup in its
+/// private folder (its role and launch line, skills, heartbeats, persona),
+/// nor of the whole workspace, which holds that folder. `403
+/// share_protected_path`, exit 3. `root`: the workspace's root, for the
+/// folder's name in the words.
+pub fn protected_path(root: &str, rel: &str, write: bool) -> Option<CliResponse> {
+    if shares::never_shared(rel) {
+        return Some(forbidden(PROTECTED_PATH, format!("{} holds secrets or private files; it is never shared", show_rel(rel))));
+    }
+    if write && setup_write_blocked(rel) {
+        let words = match dot_dir_in(rel) {
+            Some(dot) => format!("{rel} is under {dot}/, which holds the agent's own setup; share it read-only, or share the files you mean"),
+            None => {
+                let dot = k2_core::workspace_dot_dir(root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                format!("the whole workspace holds {dot}/, which holds the agent's own setup; share it read-only, or share the files you mean")
+            }
+        };
+        return Some(forbidden(PROTECTED_PATH, words));
+    }
+    None
 }
 
 fn not_your_share(s: &Share, what: &str) -> CliResponse {
@@ -238,6 +288,9 @@ pub(super) fn with_store(path: &str, caller: &DocCaller, input: &Input<'_>, stor
     };
     let (write, history, comment) = (input.flag("write"), input.flag("history"), input.flag("comment"));
     if own.is_some() {
+        if let Some(r) = protected_path(&root, &rel, write) {
+            return r;
+        }
         let mine = host::rights_for(&pid, &DocKey { space: owner.clone(), path: rel.clone() }, Some(store));
         if let Some((flags, rights)) = wider_than(mine, write, history, comment) {
             return wider_refusal(&rel, &flags, &rights);

@@ -51,14 +51,46 @@ pub struct Share {
 
 impl Share {
     /// Whether this share covers `rel` (a file share: exactly it; a folder
-    /// share: anything under it).
+    /// share: anything under it), never a secret path ([`never_shared`]).
     pub fn covers(&self, rel: &str) -> bool {
+        if never_shared(rel) {
+            return false;
+        }
         if self.folder {
             self.path.is_empty() || rel == self.path || rel.strip_prefix(self.path.as_str()).is_some_and(|r| r.starts_with('/'))
         } else {
             rel == self.path
         }
     }
+}
+
+/// Paths no share ever reaches, whoever made it and whatever folder it
+/// names. The one rule, for the share route,
+/// the kit's rights and the permission card alike:
+/// - a workspace private folder's `secrets` and `vault` (any name of the
+///   folder, at any depth: a nested workspace's too), and everything in them;
+/// - every path the secret-path rules name, as a file or as the folder
+///   (`.ssh`, `.ssh/**`, `.aws/**`, `.env`, keys ...: `k2_core::secret_paths`);
+/// - the private folder's protected files (`target::k2_protected`) and git's
+///   own folder (`target::is_git_internal`).
+///
+/// Through a share they read as no file at all, so a read-only share of the
+/// private folder or of the whole workspace stays safe.
+pub fn never_shared(rel: &str) -> bool {
+    let segs: Vec<String> =
+        rel.trim().split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".").map(|s| s.to_ascii_lowercase()).collect();
+    if segs.is_empty() {
+        return false;
+    }
+    if segs.windows(2).any(|w| k2_core::paths::is_workspace_dot_dir(&w[0]) && matches!(w[1].as_str(), "secrets" | "vault")) {
+        return true;
+    }
+    let joined = segs.join("/");
+    k2_core::secret_paths::is_secret_rel(&joined)
+        || k2_core::secret_paths::is_secret_rel(&format!("{joined}/x"))
+        || super::target::k2_protected(&joined).is_some()
+        || super::target::is_git_internal(&joined)
+        || super::target::is_git_internal(&format!("{joined}/x"))
 }
 
 fn key(owner: &str, sharee: &str, path: &str) -> String {
@@ -268,6 +300,45 @@ mod tests {
         assert_eq!(paths(involving(&st, "c", None).expect("list")), ["w.md", "z.md"]);
         assert_eq!(get(&st, "a", "b", "x.md").expect("get").map(|s| s.path).as_deref(), Some("x.md"));
         assert_eq!(get(&st, "b", "a", "x.md").expect("get"), None, "keys are one-way");
+        drop(st);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    /// A share never reaches a secret path, whoever made it: a folder share
+    /// of the whole workspace or of `.k2/` grants nothing under
+    /// `.k2/secrets` or a secrets folder, and reaches the rest.
+    #[test]
+    fn a_share_never_reaches_a_secret_path() {
+        let (st, dir) = store();
+        put(&st, &share("a", "b", "", true, true, true)).expect("whole workspace");
+        put(&st, &Share { by: "agent:a".into(), ..share("a", "c", ".k2", true, false, false) }).expect("an agent's .k2");
+        for rel in [
+            ".k2/secrets/token.txt",
+            ".K5/Secrets/a/b.txt",
+            ".k2so/secrets/x",
+            ".ssh/config",
+            "deep/.aws/credentials",
+            ".env",
+            "keys/id_ed25519",
+            ".k2/vault/key.txt",
+            "sub/ws_b/.k2/secrets/t.txt",
+            "sub/ws_b/.k5/vault/k",
+            ".git/config",
+            ".k2/settings.json",
+        ] {
+            assert!(never_shared(rel), "{rel}");
+            assert_eq!(grant_all(&st, "a", "b", rel).expect("scan"), None, "{rel}: the whole-workspace share");
+            assert_eq!(grant_all(&st, "a", "c", rel).expect("scan"), None, "{rel}: the .k2 share");
+        }
+        // The folders themselves (a card or a covers() asks them whole).
+        for folder in [".ssh", ".aws", ".gnupg", ".kube", ".auth", "sub/.ssh", ".k2/secrets", ".k5/vault", ".git", "sub\\.ssh"] {
+            assert!(never_shared(folder), "{folder}");
+        }
+        for rel in ["notes/a.md", ".k2/agent/ROLE.md", ".k2/secretsx/a.md", "secrets/plan.md", "vault/notes.md", "git/a.md"] {
+            assert!(!never_shared(rel), "{rel}");
+            assert!(grant_all(&st, "a", "b", rel).expect("scan").is_some(), "{rel}");
+        }
+        assert!(grant_all(&st, "a", "c", ".k2/agent/ROLE.md").expect("scan").is_some());
         drop(st);
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

@@ -97,6 +97,11 @@
 #   builds Intel here. The plan carries only its sha256
 #   (BUILD_SERVED_ZONES_SHA256), which the job checks.
 #
+# The job's first command is this Mac's own (K2IC_JOB, with git-tree-hash.py
+# from this checkout as its argument): it hashes every file of the node's
+# checkout and builds only when they are BUILD_TREE's. The build script then
+# uses a cargo home and bun cache of its own (build-macos-intel-unsigned.sh).
+#
 # NO signing keys go to the node. The release Mac fetches the unsigned
 # archive via `k2 compute fetch`, verifies its sha256 against BOTH the signed
 # `k2 compute receipt` (verified, commit, tree, clean, exit 0, exclusive plan,
@@ -123,6 +128,14 @@ K2IC_PRESET_FILE=""
 K2IC_PRESET_ORIG=""
 K2IC_PRESET_NEW=""
 K2IC_PRESET_MADE_DIR=""
+
+# The job (header): $1 = git-tree-hash.py's text, $2 = the version. The
+# system's python3 and bash, which no job can replace.
+K2IC_JOB='set -eu
+have="$(/usr/bin/python3 -I -c "$1" "$PWD")"
+[ "$have" = "$BUILD_TREE" ] || { echo "FATAL: the files here are tree $have, the release builds $BUILD_TREE" >&2; exit 1; }
+echo "Source: every file is tree $BUILD_TREE."
+exec /bin/bash scripts/ci/build-macos-intel-unsigned.sh "$2"'
 
 _k2ic_k2() { "${K2_BIN:-k2}" "$@"; }
 
@@ -413,12 +426,14 @@ k2_intel_compute_start() {
         _k2ic_stop "not in a git checkout"
         return 1
     fi
+    local hasher
+    hasher="$(cat "$(dirname "${BASH_SOURCE[0]}")/git-tree-hash.py")" || { _k2ic_stop "scripts/lib/git-tree-hash.py can't be read"; return 1; }
     _k2ic_preset_put "$top" "$zones" || { _k2ic_stop "the OAuth preset could not be written (above)"; return 1; }
     # stdout is the JSON answer only; the CLI prints its progress lines
     # ("[k2 compute] source: …", "job … assigned") on stderr, which would
     # make the JSON unreadable if mixed in.
     errf="$(mktemp "${TMPDIR:-/tmp}/k2ic-submit.XXXXXX")" || { _k2ic_preset_undo || true; _k2ic_stop "mktemp failed"; return 1; }
-    out="$(cd "$top" && _k2ic_k2 "${args[@]}" -- bash scripts/ci/build-macos-intel-unsigned.sh "$VERSION" </dev/null 2>"$errf")" || rc=$?
+    out="$(cd "$top" && _k2ic_k2 "${args[@]}" -- /bin/bash -c "$K2IC_JOB" k2-intel-build "$hasher" "$VERSION" </dev/null 2>"$errf")" || rc=$?
     err="$(cat "$errf" 2>/dev/null || true)"; rm -f "$errf"
     _k2ic_preset_undo || true
     if [ "$rc" -ne 0 ]; then

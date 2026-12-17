@@ -8,7 +8,9 @@ For a build job whose checkout has no usable git (scripts/ci/brand-env.sh
 falls back to it): the brand folder a release names is bound by this id
 (BUILD_BRAND_TREE), which the signing user reads from GitHub at the tag.
 Regular files are 100644 (100755 when executable), links 120000 (their
-target), folders 40000; empty folders are not in git and are left out.
+target), folders 40000; empty folders are not in git and are left out, as
+is <dir>'s own .git (a checkout's link to its repository). A .git further
+down counts like any other name.
 Exit 0 and the id on stdout; 1 (and why) when the folder can't be read.
 """
 import hashlib
@@ -21,10 +23,12 @@ def obj(kind, data):
     return hashlib.sha1(b"%s %d\0" % (kind, len(data)) + data).digest()
 
 
-def tree(path):
+def tree(path, top=False):
     """The raw sha1 of path's tree object, or None for a folder git keeps nothing of."""
     entries = []
     for name in os.listdir(path):
+        if top and name == ".git":
+            continue
         p = os.path.join(path, name)
         st = os.lstat(p)
         if stat.S_ISLNK(st.st_mode):
@@ -52,7 +56,7 @@ def main(argv):
     if not os.path.isdir(argv[0]):
         print("git-tree-hash: %s is not a folder" % argv[0], file=sys.stderr)
         return 1
-    t = tree(argv[0])
+    t = tree(argv[0], top=True)
     if t is None:
         print("git-tree-hash: %s holds no files" % argv[0], file=sys.stderr)
         return 1

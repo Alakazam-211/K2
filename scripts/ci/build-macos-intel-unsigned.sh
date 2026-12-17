@@ -28,6 +28,42 @@ export PROJECT_DIR
 # Never accept or touch signing credentials on the compute node.
 unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API_ISSUER
 
+# This build's own cargo home and bun cache, new and empty, in the job's own
+# temporary folder (K2 deletes it with the job): every crate and package is
+# downloaded here and checked against Cargo.lock and bun.lock. The node's
+# CARGO_HOME and BUN_INSTALL_CACHE_DIR belong to the workspace, so any job of
+# it may write there, as it may into the node's target and sccache folders:
+# cargo builds in the checkout's own target/ (k2_build_mac_binaries' $out
+# paths are there too), with no compiler wrapper.
+JOB_OWN="$(mktemp -d "${TMPDIR:-/tmp}/k2-intel-own.XXXXXX")"
+JOB_OWN="$(cd "$JOB_OWN" && pwd -P)"
+mkdir "$JOB_OWN/cargo-home" "$JOB_OWN/bun-cache"
+export CARGO_HOME="$JOB_OWN/cargo-home" BUN_INSTALL_CACHE_DIR="$JOB_OWN/bun-cache"
+export CARGO_NET_RETRY=10
+unset CARGO_TARGET_DIR SCCACHE_DIR
+unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
+echo "Own cargo home and bun cache: $JOB_OWN"
+
+# cargo, bun and node also read settings from the folders above the
+# checkout. On a node those folders aren't this job's: none may hold any.
+if [ -n "${K2_COMPUTE_JOB:-}" ]; then
+    above="$ROOT"
+    while [ "$above" != / ]; do
+        above="$(dirname "$above")"
+        for name in .cargo node_modules package.json bunfig.toml .bunfig.toml .npmrc .env .env.local .env.production \
+            .env.production.local tsconfig.json .browserslistrc browserslist .postcssrc postcss.config.js postcss.config.mjs postcss.config.cjs; do
+            if [ -e "${above%/}/$name" ] || [ -L "${above%/}/$name" ]; then
+                echo "FATAL: ${above%/}/$name is above the checkout and would change this build; remove it on the node" >&2
+                exit 1
+            fi
+        done
+    done
+    # The checkout's .git leads into the node's git mirror, which other jobs
+    # may write. Nothing here needs git: the brand's tree id is computed from
+    # its files, the commit and tree come from BUILD_COMMIT and BUILD_TREE.
+    rm -rf "${ROOT:?}/.git"
+fi
+
 # Brand selection passed via BUILD_BRAND_DIR + BUILD_BRAND_TREE (same helper as
 # build-linux-bins.sh and build-linux-app.sh).
 # shellcheck source=scripts/ci/brand-env.sh
@@ -105,8 +141,6 @@ export K2_MAC_BUILD_PARALLEL=0
 # Whatever K2's hint says (the job's --cpus, 7 here): at the end several
 # programs link at once with fat LTO, and 4 of them took 12.1 GB (61bb2df0).
 export CARGO_BUILD_JOBS=2
-# Use checkout-local target/ so k2_build_mac_binaries' $out paths match.
-unset CARGO_TARGET_DIR
 # k2-node sets CI=1 for every job; `tauri build` accepts only true/false
 # (as build-linux-app.sh).
 export CI=true

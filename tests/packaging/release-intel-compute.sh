@@ -508,6 +508,127 @@ lib = w.index('\nsource "$ROOT/scripts/lib/build-binaries.sh"')
 assert load < lib, (load, lib)
 PY
 
+# 11h. The worker's cargo home and bun cache are its own, new and empty: a
+#      crate, a cargo config and a bun package planted in the node's shared
+#      ones (writable by every job of the workspace) are in neither, up to
+#      and at `bun install`; no compiler wrapper is kept. A stub bun reports
+#      what the build would read, then stops it.
+printf '#!/bin/sh\necho x86_64-apple-darwin\n' > "$tmp/wstub/rustup"
+REAL_BUN="$(command -v bun || true)"   # brand-values.mjs runs under it when there is one
+cat > "$tmp/wstub/bun" <<EOF
+#!/bin/sh
+[ "\$1" = install ] || exec "${REAL_BUN:-bun-is-not-installed}" "\$@"
+EOF
+cat >> "$tmp/wstub/bun" <<'EOF'
+echo "STUB_BUN $*"
+echo "CARGO_HOME_IS $CARGO_HOME"
+echo "BUN_CACHE_IS $BUN_INSTALL_CACHE_DIR"
+echo "WRAPPER_IS ${RUSTC_WRAPPER:-none}"
+echo "TARGET_IS ${CARGO_TARGET_DIR:-none} SCCACHE_IS ${SCCACHE_DIR:-none}"
+[ -e .git ] && echo "GIT_IS there" || echo "GIT_IS gone"
+find "$CARGO_HOME" "$BUN_INSTALL_CACHE_DIR" | sed 's/^/READS /'
+exit 96
+EOF
+chmod +x "$tmp/wstub/rustup" "$tmp/wstub/bun"
+mkdir -p "$tmp/shared/cargo-home/registry/src/index/libc-1.0.0" "$tmp/shared/bun-cache/react@1" "$tmp/jobtmp"
+echo 'planted' > "$tmp/shared/cargo-home/registry/src/index/libc-1.0.0/PLANTED.rs"
+printf '[build]\nrustc-wrapper = "/PLANTED"\n' > "$tmp/shared/cargo-home/config.toml"
+echo 'planted' > "$tmp/shared/bun-cache/react@1/PLANTED.js"
+# run_worker <root> [NAME=value…]: the worker in <root>, with the env a
+# node's job has (the shared caches named).
+run_worker() {
+    local root="$1"; shift
+    wrc=0
+    env -u K2_BRAND_DIR -u K2_GMAIL_CLIENT_ID -u K2_GMAIL_CLIENT_SECRET -u K2_MICROSOFT_CLIENT_ID \
+        PATH="$tmp/wstub:$PATH" BUILD_BRAND_DIR=brand/k5 BUILD_GMAIL_CLIENT_ID="$GM_ID" BUILD_GMAIL_CLIENT_SECRET="$GM_SECRET" \
+        BUILD_MICROSOFT_CLIENT_ID="$MS_ID" CARGO_HOME="$tmp/shared/cargo-home" BUN_INSTALL_CACHE_DIR="$tmp/shared/bun-cache" \
+        RUSTC_WRAPPER=/PLANTED CARGO_TARGET_DIR="$tmp/shared/PLANTED-target" SCCACHE_DIR="$tmp/shared/PLANTED-sccache" \
+        TMPDIR="$tmp/jobtmp" "$@" bash "$root/scripts/ci/build-macos-intel-unsigned.sh" 0.47.5-rc.6 > "$tmp/worker.out" 2>&1 || wrc=$?
+}
+run_worker "$ROOT"
+JOBTMP="$(cd "$tmp/jobtmp" && pwd -P)"
+if [ "$wrc" = 96 ] && grep -qx "STUB_BUN install --frozen-lockfile" "$tmp/worker.out" && ! grep -q PLANTED "$tmp/worker.out" \
+    && grep -q "^CARGO_HOME_IS $JOBTMP/k2-intel-own\.[A-Za-z0-9]*/cargo-home$" "$tmp/worker.out" \
+    && grep -q "^BUN_CACHE_IS $JOBTMP/k2-intel-own\.[A-Za-z0-9]*/bun-cache$" "$tmp/worker.out" \
+    && [ "$(grep -c '^READS ' "$tmp/worker.out")" = 2 ] && grep -qx "WRAPPER_IS none" "$tmp/worker.out" \
+    && grep -qx "TARGET_IS none SCCACHE_IS none" "$tmp/worker.out"; then
+    pass "worker: its own empty cargo home and bun cache in the job's folder; nothing planted in the shared ones is read; no compiler wrapper, no shared target or sccache folder"
+else
+    fail "worker's own caches (exit $wrc)" "$(cat "$tmp/worker.out")"
+fi
+python3 -I - "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" <<'PY' \
+    && pass "worker: sets CARGO_HOME and BUN_INSTALL_CACHE_DIR once, before any rustup, bun or build call" || fail "worker cache order"
+import re, sys
+code = "\n".join(l for l in open(sys.argv[1]).read().split("\n") if not l.lstrip().startswith("#"))
+assert len(re.findall(r"\bCARGO_HOME=", code)) == 1 and len(re.findall(r"\bBUN_INSTALL_CACHE_DIR=", code)) == 1
+at = code.index("export CARGO_HOME=")
+for later in ("rustup target list", "bun install", 'k2_build_mac_binaries "', "source "):
+    assert at < code.index(later), later
+PY
+
+# 11i. On a node (K2_COMPUTE_JOB), settings in a folder above the checkout
+#      stop the build; without any, it goes on, and without the checkout's
+#      .git, which leads into the node's mirror.
+up="$tmp/up/job/src"
+mkdir -p "$up/scripts/ci"
+for e in "$ROOT"/brand "$ROOT"/packaging "$ROOT"/cli "$ROOT"/crates "$ROOT"/src-tauri; do ln -s "$e" "$up/"; done
+for e in "$ROOT"/scripts/*; do [ "$(basename "$e")" = ci ] || ln -s "$e" "$up/scripts/"; done
+cp "$ROOT"/scripts/ci/*.sh "$up/scripts/ci/"
+cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$ROOT/package.json" "$ROOT/rust-toolchain.toml" "$up/"
+echo "gitdir: $tmp/planted-mirror" > "$up/.git"
+run_worker "$up" K2_COMPUTE_JOB=j1 BUILD_BRAND_TREE="$(python3 -I "$ROOT/scripts/lib/git-tree-hash.py" "$ROOT/brand/k5")"
+if [ "$wrc" = 96 ] && grep -q "^STUB_BUN install" "$tmp/worker.out" && grep -qx "GIT_IS gone" "$tmp/worker.out"; then
+    pass "worker on a node: clean folders above the checkout, the build goes on, without the checkout's .git (the brand's tree id from its files)"
+else
+    fail "worker, clean parents (exit $wrc)" "$(cat "$tmp/worker.out")"
+fi
+for name in .cargo node_modules .bunfig.toml .env.production.local postcss.config.js; do
+    mkdir "$tmp/up/$name"
+    run_worker "$up" K2_COMPUTE_JOB=j1
+    if [ "$wrc" = 1 ] && grep -q "^FATAL: .*/up/$name is above the checkout" "$tmp/worker.out" && ! grep -q STUB_BUN "$tmp/worker.out"; then
+        pass "worker on a node: $name above the checkout stops the build"
+    else
+        fail "worker, $name above the checkout (exit $wrc)" "$(cat "$tmp/worker.out")"
+    fi
+    rmdir "$tmp/up/$name"
+done
+
+# 11j. The submitted job checks its checkout with the release Mac's own
+#      hasher before it runs anything from it: the exact command the fake
+#      CLI got, run in a checkout of the commit.
+run_ic 'k2_intel_compute_start' || fail "submit for the source check" "$(cat "$tmp/out")"
+node_src="$tmp/node-src"
+git -C "$repo" worktree add -q --detach "$node_src" "$BASE"
+cat > "$tmp/run-job.py" <<'PY'
+import json, os, sys
+argv = json.loads(open(sys.argv[1]).readline())
+cmd = argv[argv.index("--") + 1:]
+assert cmd[:2] == ["/bin/bash", "-c"] and cmd[-1] == "0.47.4", cmd
+os.chdir(sys.argv[2])
+os.execv(cmd[0], cmd)
+PY
+# run_job: that command in $node_src (the repo has no build script: bash
+# naming the missing file says the check let it through).
+run_job() { src_rc=0; src_out="$(BUILD_TREE="$BASE_TREE" python3 -I "$tmp/run-job.py" "$tmp/k2.argv.jsonl" "$node_src" 2>&1)" || src_rc=$?; }
+run_job
+if grep -qx "Source: every file is tree $BASE_TREE." <<<"$src_out" && grep -q "scripts/ci/build-macos-intel-unsigned.sh" <<<"$src_out"; then
+    pass "submit: the job hashes its checkout (every file, against the tree it builds), then runs the build script"
+else
+    fail "job source check, clean" "$src_out"
+fi
+for change in "echo changed >> src/f.txt" "echo new > src/new.txt" "chmod +x src/f.txt" "mkdir src/.git && echo new > src/.git/x"; do
+    git -C "$node_src" checkout -q -f . && git -C "$node_src" clean -qfdx
+    ( cd "$node_src" && eval "$change" )
+    run_job
+    if [ "$src_rc" = 1 ] && grep -q "^FATAL: the files here are tree .*, the release builds $BASE_TREE" <<<"$src_out" \
+        && ! grep -q "build-macos-intel-unsigned.sh" <<<"$src_out"; then
+        pass "submit: '$change' in the checkout: the job stops before it runs anything from it"
+    else
+        fail "job source check, '$change' (exit $src_rc)" "$src_out"
+    fi
+done
+git -C "$repo" worktree remove --force "$node_src"
+
 # 11b. A job still running at Step 7.2's limit: cancelled, the reason kept for
 #      the summary; a failed job the same (both return 1: Step 7.2 decides).
 if run_ic 'k2_intel_compute_start; if k2_intel_compute_collect "'"$APP_REL"'"; then echo COLLECTED; fi' STUB_WAIT_RC=124 K2_INTEL_COMPUTE_WAIT_MIN=5 \

@@ -67,6 +67,7 @@ pub(crate) static SPEC: ActionSpec = ActionSpec {
         setting: "Run one refused request",
         what_changes: "Let {ws} run {method} {route} once, as you: {what}",
         consequences: concat!(
+            "{asks_owner}",
             product_name!(),
             " runs exactly this request once, as the person who allows it: {method} {route}, {detail}. Its sha256 is {short}. ",
             "A changed request, a second run or an Allow after 15 minutes is refused. {ws} is told the answer, with secrets taken out."
@@ -271,7 +272,10 @@ fn is_unseen(c: char) -> bool {
         || matches!(c, '\u{AD}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
 }
 
-/// `{method}`, `{route}`, `{what}`, `{detail}` and `{short}` from the kept
+/// `{asks_owner}`: why an Owner answers a preset's card.
+const ASKS_OWNER: &str = "Only an Owner can allow this: the preset hands out a vault secret that not every workspace has a grant for. ";
+
+/// `{method}`, `{route}`, `{what}`, `{detail}`, `{short}` and `{asks_owner}` from the kept
 /// request, never the agent's words.
 pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
     if action != ACTION {
@@ -280,6 +284,8 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
     let mut out = ctx.clone();
     let named = text_param(ctx, "ref");
     let k = named.and_then(lookup).filter(|k| k.workspace_id == ctx.workspace_id);
+    let asks_owner = k.as_ref().is_some_and(|k| k.floor == Floor::Owner && crate::permission::request_refs::needs_owner(&k.path, k.body.as_ref()));
+    out.params.insert("asks_owner".into(), json!(if asks_owner { ASKS_OWNER } else { "" }));
     let (method, route, what, detail, short) = match k {
         // `permission list`: no request named yet.
         None if named.is_none() => (

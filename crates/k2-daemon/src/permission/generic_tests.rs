@@ -64,6 +64,15 @@ fn ask(ws: &Ws, p: &Value) -> (String, Value) {
     (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
 }
 
+/// What the card an ask opened says will happen. One request is the card;
+/// more of them are its items.
+fn card_words(ws: &Ws, asked: &Value) -> String {
+    let card = asked["card"].as_str().expect("card");
+    let view = overlay::card_action(&ws.conv, card).expect("db").expect("action").view.expect("view");
+    let items = view["items"].as_array().cloned().unwrap_or_else(|| vec![view.clone()]);
+    items.iter().map(|i| i["consequences"].as_str().unwrap_or_else(|| panic!("no words: {view}"))).collect::<Vec<_>>().join("\n")
+}
+
 fn answer_as(author: &str, ws: &Ws, card: &str, decision: &str) -> (String, Value) {
     let b = json!({ "addr": ws.handle, "id": card, "answer": decision });
     let r = crate::overlay_routes::dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), author);
@@ -526,22 +535,15 @@ fn generic_card_shows_the_whole_request_or_there_is_none() {
     let _db = k2_core::db::scoped_for_test();
     let _home = crate::test_support::TempHome::new();
     let ws = seed("gcf");
-    let consequences = |v: &Value| -> String {
-        let card = v["card"].as_str().expect("card");
-        let view = overlay::card_action(&ws.conv, card).expect("db").expect("action").view.expect("view");
-        // One request is the card; more of them are its items.
-        let items = view["items"].as_array().cloned().unwrap_or_else(|| vec![view.clone()]);
-        items.iter().map(|i| i["consequences"].as_str().unwrap_or_else(|| panic!("no words: {view}"))).collect::<Vec<_>>().join("\n")
-    };
     let words = "word ".repeat(300);
     let body = json!({"team": "design", "note": format!("{words}the end")});
     let p = wire(&ws, "POST", "/cli/agent-templates/add", &[("a", words.as_str()), ("z", "last")], Some(body), owner_only());
     let (_, v) = ask(&ws, &p);
-    let said = consequences(&v);
+    let said = card_words(&ws, &v);
     assert!(said.contains("z=last") && said.contains("the end") && !said.contains('…'), "{said}");
     // A character nobody would see, or that turns text around, is spelled out.
     let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(json!({"team": "a\u{202e}b\u{200b}c"})), owner_only());
-    let said = consequences(&ask(&ws, &p).1);
+    let said = card_words(&ws, &ask(&ws, &p).1);
     assert!(said.contains("a\\u{202e}b\\u{200b}c"), "{said}");
     // Too long to show: refused, with the reason, whichever part is long.
     let long = "word ".repeat(1000);
@@ -639,8 +641,15 @@ fn generic_card_preset_names_only_secrets_the_workspace_may_use() {
     let env = json!({ "KEY": format!("k2v://server/{theirs}") }).to_string();
     let saved = k2_core::db_ops::presets_create_full(None, "kept", "codex", None, None, Some(&env), None).expect("saved");
     let update = |b: Value| wire(&ws, "POST", "/cli/presets/update", &[], Some(b), owner_only());
-    assert_eq!(update(json!({ "id": saved.id, "command": "codex --yolo" }))["approvers"], "owner");
-    assert_eq!(update(json!({ "id": saved.id, "label": "renamed" }))["approvers"], "owner or admin");
+    // The card says why an Owner is asked.
+    let why = "Only an Owner can allow this: the preset hands out a vault secret that not every workspace has a grant for.";
+    let renamed = update(json!({ "id": saved.id, "label": "renamed" }));
+    assert_eq!(renamed["approvers"], "owner or admin");
+    assert!(!card_words(&ws, &ask(&ws, &renamed).1).contains("Only an Owner"));
+    let p = update(json!({ "id": saved.id, "command": "codex --yolo" }));
+    assert_eq!(p["approvers"], "owner");
+    let said = card_words(&ws, &ask(&ws, &p).1);
+    assert!(said.contains(why) && said.contains("codex --yolo"), "{said}");
     // With a grant for every workspace, as an Admin's own save: an Admin's.
     let grant = k2_vault::GrantRequest {
         selector: crate::vault::selector_for_ref(&format!("k2v://server/{theirs}")).expect("selector"),
@@ -653,6 +662,6 @@ fn generic_card_preset_names_only_secrets_the_workspace_may_use() {
         version: None,
     };
     v.grant(grant, &Actor::Owner).expect("grant");
-    assert_eq!(update(json!({ "id": saved.id, "command": "codex --yolo" }))["approvers"], "owner or admin");
+    assert_eq!(update(json!({ "id": saved.id, "command": "codex --other" }))["approvers"], "owner or admin");
     assert_eq!(save(Some(env))["approvers"], "owner or admin");
 }

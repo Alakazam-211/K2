@@ -16,10 +16,11 @@
 
 6 crates/k2-core/src/tunnel/subdomains.rs
 6 crates/k5-cli/src/families/tunnel/status.rs
+# M3 first-boot fix (6b08fc7272): compares the brand's zones (PRIMARY_ZONE == K2_ZONE / PLATFORM_ZONE.is_none()) to decide whether a bare label's zone is fixed, known or unknown; builds no box name.
+5 crates/k2-core/src/federation/dial.rs
 5 crates/k5-cli/src/families/msg/remote.rs
 5 crates/k5-cli/src/families/publish/cp.rs
 5 crates/k5-cli/src/transport/remote.rs
-4 crates/k2-core/src/federation/dial.rs
 4 crates/k2-core/src/sources/presets_cards.rs
 4 crates/k5-cli/src/families/remote/logout.rs
 4 crates/k5-cli/src/families/tunnel.rs

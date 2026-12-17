@@ -26,11 +26,12 @@
 # make     Writes the block (no signature). FILE is K5's local release file
 #          (its name goes in the URL: <base>/<name>), SIG its U2 minisig
 #          (.sig2, raw or base64), checked here against FILE (file:<name>,
-#          version:V) before anything else. --base k5 = https://k5.dev/download/v<V>
-#          (K2 Web serves it as a redirect to dl.k5.dev), github =
-#          https://github.com/Alakazam-211/K2/releases/download/v<V> (redirects
-#          to AlakazamLabs/K5 after the move; it stays this path when the
-#          release repo's default flips). The 0.46.20 allow list is
+#          version:V) before anything else. --base k5 writes
+#          https://k5.dev/download/v<V> (on 0.46.20's allow list, though no
+#          k5.dev/download redirect is served today). Release notes use
+#          --base github: https://github.com/Alakazam-211/K2/releases/download/v<V>
+#          (GitHub redirects it to AlakazamLabs/K5; it stays this path when
+#          the release repo's default flips). The 0.46.20 allow list is
 #          frozen: https on exactly k5.dev, k2.dev or under
 #          github.com/Alakazam-211/; dl.k5.dev itself is NOT on it.
 #          minFrom is the bridge (brand/k2-bridge-version.txt). --why-url

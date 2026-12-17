@@ -107,6 +107,9 @@ pub mod brand_text;
 /// The study page about K5's move of a K2 server, as each brand's build
 /// prints it (its prose names K2 and K5 on purpose).
 pub mod move_page;
+/// A brand's name written into bash so bash reads it back as itself, for
+/// the shell CLI's copies ([`bridge::shell_copy_login`]).
+pub mod shell_quote;
 /// Which half of the switch from K2 to K5 this build carries (the K2 side
 /// is final in 0.46.20). A crate that has bridge code turns these into
 /// `cfg(k2_bridge_serve)` / `cfg(k2_bridge_receive)` in its build script,
@@ -246,7 +249,7 @@ pub mod bridge {
         }
         let copy = format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]);
         let copy = crate::brand_text::k5_cli_words(&copy, names.k5_cli_default);
-        let words = shell_words_login(&copy, names.product, names.cli, names.login);
+        let words = shell_copy_login(&copy, names.product, names.cli, names.login);
         Ok(shell_ids(&words, names.prefix, names.zone).into_bytes())
     }
 
@@ -508,11 +511,31 @@ pub mod bridge {
     /// would take the product, so a brand whose sign-in isn't `<product>
     /// Connect` never shows that. A line that speaks of the move keeps
     /// it, as it keeps `K2`. `login` empty, or `<product> Connect`, gives
-    /// [`shell_words`] exactly. `shell_words.py`'s `login`, the same rule.
+    /// [`shell_words`] exactly. The words of text a person reads (what the
+    /// shell prints, a line of it); a copy bash runs takes
+    /// [`shell_copy_login`], which quotes the name.
     pub fn shell_words_login(text: &str, product: &str, cli: &str, login: &str) -> String {
         if login.is_empty() || login.strip_suffix(" Connect") == Some(product) {
             return shell_words(text, product, cli);
         }
+        login_held(text, product, cli).replace(LOGIN_HELD, login)
+    }
+
+    /// [`shell_words_login`] for a copy bash runs ([`shell_for`]): the
+    /// sign-in's name goes in quoted for the place it lands
+    /// ([`crate::shell_quote`]), so a name like `O'Brien Account` in a
+    /// single-quoted string keeps the copy a script bash reads. A name of
+    /// plain characters gives [`shell_words_login`] exactly.
+    /// `shell_words.py`'s `shell_words` with a login, the same rule.
+    pub fn shell_copy_login(text: &str, product: &str, cli: &str, login: &str) -> String {
+        if login.is_empty() || login.strip_suffix(" Connect") == Some(product) {
+            return shell_words(text, product, cli);
+        }
+        crate::shell_quote::fill(&login_held(text, product, cli), LOGIN_HELD, login)
+    }
+
+    /// The words, with [`LOGIN_HELD`] where the sign-in's name goes.
+    fn login_held(text: &str, product: &str, cli: &str) -> String {
         text.split('\n')
             .map(|l| {
                 if !l.contains(OLD_LOGIN) {
@@ -526,7 +549,7 @@ pub mod bridge {
                     return words_line(l, product, cli);
                 }
                 let held = l.replace(OLD_LOGIN, &LOGIN_HELD.to_string());
-                words_line(&held, product, cli).replace(LOGIN_HELD, login)
+                words_line(&held, product, cli)
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -842,6 +865,8 @@ pub mod bridge {
             for (product, cli_name, prefix, zone, login) in [
                 ("K5", "k5", "dev.k5", "k5.dev", "K5 Connect"),
                 ("Globex Desk", "xy", "example.globex.desk", "box.desk.example.invalid", "Globex Account"),
+                // tests/fixtures/brand/ob: a sign-in's name with an apostrophe.
+                ("Brightwater Desk", "bw", "invalid.example.brightwater.desk", "box.brightwater.example.invalid", "O'Brien Account"),
             ] {
                 let mut py = std::process::Command::new("python3")
                     .arg(root.join("scripts/brand/shell_words.py"))
@@ -859,7 +884,7 @@ pub mod bridge {
                 let out = py.wait_with_output().expect("shell_words.py");
                 writer.join().expect("writer");
                 assert!(out.status.success(), "shell_words.py --names {product} {cli_name}");
-                let got = shell_ids(&shell_words_login(&cli, product, cli_name, login), prefix, zone);
+                let got = shell_ids(&shell_copy_login(&cli, product, cli_name, login), prefix, zone);
                 let want = String::from_utf8(out.stdout).expect("utf8");
                 if got != want {
                     let line = got.lines().zip(want.lines()).position(|(a, b)| a != b);

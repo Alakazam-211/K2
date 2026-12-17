@@ -249,10 +249,13 @@ def shell_words(text, product, cli, login=""):
     lines keep the product's name as written (k2_brand::bridge::shell_words).
     `login` (names.login): `K2 Connect` reads it wherever the line's `K2`
     would take the product, except on a line that speaks of the move; empty,
-    or `<product> Connect`, changes nothing more (k2_brand::bridge::
-    shell_words_login, the same rule)."""
+    or `<product> Connect`, changes nothing more. The name goes in quoted for
+    the place it lands in bash (fill_login), so a name like `O'Brien
+    Account` keeps the copy a script bash reads (k2_brand::bridge::
+    shell_copy_login, the same rule)."""
     if login and login != product + " Connect":
-        return "\n".join(_login_line(l, product, cli, login) for l in text.split("\n"))
+        held = "\n".join(_login_line(l, product, cli, _LOGIN_HELD) for l in text.split("\n"))
+        return fill_login(held, login)
     if product == "K2" and cli == "k2":
         return text
     out, page = [], "out"
@@ -266,6 +269,211 @@ def shell_words(text, product, cli, login=""):
             page = "out"
         out.append(_words_line_keeping_product(l, product, cli) if keep else words_line(l, product, cli))
     return "\n".join(out)
+
+
+# Where in bash a name can land, by the quoting open there
+# (k2_brand::shell_quote::Place, the same five and their order).
+CODE, SINGLE, ANSI, DOUBLE, COMMENT, HEREDOC, HEREDOC_RAW = range(7)
+# What a name may hold and go in as it is, in any of them: letters, digits,
+# space and these marks, or any letter past ASCII.
+_PLAIN = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,-_:/@+=%")
+# What ends a word in bash code.
+_SEPARATORS = set(" \t\n;&|()<>")
+
+
+def _plain(c):
+    return c in _PLAIN or ord(c) > 127
+
+
+def shell_quote(name, place):
+    """`name` written so bash reads it back as itself at `place`: in single
+    quotes `'` closes, adds `\'` and opens again; in `$'...'` and double
+    quotes, and in a heredoc that expands, a backslash before each
+    character that is special there; in code, a backslash before every
+    character but the plain ones; in a comment or a heredoc that doesn't
+    expand, as it is (k2_brand::shell_quote::quote)."""
+    if place == SINGLE:
+        return name.replace("'", "'\\''")
+    if place == ANSI:
+        return "".join("\\" + c if c in "\\'" else c for c in name)
+    if place == DOUBLE:
+        return "".join("\\" + c if c in '\\"$`' else c for c in name)
+    if place == HEREDOC:
+        return "".join("\\" + c if c in "\\$`" else c for c in name)
+    if place in (COMMENT, HEREDOC_RAW):
+        return name
+    return "".join(c if _plain(c) else "\\" + c for c in name)
+
+
+def places(text, mark):
+    """Where each `mark` in `text` (a bash script) lands, in order: one of
+    CODE, SINGLE, ANSI, DOUBLE, COMMENT, HEREDOC, HEREDOC_RAW. A small
+    reader of bash's quoting, enough for cli/k2: quotes, `$'...'`,
+    `$(...)` (a case's patterns inside one too), `$((...))`, backticks,
+    `${...}`, comments and heredocs (k2_brand::shell_quote::places, the
+    same rules)."""
+    out = []
+    # Each frame: [kind, parens or braces open, cases open]. Kinds: code,
+    # sub `$(`, arith `$((`, bq, brace `${`, dbrace (a `${` in double
+    # quotes), single, ansi, double.
+    stack = [["code", 0, 0]]
+    pending = []
+    word = []
+    i, n = 0, len(text)
+    # A `${...}` in double quotes is read as the quotes are.
+    quoted = {"single": SINGLE, "ansi": ANSI, "double": DOUBLE, "dbrace": DOUBLE}
+    while i < n:
+        c = text[i]
+        f = stack[-1]
+        k = f[0]
+        if c == mark:
+            out.append(quoted.get(k, CODE))
+            word.append(c)
+            i += 1
+            continue
+        if k == "single":
+            if c == "'":
+                stack.pop()
+            i += 1
+            continue
+        if k in ("ansi", "double"):
+            if c == "\\":
+                if i + 1 < n and text[i + 1] == mark:
+                    out.append(quoted[k])
+                i += 2
+                continue
+            if k == "ansi":
+                if c == "'":
+                    stack.pop()
+                i += 1
+                continue
+            if c == '"':
+                stack.pop()
+            elif c == "`":
+                stack.append(["bq", 0, 0])
+            elif text.startswith("$((", i):
+                stack.append(["arith", 0, 0])
+                i += 3
+                continue
+            elif text.startswith("$(", i):
+                stack.append(["sub", 0, 0])
+                i += 2
+                continue
+            elif text.startswith("${", i):
+                # Inside double quotes a `'` in `${...}` is a letter.
+                stack.append(["dbrace", 0, 0])
+                i += 2
+                continue
+            i += 1
+            continue
+        # Code: the top level, `$(...)`, `$((...))`, backticks, `${...}`.
+        if c in _SEPARATORS:
+            w = "".join(word)
+            if w == "case":
+                f[2] += 1
+            elif w == "esac" and f[2] > 0:
+                f[2] -= 1
+            word = []
+        if c == "\\":
+            if i + 1 < n and text[i + 1] == mark:
+                out.append(CODE)
+            word.append(c)
+            i += 2
+            continue
+        if c == "\n" and pending and k in ("code", "sub", "bq"):
+            i += 1
+            for delim, strip, raw in pending:
+                while i < n:
+                    e = text.find("\n", i)
+                    e = n if e < 0 else e
+                    line = text[i:e]
+                    i = e + 1
+                    if (line.lstrip("\t") if strip else line) == delim:
+                        break
+                    out.extend([HEREDOC_RAW if raw else HEREDOC] * line.count(mark))
+            pending = []
+            continue
+        if c == "#" and k in ("code", "sub", "bq") and (i == 0 or text[i - 1] in _SEPARATORS):
+            e = text.find("\n", i)
+            e = n if e < 0 else e
+            out.extend([COMMENT] * text.count(mark, i, e))
+            i = e
+            continue
+        if c == "'" and k != "dbrace":
+            stack.append(["single", 0, 0])
+        elif text.startswith("$'", i) and k != "dbrace":
+            stack.append(["ansi", 0, 0])
+            i += 2
+            continue
+        elif c == '"':
+            stack.append(["double", 0, 0])
+        elif c == "`":
+            if k == "bq":
+                stack.pop()
+            else:
+                stack.append(["bq", 0, 0])
+        elif text.startswith("$((", i):
+            stack.append(["arith", 0, 0])
+            i += 3
+            continue
+        elif text.startswith("$(", i):
+            stack.append(["sub", 0, 0])
+            i += 2
+            continue
+        elif text.startswith("${", i):
+            stack.append(["brace", 0, 0])
+            i += 2
+            continue
+        elif c == "(" and k in ("sub", "arith"):
+            f[1] += 1
+        elif c == ")" and k in ("sub", "arith"):
+            if f[1] > 0:
+                f[1] -= 1
+            elif not (k == "sub" and f[2] > 0):
+                stack.pop()
+        elif c == "{" and k in ("brace", "dbrace"):
+            f[1] += 1
+        elif c == "}" and k in ("brace", "dbrace"):
+            if f[1] > 0:
+                f[1] -= 1
+            else:
+                stack.pop()
+        elif text.startswith("<<", i) and not text.startswith("<<<", i) and (i == 0 or text[i - 1] != "<") and k in ("code", "sub", "bq"):
+            j = i + 2
+            strip = j < n and text[j] == "-"
+            if strip:
+                j += 1
+            while j < n and text[j] in " \t":
+                j += 1
+            s = j
+            while j < n and text[j] not in _SEPARATORS:
+                j += 1
+            w = text[s:j]
+            delim = w.replace("'", "").replace('"', "").replace("\\", "")
+            if delim:
+                pending.append((delim, strip, delim != w))
+                word = []
+                i = j
+                continue
+        if c not in _SEPARATORS:
+            word.append(c)
+        i += 1
+    return out
+
+
+def fill_login(text, login):
+    """`text` with each _LOGIN_HELD the sign-in's name, quoted for where it
+    lands (places, shell_quote). A name of plain characters goes in as it
+    is everywhere."""
+    if all(_plain(c) for c in login):
+        return text.replace(_LOGIN_HELD, login)
+    where = iter(places(text, _LOGIN_HELD))
+    parts = text.split(_LOGIN_HELD)
+    out = [parts[0]]
+    for p in parts[1:]:
+        out.append(shell_quote(login, next(where)))
+        out.append(p)
+    return "".join(out)
 
 
 # The launchd jobs' and the keychain services' parts (`<prefix>.<part>`):

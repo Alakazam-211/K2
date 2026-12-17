@@ -1,0 +1,21 @@
+# A test brand, not a product: a partner whose sign-in's name has an
+# apostrophe ("O'Brien Account"), for the tests that its copy of the shell
+# CLI still parses and says the name intact (tests/cli/brand_login_quoting.sh,
+# crates/k2-brand/tests/login_quoting.rs). Only the fields the shell copy
+# reads (scripts/brand/shell_words.py --brand): names under example.invalid,
+# which nobody owns.
+id = "ob"
+schema = 1
+
+[names]
+product = "Brightwater Desk"
+login = "O'Brien Account"
+
+[cli]
+name = "bw"
+
+[package]
+bundle_id = "invalid.example.brightwater.desk"
+
+[zones]
+label = "box.brightwater.example.invalid"

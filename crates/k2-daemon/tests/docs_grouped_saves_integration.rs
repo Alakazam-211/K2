@@ -153,14 +153,23 @@ async fn grouped_saves_reach_the_disk_at_every_barrier_and_the_owner_can_turn_th
     tokio::spawn(async move { while let Some(Ok(_)) = read.next().await {} });
 
     // 1. An explicit save.
-    append(port, &doc, "two\n");
-    let before = flushes("save");
-    let (status, body) = http(port, "POST", &format!("/cli/docs/flush?token={OWNER}"), Some(&json!({ "path": doc }).to_string()));
-    assert_eq!(status, 200, "flush: {body}");
-    assert_eq!(json_of(&body)["durable"], true, "an explicit save is on disk: {body}");
-    assert_eq!(flushes("save"), before + 1, "the save flushed the store");
-    let s = saves();
-    assert_eq!(s["commitsOnDisk"], s["commitsMade"], "every change on disk after a save: {s}");
+    // The store's upkeep (about once a minute) commits on its own, so it can
+    // land between a save and the look at the counts: then save once more.
+    for attempt in 1.. {
+        append(port, &doc, "two\n");
+        let made = saves()["commitsMade"].as_u64().expect("commitsMade");
+        let before = flushes("save");
+        let (status, body) = http(port, "POST", &format!("/cli/docs/flush?token={OWNER}"), Some(&json!({ "path": doc }).to_string()));
+        assert_eq!(status, 200, "flush: {body}");
+        assert_eq!(json_of(&body)["durable"], true, "an explicit save is on disk: {body}");
+        assert_eq!(flushes("save"), before + 1, "the save flushed the store");
+        let s = saves();
+        assert!(s["commitsOnDisk"].as_u64().is_some_and(|n| n >= made), "the {made} changes made before the save are on disk: {s}");
+        if s["commitsOnDisk"] == s["commitsMade"] {
+            break;
+        }
+        assert!(attempt < 3, "every change on disk after a save, at one of 3: {s}");
+    }
 
     // 2. The tab goes out of view.
     append(port, &doc, "three\n");

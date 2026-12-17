@@ -420,7 +420,7 @@ fn place_out(out: &str, src: &Target, pid: &str) -> Result<Place, CliResponse> {
     let (project_id, root, rel_in) = if p.is_absolute() {
         let parent = p
             .parent()
-            .and_then(|d| d.canonicalize().ok())
+            .and_then(|d| dunce::canonicalize(d).ok())
             .ok_or_else(|| target_refusal(target::Refusal { status: "404 Not Found", code: "folder_not_found", message: format!("no folder for {out}") }))?;
         let name = p.file_name().ok_or_else(|| routes::bad("out names no file"))?;
         match target::workspace_holding(&parent) {
@@ -452,9 +452,15 @@ fn place_out(out: &str, src: &Target, pid: &str) -> Result<Place, CliResponse> {
     let parent = abs
         .parent()
         .filter(|d| d.is_dir())
-        .and_then(|d| d.canonicalize().ok())
+        .and_then(|d| dunce::canonicalize(d).ok())
         .ok_or_else(|| target_refusal(target::Refusal { status: "404 Not Found", code: "folder_not_found", message: format!("no folder for {rel_in}") }))?;
     let abs = parent.join(abs.file_name().unwrap_or_default());
+    // A folder in a workspace nested inside this one is that workspace's:
+    // the export lands under its rights.
+    let (project_id, root) = match target::nested_owner(&root, &parent) {
+        Some((inner, inner_root)) => (inner, inner_root),
+        None => (project_id, root),
+    };
     let rel = abs
         .strip_prefix(&root)
         .map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/"))
@@ -1450,6 +1456,39 @@ pub(super) fn audit_early_refusal(t: Option<&Target>, pid: &str, input: &routes:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `doc export --out` into a folder of a workspace nested
+    /// inside the source's lands as the nested workspace's file (its key,
+    /// its rights), never the outer one's.
+    #[test]
+    fn an_export_into_a_nested_workspace_is_that_workspaces_file() {
+        let _home = crate::test_support::TempHome::new();
+        let scratch = crate::test_support::Scratch::new();
+        let outer = dunce::canonicalize(scratch.path()).expect("canonical").join("outer");
+        let inner = outer.join("sub/ws_inner");
+        std::fs::create_dir_all(inner.join(".k2/agent")).expect("dirs");
+        std::fs::write(outer.join("a.md"), "a\n").expect("source");
+        let (outer_id, inner_id) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            for (id, name, root) in [(&outer_id, "export-outer", &outer), (&inner_id, "export-inner", &inner)] {
+                conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, format!("{name}-{}", &id[..8]), root.to_string_lossy()])
+                    .expect("register");
+            }
+        }
+        let src = target::resolve(Some(&outer_id), "a.md", None).expect("the source");
+        for out in ["sub/ws_inner/.k2/agent/out.md".to_string(), inner.join(".k2/agent/out2.md").to_string_lossy().into_owned()] {
+            match place_out(&out, &src, "person:owner") {
+                Ok(Place::Out { project_id, rel, .. }) => {
+                    assert_eq!(project_id, inner_id, "{out}: the nested workspace's file");
+                    assert!(rel.starts_with(".k2/agent/"), "{out}: keyed inside it: {rel}");
+                }
+                Ok(p) => panic!("{out}: placed {}", p.word()),
+                Err(r) => panic!("{out}: refused {} {}", r.status, r.body),
+            }
+        }
+    }
 
     #[test]
     fn output_names_carry_the_doc_version_and_the_right_extension() {

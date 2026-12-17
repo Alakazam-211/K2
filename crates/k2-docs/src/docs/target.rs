@@ -267,7 +267,7 @@ impl Refusal {
     fn bad(code: &'static str, message: impl Into<String>) -> Self {
         Refusal { status: "400 Bad Request", code, message: message.into() }
     }
-    fn not_found(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn not_found(code: &'static str, message: impl Into<String>) -> Self {
         Refusal { status: "404 Not Found", code, message: message.into() }
     }
     fn declined(code: &'static str, message: impl Into<String>) -> Self {
@@ -526,7 +526,7 @@ pub(super) fn workspace_holding(abs: &Path) -> Result<(String, PathBuf), Refusal
     };
     projects
         .into_iter()
-        .filter_map(|p| Path::new(&p.path).canonicalize().ok().map(|root| (p.id, root)))
+        .filter_map(|p| dunce::canonicalize(&p.path).ok().map(|root| (p.id, root)))
         .filter(|(_, root)| abs.starts_with(root))
         .max_by_key(|(_, root)| root.components().count())
         .ok_or_else(|| Refusal::not_found("workspace_not_found", "that file is not inside a workspace on this server"))
@@ -547,7 +547,7 @@ pub(super) fn rel_string(root: &Path, abs: &Path) -> Result<String, Refusal> {
 /// disk that ignores case calls an existing file, and a rename may have.
 fn case_only(old: &Path, new: &Path) -> bool {
     let (Some(a), Some(b)) = (old.file_name(), new.file_name()) else { return false };
-    let folder = |p: &Path| p.parent().and_then(|d| d.canonicalize().ok());
+    let folder = |p: &Path| p.parent().and_then(|d| dunce::canonicalize(d).ok());
     a != b && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase() && folder(old) == folder(new) && k2_core::fs_commands::same_entry(old, new)
 }
 
@@ -564,7 +564,7 @@ pub fn resolve_new(t: &Target, to: &str) -> Result<(String, PathBuf), Refusal> {
     let rel_in = if Path::new(to).is_absolute() {
         let parent = Path::new(to)
             .parent()
-            .and_then(|p| p.canonicalize().ok())
+            .and_then(|p| dunce::canonicalize(p).ok())
             .ok_or_else(|| Refusal::not_found("folder_not_found", format!("no folder for {to}")))?;
         let name = Path::new(to).file_name().ok_or_else(|| Refusal::bad("bad_request", "to names no file"))?;
         let abs = parent.join(name);
@@ -580,8 +580,13 @@ pub fn resolve_new(t: &Target, to: &str) -> Result<(String, PathBuf), Refusal> {
     if !abs.parent().is_some_and(Path::is_dir) {
         return Err(Refusal::not_found("folder_not_found", format!("no folder for {rel_in}")));
     }
-    let parent = abs.parent().and_then(|p| p.canonicalize().ok()).ok_or_else(|| Refusal::bad("path_escapes", "bad folder"))?;
+    let parent = abs.parent().and_then(|p| dunce::canonicalize(p).ok()).ok_or_else(|| Refusal::bad("path_escapes", "bad folder"))?;
     let abs = parent.join(abs.file_name().unwrap_or_default());
+    // Never into a workspace nested inside this one: its files are its
+    // own.
+    if let Some((inner, _)) = nested_owner(&t.root, &abs) {
+        return Err(nested_refusal(&rel_string(&t.root, &abs).unwrap_or_default(), &inner));
+    }
     let rel = rel_string(&t.root, &abs)?;
     if is_board_file(&rel) {
         return Err(Refusal::board_file(&rel));
@@ -658,6 +663,10 @@ pub fn share_rel(root: &str, raw: &str, must_exist: bool) -> Result<(String, boo
         return Ok((String::new(), true));
     }
     let rel = rel_string(&root_canon, &abs)?;
+    // A nested workspace's files are its own to share.
+    if let Some((inner, _)) = nested_owner(&root_canon, &abs) {
+        return Err(nested_refusal(&rel, &inner));
+    }
     if abs.is_dir() {
         if is_vault(&rel) {
             return Err(Refusal::declined("protected", "the vault folder is never shared"));
@@ -713,7 +722,7 @@ pub fn board_folder(workspace: Option<&str>, dir: &str, default_workspace: Optio
     }
     let not_workspace = || Refusal::not_found("not_a_workspace", format!("{dir} isn't a folder in a workspace on this server"));
     let (project_id, root, abs_dir) = if Path::new(dir).is_absolute() {
-        let abs = Path::new(dir).canonicalize().map_err(|_| not_workspace())?;
+        let abs = dunce::canonicalize(Path::new(dir)).map_err(|_| not_workspace())?;
         let (id, root) = workspace_holding(&abs).map_err(|_| not_workspace())?;
         (id, root, abs)
     } else {
@@ -724,17 +733,48 @@ pub fn board_folder(workspace: Option<&str>, dir: &str, default_workspace: Optio
                 None => return Err(Refusal::bad("workspace_required", "name the workspace (workspace=<name>) or give an absolute path")),
             },
         };
-        let root = Path::new(&root_str).canonicalize().map_err(|_| not_workspace())?;
-        let abs = root.join(dir).canonicalize().map_err(|_| not_workspace())?;
+        let root = dunce::canonicalize(Path::new(&root_str)).map_err(|_| not_workspace())?;
+        let abs = dunce::canonicalize(root.join(dir)).map_err(|_| not_workspace())?;
         (id, root, abs)
     };
     if !abs_dir.is_dir() || !abs_dir.starts_with(&root) {
         return Err(not_workspace());
     }
+    // A folder in a workspace nested inside this one is that workspace's: the
+    // board is its file, under its rights.
+    let (project_id, root) = nested_owner(&root, &abs_dir).unwrap_or((project_id, root));
     let abs = abs_dir.join("Untitled.k5board");
     let rel = rel_string(&root, &abs)?;
     deny(&rel, &abs, &abs)?;
     Ok(Target { project_id, root, rel, abs, tier: Tier::Blob })
+}
+
+/// The registered workspace nested inside `root` (strictly) that holds the
+/// canonical `abs`, innermost first: `(id, its canonical root)`. A file in
+/// a nested workspace is that workspace's, whichever root reached it: its key, its rights and its shares are the
+/// inner workspace's, never the outer one's.
+pub(crate) fn nested_owner(root: &Path, abs: &Path) -> Option<(String, PathBuf)> {
+    let projects = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::db::schema::Project::list(&conn).unwrap_or_default()
+    };
+    projects
+        .into_iter()
+        .filter_map(|p| dunce::canonicalize(&p.path).ok().map(|r| (p.id, r)))
+        .filter(|(_, r)| r != root && r.starts_with(root) && abs.starts_with(r))
+        .max_by_key(|(_, r)| r.components().count())
+}
+
+/// `422 nested_workspace`: `rel` is in the workspace `inner`, nested inside
+/// the one named; only `inner` shares, moves into or makes its files.
+pub(crate) fn nested_refusal(rel: &str, inner: &str) -> Refusal {
+    let label = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::db::schema::Project::get(&conn, inner).map(|p| if p.handle.trim().is_empty() { p.name } else { p.handle }).unwrap_or_else(|_| inner.to_string())
+    };
+    Refusal::declined("nested_workspace", format!("{rel} is in workspace {label}, inside this one: only {label} shares its files"))
 }
 
 fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&str>) -> Result<Target, Refusal> {
@@ -745,21 +785,26 @@ fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&s
     if path.contains('\0') {
         return Err(Refusal::bad("bad_request", "path contains a NUL byte"));
     }
-    let (project_id, root, link) = if Path::new(path).is_absolute() {
-        let link = PathBuf::from(path);
-        let abs = link
-            .canonicalize()
-            .map_err(|_| Refusal::not_found("file_not_found", format!("no file at {path}")))?;
-        let (id, root) = workspace_holding(&abs)?;
-        if let Some(ws) = workspace.map(str::trim).filter(|w| !w.is_empty()) {
-            let (named, _) = workspace_by_token(ws)?;
-            if named != id {
-                return Err(Refusal::bad("workspace_mismatch", format!("{path} is not in workspace '{ws}'")));
-            }
+    let absolute = Path::new(path).is_absolute();
+    // What a missing file answers, by the form the path came in (the
+    // backstop answers a hidden one the same).
+    let missing = || {
+        if absolute {
+            Refusal::not_found("file_not_found", format!("no file at {path}"))
+        } else {
+            Refusal::not_found("file_not_found", format!("no file {path} in that workspace"))
         }
+    };
+    let named = workspace.map(str::trim).filter(|w| !w.is_empty());
+    // dunce throughout, as the jail and `nested_owner`: `\\?\C:\…` and `C:\…`
+    // do not share prefixes.
+    let (project_id, root, link) = if absolute {
+        let link = PathBuf::from(path);
+        let abs = dunce::canonicalize(&link).map_err(|_| missing())?;
+        let (id, root) = workspace_holding(&abs)?;
         (id, root, link)
     } else {
-        let (id, root_str) = match workspace.map(str::trim).filter(|w| !w.is_empty()) {
+        let (id, root_str) = match named {
             Some(ws) => workspace_by_token(ws)?,
             None => match default_workspace {
                 Some(own) => workspace_by_id(own)?,
@@ -770,22 +815,33 @@ fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&s
         // the root (the checks below repeat the last one for both forms).
         crate::path_jail::jail_rel_path(&root_str, path, false).map_err(|e| {
             if e.starts_with("Invalid path") {
-                Refusal::not_found("file_not_found", format!("no file {path} in that workspace"))
+                missing()
             } else {
                 Refusal::bad("path_escapes", e)
             }
         })?;
-        let root = Path::new(&root_str)
-            .canonicalize()
+        let root = dunce::canonicalize(Path::new(&root_str))
             .map_err(|e| Refusal::not_found("workspace_not_found", format!("workspace root unavailable: {e}")))?;
         let link = root.join(path);
         (id, root, link)
     };
-    let abs = link
-        .canonicalize()
-        .map_err(|_| Refusal::not_found("file_not_found", format!("no file {path}")))?;
+    let abs = dunce::canonicalize(&link).map_err(|_| Refusal::not_found("file_not_found", format!("no file {path}")))?;
     if !abs.starts_with(&root) {
         return Err(Refusal::bad("path_escapes", "path escapes the workspace"));
+    }
+    // A relative path into a workspace nested inside this one is the inner
+    // workspace's file, as its absolute path is (`workspace_holding`).
+    let (project_id, root) = match nested_owner(&root, &abs) {
+        Some(inner) => inner,
+        None => (project_id, root),
+    };
+    if absolute {
+        if let Some(ws) = named {
+            let (id, _) = workspace_by_token(ws)?;
+            if id != project_id {
+                return Err(Refusal::bad("workspace_mismatch", format!("{path} is not in workspace '{ws}'")));
+            }
+        }
     }
     let meta = std::fs::metadata(&abs).map_err(|_| Refusal::not_found("file_not_found", format!("no file {path}")))?;
     if !meta.is_file() {
@@ -800,6 +856,27 @@ fn resolve_any(workspace: Option<&str>, path: &str, default_workspace: Option<&s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The files that place a path in a workspace canonicalize with dunce
+    /// only: `\\?\C:\…` and `C:\…` do not share prefixes, so one canonical
+    /// form (dunce) is kept across all path comparisons.
+    #[test]
+    fn every_path_placed_in_a_workspace_is_canonicalized_one_way() {
+        for (name, src) in [
+            ("target.rs", include_str!("target.rs")),
+            ("agent_live.rs", include_str!("agent_live.rs")),
+            ("export.rs", include_str!("export.rs")),
+            ("carry.rs", include_str!("carry.rs")),
+            ("watch.rs", include_str!("watch.rs")),
+            ("opened.rs", include_str!("opened.rs")),
+        ] {
+            let code = src.rfind("#[cfg(test)]\nmod tests").map_or(src, |at| &src[..at]);
+            for (n, line) in code.lines().enumerate() {
+                let std_form = line.contains(".canonicalize()") || line.contains("fs::canonicalize(");
+                assert!(!std_form || line.trim_start().starts_with("//"), "{name}:{}: std's canonical form: {line}", n + 1);
+            }
+        }
+    }
 
     #[test]
     fn generated_paths_match_by_segment() {
@@ -976,7 +1053,7 @@ mod tests {
     fn tmp() -> PathBuf {
         let d = std::env::temp_dir().join(format!("k2-docs-target-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).expect("mkdir");
-        d.canonicalize().expect("canon")
+        dunce::canonicalize(&d).expect("canon")
     }
 
     /// A workspace rooted at the home folder reaches the daemon's own folder

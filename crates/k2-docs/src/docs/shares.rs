@@ -89,6 +89,7 @@ pub fn never_shared(rel: &str) -> bool {
     k2_core::secret_paths::is_secret_rel(&joined)
         || k2_core::secret_paths::is_secret_rel(&format!("{joined}/x"))
         || super::target::k2_protected(&joined).is_some()
+        || super::target::k2_protected(&format!("{joined}/x")).is_some()
         || super::target::is_git_internal(&joined)
         || super::target::is_git_internal(&format!("{joined}/x"))
 }

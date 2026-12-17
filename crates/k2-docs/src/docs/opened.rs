@@ -63,7 +63,8 @@ fn owner() -> Participant {
 /// The paths a loaded doc's file may be known by: as given, and resolved.
 fn candidates(path: &Path) -> Vec<PathBuf> {
     let mut v = vec![path.to_path_buf()];
-    if let Ok(c) = path.canonicalize() {
+    // dunce, as every docs path.
+    if let Ok(c) = dunce::canonicalize(path) {
         if c != path {
             v.push(c);
         }

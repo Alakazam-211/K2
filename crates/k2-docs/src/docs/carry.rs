@@ -132,7 +132,7 @@ pub fn rename(who: &DocCaller, old: &Path, new: &Path, on_disk: impl FnOnce() ->
 /// the new file starts a fresh history.
 pub fn made_new(path: &Path) {
     let Some((rt, store)) = open_store(path) else { return };
-    let Some(at) = path.canonicalize().ok().and_then(Place::of) else { return };
+    let Some(at) = dunce::canonicalize(path).ok().and_then(Place::of) else { return };
     let before = store.commits();
     let one = |sub: &str, left: &HashMap<String, Vec<u8>>| -> Result<(), SessionError> {
         let (key, abs) = at.file(sub);
@@ -253,8 +253,8 @@ impl<'a> Carry<'a> {
         }
         let Some((rt, store)) = open_store(new) else { return Ok(None) };
         // The disk's own spelling of the old name; the new one as it is given.
-        let Some(from) = old.canonicalize().ok().and_then(Place::of) else { return Ok(None) };
-        let to = new.parent().and_then(|p| p.canonicalize().ok()).zip(new.file_name()).and_then(|(dir, name)| Place::of(dir.join(name)));
+        let Some(from) = dunce::canonicalize(old).ok().and_then(Place::of) else { return Ok(None) };
+        let to = new.parent().and_then(|p| dunce::canonicalize(p).ok()).zip(new.file_name()).and_then(|(dir, name)| Place::of(dir.join(name)));
         let mut c = Carry { who, rt, store, from, to, folder: meta.is_dir(), docs: Vec::new(), left: HashMap::new() };
         if let Err(e) = c.find_docs() {
             // An open document must not lose its history; any other file goes on.

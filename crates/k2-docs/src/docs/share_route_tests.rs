@@ -410,3 +410,114 @@ fn a_secret_folder_is_never_shared_or_covered() {
         refused(&st, &v, PROTECTED_PATH);
     }
 }
+
+fn connect(a: &str, b: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::db::schema::WorkspaceRelation::create(&conn, &uuid::Uuid::new_v4().to_string(), a, b, "connection").expect("connect the workspaces");
+}
+
+/// A workspace nested inside another owns its files, whichever
+/// root reaches them. The outer workspace can't share it (nested_workspace),
+/// and a relative path through the outer one is the inner workspace's file
+/// (its key, its rights): an outer share of a folder above it reaches
+/// neither its private folder's setup nor its secrets.
+#[test]
+fn a_nested_workspace_is_never_reached_through_the_outer_ones_share() {
+    let fx = Fx::new();
+    let inner_root = fx.a.root.join("sub/ws_inner");
+    for (rel, body) in [(".k2/agent/ROLE.md", "# role\n"), (".k2/secrets/t.txt", "t\n"), ("notes/x.md", "x\n")] {
+        let p = inner_root.join(rel);
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&p, body).expect("file");
+    }
+    let inner_root = dunce::canonicalize(&inner_root).expect("canonical");
+    let inner = uuid::Uuid::new_v4().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)",
+            rusqlite::params![inner, format!("share-inner-{}", &inner[..8]), inner_root.to_string_lossy()],
+        )
+        .expect("register the nested workspace");
+    }
+    connect(&fx.a.id, &fx.c.id);
+    let owner = caller::owner();
+    for (caller, body) in [
+        (&owner, json!({ "workspace": fx.a.id, "path": "sub/ws_inner", "with": fx.c.id, "write": true })),
+        (&owner, json!({ "workspace": fx.a.id, "path": "sub/ws_inner/notes/x.md", "with": fx.c.id })),
+    ] {
+        let (st, v) = fx.call(SHARE, caller, &[], body.clone());
+        assert!(st.starts_with("422"), "{body}: {st}: {v}");
+        assert_eq!(v["error"]["code"], json!("nested_workspace"), "{v}");
+    }
+    let me = agent(&fx.a);
+    let (st, v) = fx.call(SHARE, &me, &[], json!({ "path": "sub/ws_inner/notes", "with": fx.c.id }));
+    assert!(st.starts_with("422") && v["error"]["code"] == json!("nested_workspace"), "an agent too: {st}: {v}");
+    // A person's write share of the folder above it: still the outer
+    // workspace's to give, but it reaches nothing of the inner one's.
+    let (st, v) = fx.call(SHARE, &owner, &[], json!({ "workspace": fx.a.id, "path": "sub", "with": fx.c.id, "write": true }));
+    assert!(st.starts_with("200"), "{st}: {v}");
+    let c = agent(&fx.c);
+    for rel in ["sub/ws_inner/.k2/agent/ROLE.md", "sub/ws_inner/notes/x.md"] {
+        let t = super::target::resolve(Some(&fx.a.id), rel, c.default_workspace()).unwrap_or_else(|r| panic!("{rel}: {r:?}"));
+        assert_eq!(t.project_id, inner, "{rel}: the nested workspace's file");
+        assert_eq!(t.root, inner_root, "{rel}");
+        assert!(!t.rel.starts_with("sub/"), "{rel}: keyed inside the nested workspace: {}", t.rel);
+        let kit = super::host::rights_for(&c.pid(), &t.key(), Some(&fx.store));
+        assert!(!kit.read && !kit.edit, "{rel}: the outer share gives nothing in the nested workspace: {kit:?}");
+        assert!(super::routes::rights_or_refusal(&c, &t, Some(&fx.a.id), Some(&fx.store)).is_err(), "{rel}");
+    }
+}
+
+/// A workspace registered inside `fx.a` at `sub/ws_inner`, with its own
+/// `.k2/agent/ROLE.md`, `.k2/secrets/t.txt` and `notes/x.md`: (id, root).
+fn nested_inner(fx: &Fx) -> (String, PathBuf) {
+    let root = fx.a.root.join("sub/ws_inner");
+    for (rel, body) in [(".k2/agent/ROLE.md", "# role\n"), (".k2/secrets/t.txt", "t\n"), ("notes/x.md", "x\n")] {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&p, body).expect("file");
+    }
+    let root = dunce::canonicalize(&root).expect("canonical");
+    let id = uuid::Uuid::new_v4().to_string();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute(
+        "INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)",
+        rusqlite::params![id, format!("share-inner-{}", &id[..8]), root.to_string_lossy()],
+    )
+    .expect("register the nested workspace");
+    (id, root)
+}
+
+/// Nothing writes into a nested workspace through the
+/// outer one. A Board file made in one of its folders is its file (its
+/// rights); `doc mv` from the outer workspace into it is refused; an
+/// agent's `doc new` there is another workspace's (refused before anything
+/// is written).
+#[test]
+fn nothing_writes_into_a_nested_workspace_through_the_outer_one() {
+    let fx = Fx::new();
+    let (inner, inner_root) = nested_inner(&fx);
+    connect(&fx.a.id, &fx.c.id);
+    let c = agent(&fx.c);
+    let folder = super::target::board_folder(Some(&fx.a.id), "sub/ws_inner/.k2/agent", c.default_workspace()).expect("a folder");
+    assert_eq!(folder.project_id, inner, "a board made there is the nested workspace's");
+    assert_eq!(folder.root, inner_root);
+    assert!(!super::host::rights_for(&c.pid(), &folder.key(), Some(&fx.store)).edit, "and an outer share gives no edit there");
+
+    let src = super::target::resolve(Some(&fx.a.id), "notes/plan.md", None).expect("the outer workspace's file");
+    for to in ["sub/ws_inner/.k2/agent/extra.md", "sub/ws_inner/notes/moved.md"] {
+        let e = super::target::resolve_new(&src, to).expect_err(to);
+        assert_eq!(e.code, "nested_workspace", "{to}: {e:?}");
+    }
+    let me = agent(&fx.a);
+    let body = json!({ "path": "sub/ws_inner/notes/new.md" }).to_string();
+    let r = super::routes::handle("POST", super::agent_live::NEW, &HashMap::new(), body.as_bytes(), &me);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert!(r.status.starts_with("403"), "{} {}", r.status, r.body);
+    assert_eq!(v["error"]["code"], json!(super::agent_live::OTHER_WORKSPACE), "{v}");
+    assert!(!inner_root.join("notes/new.md").exists(), "nothing was written");
+}

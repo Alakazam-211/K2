@@ -190,7 +190,7 @@ fn new_path(caller: &DocCaller, input: &Input<'_>, raw: &str) -> Result<(String,
         (None, Some(own)) => target::workspace_of_id(own).map_err(|r| refusal(r.status, r.code, r.message))?,
         (None, None) if Path::new(raw).is_absolute() => {
             let parent = Path::new(raw).parent().unwrap_or(Path::new("/"));
-            let parent = parent.canonicalize().map_err(|_| refusal("404 Not Found", "folder_not_found", format!("no folder {}", parent.display())))?;
+            let parent = dunce::canonicalize(parent).map_err(|_| refusal("404 Not Found", "folder_not_found", format!("no folder {}", parent.display())))?;
             let (id, root) = target::workspace_holding(&parent).map_err(|r| refusal(r.status, r.code, r.message))?;
             (id, root.to_string_lossy().into_owned())
         }
@@ -218,6 +218,17 @@ fn new_path(caller: &DocCaller, input: &Input<'_>, raw: &str) -> Result<(String,
             refusal("404 Not Found", "folder_not_found", format!("no folder for {rel}: make the folder first")),
             exit::NOT_FOUND,
         ));
+    }
+    // A folder in a workspace nested inside this one is that workspace's: the
+    // new file is its file (an agent of the outer one is refused as for any
+    // other workspace, before anything is written).
+    let parent = abs.parent().and_then(|p| dunce::canonicalize(p).ok()).unwrap_or_else(|| root.clone());
+    if let Some((inner, inner_root)) = target::nested_owner(&root, &parent) {
+        let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let under = parent.strip_prefix(&inner_root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let rel = if under.is_empty() { name } else { format!("{under}/{name}") };
+        let abs = inner_root.join(&rel);
+        return Ok((rel, abs, inner));
     }
     Ok((rel, abs, id))
 }

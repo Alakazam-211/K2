@@ -461,6 +461,7 @@ fn spawn_agent_session_v2_with_inner(
     let owner_env = crate::agent_runtime_choice::owner_env(&workspace_uuid, req.env_owner_set, &req.env);
     let mut env = req.env.clone();
     let left_out = crate::start_env::keep_out_for(&mut env, &owner_env, !req.env_owner_set, &workspace_uuid, &req.cwd);
+    let set_names = env.clone();
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — real passport at every agent spawn
     // path (wake / heartbeat / canonical / agents launch). Same seam as
@@ -720,19 +721,19 @@ fn spawn_agent_session_v2_with_inner(
         // Plan 4b v6: the workspace whose accept put the pair on, if one did.
         consent.then_some(workspace_uuid.clone()),
     );
-    if canonical_key == workspace_uuid {
-        if let Some(path) = project_path_for_id(&workspace_uuid) {
-            crate::role_launch::started(&workspace_uuid, &path);
-        }
-    }
-    for (said, words) in [(opts.held_back, crate::role_launch::HELD_BACK_WORDS), (opts.cwd_left_out, crate::role_launch::CWD_WORDS)] {
-        if said {
-            log_debug!("[agent-start] {canonical_key}: {words}");
-        }
-    }
-    if !left_out.is_empty() {
-        log_debug!("[agent-start] {canonical_key}: {}", crate::start_env::left_out_words(&left_out, !req.env_owner_set));
-    }
+    crate::start_record::note(&crate::start_record::Started {
+        workspace_id: &workspace_uuid,
+        project_path: project_path_for_id(&workspace_uuid).as_deref(),
+        key: &canonical_key,
+        session_id: &session_id,
+        source: start_source(&req),
+        program: home_program.as_deref(),
+        env: &set_names,
+        left_out: &left_out,
+        held_back: opts.held_back,
+        cwd_left_out: opts.cwd_left_out,
+        asks_trust: trust_home.is_none() && req.env.contains_key("HOME"),
+    });
 
     // Drain any pending-live signals queued for this canonical key
     // so they become input to the fresh session. Awareness bus
@@ -769,6 +770,21 @@ fn trust_home(req: &SpawnWorkspaceSessionRequest) -> Option<String> {
     let home = req.env.get("HOME")?;
     let fenced = req.project_id.as_deref().is_some_and(crate::agent_isolation::is_fenced);
     (req.env_owner_set || !fenced).then(|| home.clone())
+}
+
+/// Where a request's command came from ([`crate::start_record`]): a preset's
+/// environment is a person's; a role file's isn't; a terminal or a saved tab
+/// brings none.
+fn start_source(req: &SpawnWorkspaceSessionRequest) -> &'static str {
+    use crate::start_record::{PRESET, REQUEST, ROLE_FILE, SAVED_TAB};
+    if req.env_owner_set {
+        return PRESET;
+    }
+    match req.canonical_key.as_deref() {
+        None => ROLE_FILE,
+        Some(k) if k2_core::workspace_session_handles::is_tab_agent_name(k) || k2_core::workspace_session_handles::is_api_agent_name(k) => SAVED_TAB,
+        Some(_) => REQUEST,
+    }
 }
 
 #[cfg(test)]

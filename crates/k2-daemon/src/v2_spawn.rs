@@ -1662,6 +1662,14 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     } else {
         Vec::new()
     };
+    let set_names = cfg.env.clone();
+    let start_source = if canonical_resolved.is_some() || req.audit_via.is_some() {
+        crate::start_record::PRESET
+    } else if req.command.is_none() {
+        crate::start_record::SAVED_TAB
+    } else {
+        crate::start_record::REQUEST
+    };
     steps.step("session lookup and argv");
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — per-cell scoped passport + UDS.
@@ -2227,11 +2235,21 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         bypass_workspace,
     );
 
-    if is_canonical {
-        crate::role_launch::started(&req.agent_name, &req.cwd);
-    }
-    if !left_out.is_empty() {
-        log_debug!("[agent-start] {}: {}", req.agent_name, crate::start_env::left_out_words(&left_out, false));
+    // Every agent start is written down; a person's own shell tab isn't one.
+    if origin == crate::session_origin::SessionOrigin::Agent || home_program.as_deref().is_some_and(|p| k2_core::workspace_session_handles::is_harness_command(Some(p))) {
+        crate::start_record::note(&crate::start_record::Started {
+            workspace_id: &workspace_uuid,
+            project_path: crate::vault::workspace_path(&workspace_uuid).as_deref(),
+            key: &req.agent_name,
+            session_id: &session_id_for_response,
+            source: start_source,
+            program: home_program.as_deref(),
+            env: &set_names,
+            left_out: &left_out,
+            held_back: false,
+            cwd_left_out: false,
+            asks_trust: false,
+        });
     }
 
     // Drain any pending-live signals that were queued while this

@@ -179,6 +179,7 @@ pub mod qr;
 // PRD connect-login-edge-only: append-only auth audit log
 // (`~/.k2/auth-audit.jsonl`) + Ed25519 edge attestation verify.
 pub mod auth_audit;
+pub mod agent_starts;
 // 0.46.20, once: typed sign-in names that match no account become
 // unknown_username in the existing auth-audit lines (a declared rewrite).
 pub mod auth_audit_scrub;

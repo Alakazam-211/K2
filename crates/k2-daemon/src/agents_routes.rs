@@ -532,12 +532,15 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         },
         "/cli/agent/update" => match need_project(params) {
             Ok(p) => respond(k2_core::workspace::agent::update_field(
-                p,
+                p.clone(),
                 str_param(params, "agent"),
                 str_param(params, "field"),
                 str_param(params, "value"),
             )
-            .map(|content| serde_json::json!({ "success": true, "content": content }))),
+            .map(|content| {
+                crate::start_record::role_file_saved(&p);
+                serde_json::json!({ "success": true, "content": content })
+            })),
             Err(r) => r,
         },
 
@@ -1065,11 +1068,14 @@ pub fn handle_save_agent_md(body: &[u8]) -> CliResponse {
         return CliResponse::bad_request("missing agent_name");
     }
     match k2_core::workspace::agent_editor::k2_agents_save_agent_md(
-        b.project_path,
+        b.project_path.clone(),
         b.agent_name,
         b.content,
     ) {
-        Ok(()) => CliResponse::ok_json(r#"{"success":true}"#.to_string()),
+        Ok(()) => {
+            crate::start_record::role_file_saved(&b.project_path);
+            CliResponse::ok_json(r#"{"success":true}"#.to_string())
+        }
         Err(e) => CliResponse::bad_request(e),
     }
 }

@@ -425,6 +425,7 @@ pub mod spawn_steps;
 pub mod start_exit_notice;
 pub mod role_launch;
 pub mod start_env;
+pub mod start_record;
 // The daemon's own stdout/stderr log files rotate at 50 MB (3 kept).
 pub mod stderr_log;
 pub mod cell_uds;

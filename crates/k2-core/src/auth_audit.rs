@@ -225,8 +225,9 @@ pub fn clamp_tail(requested: Option<usize>) -> usize {
     requested.unwrap_or(DEFAULT_TAIL).clamp(1, MAX_TAIL)
 }
 
-/// The last `n` records (oldest first), spanning the rotated generation
-/// when the live file is shorter than `n`. Lines that fail to parse as
+/// The last `n` records (oldest first), the agent starts
+/// ([`crate::agent_starts`]) among them by time, spanning the rotated
+/// generation when the live file is shorter than `n`. Lines that fail to parse as
 /// JSON are skipped (a torn last line during rotation) — never fatal.
 pub fn tail(n: usize) -> Result<Vec<serde_json::Value>, String> {
     let n = n.clamp(1, MAX_TAIL);
@@ -241,10 +242,14 @@ pub fn tail(n: usize) -> Result<Vec<serde_json::Value>, String> {
         lines.extend(raw.lines().filter(|l| !l.trim().is_empty()).map(str::to_string));
     }
     let start = lines.len().saturating_sub(n);
-    Ok(lines[start..]
-        .iter()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .collect())
+    let mut out: Vec<serde_json::Value> = lines[start..].iter().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).collect();
+    let starts = crate::agent_starts::read_all();
+    if !starts.is_empty() {
+        out.extend(starts);
+        out.sort_by(|a, b| a["ts"].as_str().unwrap_or("").cmp(b["ts"].as_str().unwrap_or("")));
+        out.drain(..out.len().saturating_sub(n));
+    }
+    Ok(out)
 }
 
 /// Every record still on disk (the rotated generation first, then the live

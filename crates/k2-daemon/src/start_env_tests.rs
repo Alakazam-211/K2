@@ -86,7 +86,7 @@ fn the_words_say_what_was_left_out_and_what_to_do() {
 }
 
 /// Both spawn doors leave these names out before the session gets its
-/// passport.
+/// passport, and write the start down.
 #[test]
 fn both_spawn_doors_ask_the_one_rule() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -95,5 +95,6 @@ fn both_spawn_doors_ask_the_one_rule() {
         let at = |n: &str| s.find(n).unwrap_or_else(|| panic!("{f} has no {n}"));
         assert!(at("crate::start_env::keep_out_for(") < at(concat!("crate::session_token::prepare_agent", "_spawn_env(")), "{f}");
         assert!(at("crate::agent_isolation::give(") < at("DaemonPtySession::spawn(cfg)"), "{f}");
+        assert_eq!(s.matches("crate::start_record::note(").count(), 1, "{f}");
     }
 }

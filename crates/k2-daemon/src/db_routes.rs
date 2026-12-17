@@ -800,6 +800,47 @@ pub fn handle_presets_reorder(body: &[u8]) -> CliResponse {
     unit_ok(dops::presets_reorder(&b.ids))
 }
 
+/// A preset write by `opener` (`owner` or `login:<name>`), and its line in
+/// the Access Audit.
+pub fn dispatch_preset_write(path: &str, body: &[u8], opener: Option<&str>) -> CliResponse {
+    let result = dispatch_unit4_post(path, body);
+    if result.status.starts_with("200") {
+        audit_preset_change(path, body, &result.body, opener);
+    }
+    result
+}
+
+/// One Access Audit line per preset change: who, which preset and which
+/// fields, and the names its environment sets. No values.
+fn audit_preset_change(path: &str, body: &[u8], answer: &str, opener: Option<&str>) {
+    let read = |b: &[u8]| serde_json::from_slice::<serde_json::Value>(b).unwrap_or_default();
+    let (sent, saved) = (read(body), read(answer.as_bytes()));
+    let what = path.rsplit('/').next().unwrap_or(path);
+    let id = [&saved["id"], &sent["id"]].iter().find_map(|v| v.as_str()).unwrap_or("-").to_string();
+    let fields: Vec<String> = sent.as_object().map(|o| o.iter().filter(|(k, v)| *k != "id" && !v.is_null()).map(|(k, _)| k.clone()).collect()).unwrap_or_default();
+    let env_names: Vec<String> = sent["env"]
+        .as_str()
+        .and_then(|e| serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(e).ok())
+        .map(|m| m.into_keys().collect())
+        .unwrap_or_default();
+    let who = opener.unwrap_or("-");
+    let mut outcome = format!("ok {what} {id}");
+    if !fields.is_empty() {
+        outcome.push_str(&format!(": {}", fields.join(", ")));
+    }
+    if !env_names.is_empty() {
+        outcome.push_str(&format!(" (sets {})", env_names.join(", ")));
+    }
+    let ev = k2_core::auth_audit::AuditEvent::new(PRESET_AUDIT_EVENT, who, outcome, "-", "-", "cli");
+    let detail = serde_json::json!({ "change": what, "preset": id, "fields": fields, "envNames": env_names });
+    if let Err(e) = k2_core::auth_audit::try_record_detail(&ev, detail) {
+        k2_core::log_debug!("[presets] audit: {e}");
+    }
+}
+
+/// The Access Audit event of a preset change.
+pub const PRESET_AUDIT_EVENT: &str = "preset-change";
+
 pub fn handle_presets_reset_built_ins(_body: &[u8]) -> CliResponse {
     serialized(dops::presets_reset_built_ins())
 }

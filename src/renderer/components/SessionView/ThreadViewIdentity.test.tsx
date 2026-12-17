@@ -17,7 +17,10 @@ vi.mock('@/components/Thread/ThreadSenderAvatars', () => ({
   },
 }))
 
-import { IDENTITY_NAME_MIN_PX, IDENTITY_PAD_PX, ThreadViewIdentity, identityCompact, identityFit } from './ThreadViewIdentity'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { IDENTITY_NAME_MIN_PX, IDENTITY_PAD_PX, ThreadViewIdentity, ThreadViewPicture, identityCompact, identityFit } from './ThreadViewIdentity'
+import { THREAD_CHAMFER_CSS } from '@/components/Thread/chamfer'
 import { renderInRoom, testRoom } from '@/test-utils/room'
 import { fakeScope } from '@/test-utils/fake-scope'
 import { primaryScope } from '@/kessel/server-scope'
@@ -143,7 +146,8 @@ describe('ThreadViewIdentity', () => {
 
   it('paints only from theme tokens, and the picture takes the pill radius', () => {
     renderInRoom(primary, framed('Sales', 'sales'))
-    expect(screen.getByTestId('thread-view-picture').style.borderRadius).toBe('var(--radius-pill)')
+    const shape = screen.getByTestId('thread-view-picture').querySelector<HTMLElement>('[data-k2-float-picture-shape]')
+    expect(shape?.style.borderRadius).toBe('var(--radius-pill)')
     expect(screen.getByTestId('thread-view-name').style.fontSize).toBe('var(--type-lg)')
   })
 
@@ -310,5 +314,61 @@ describe('in the floats’ row', () => {
     expect(root().hasAttribute('data-compact')).toBe(true)
     expect(root().hasAttribute('data-plate')).toBe(false)
     expect(screen.getByTestId('thread-view-name').style.minWidth).toBe(`${IDENTITY_NAME_MIN_PX}px`)
+  })
+})
+
+describe('ThreadViewPicture: the lift and the round clip are on different boxes', () => {
+  // WebKit 18 paints a filter on a box that also clips to a radius as a
+  // square layer cut at its box: a faint square behind the round picture,
+  // its right side cut flat. So the box with the lift never clips, and the
+  // box that clips carries no filter.
+  const rules = (css: string): Array<{ selectors: string[]; body: string }> =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selectors: m[1].split(',').map((x) => x.trim()),
+      body: m[2],
+    }))
+  const globals = rules(readFileSync(join(__dirname, '../../globals.css'), 'utf8'))
+  const local = (sel: string): string => sel.replace(/^html(\[[^\]]*\])*\s*/, '')
+  const liftSelectors = globals
+    .filter((r) => /(^|;)\s*filter\s*:\s*var\(--k2-float-picture-lift\)/.test(r.body))
+    .flatMap((r) => r.selectors.map(local))
+
+  for (const [label, size, testId] of [
+    ['the header picture', 36, 'thread-view-picture'],
+    ["the empty Thread's large picture", 72, 'thread-empty-start-picture'],
+  ] as const) {
+    it(`guard: ${label}: the lift box never clips, the clipping box carries no filter`, () => {
+      renderInRoom(primary, <ThreadViewPicture name="Sales" addr="sales" size={size} testId={testId} />)
+      const outer = screen.getByTestId(testId)
+      expect(liftSelectors.length).toBeGreaterThan(0)
+      const lifted = [outer, ...outer.querySelectorAll<HTMLElement>('*')].filter((el) => liftSelectors.some((sel) => el.matches(sel)))
+      expect(lifted).toEqual([outer])
+      // The lift box: the picture's size, no clip of any kind.
+      expect(outer.style.width).toBe(`${size}px`)
+      expect(outer.style.getPropertyValue('overflow')).toBe('')
+      expect(outer.style.getPropertyValue('border-radius')).toBe('')
+      expect(outer.style.getPropertyValue('clip-path')).toBe('')
+      expect(outer.hasAttribute('data-k2-chamfer')).toBe(false)
+      // The clipping box: inside it, round, the same size, never lifted.
+      const clips = [...outer.querySelectorAll<HTMLElement>('*')].filter((el) => el.style.getPropertyValue('overflow') === 'hidden')
+      expect(clips).toHaveLength(1)
+      const [clip] = clips
+      expect(clip.hasAttribute('data-k2-float-picture-shape')).toBe(true)
+      expect(clip.style.borderRadius).toBe('var(--radius-pill)')
+      expect(clip.style.width).toBe(`${size}px`)
+      expect(clip.style.getPropertyValue('filter')).toBe('')
+      expect(liftSelectors.some((sel) => clip.matches(sel))).toBe(false)
+    })
+  }
+
+  it('guard: no rule clips or cuts the lift box: the edge and cut sit on the shape', () => {
+    const lift = /\[data-k2-float-picture\]/
+    const clipping = /(^|;)\s*(overflow|clip-path|border-radius|border)\s*:/
+    for (const r of [...globals, ...rules(THREAD_CHAMFER_CSS)]) {
+      if (!r.selectors.some((sel) => lift.test(sel))) continue
+      expect(r.body, r.selectors.join(', ')).not.toMatch(clipping)
+    }
+    expect(THREAD_CHAMFER_CSS).toMatch(/\[data-thread-empty-start\] \[data-k2-float-picture-shape\] \{ border: 0;[^}]*clip-path: polygon\(/)
+    expect(globals.some((r) => r.selectors.includes('html[data-style="terminal"] [data-k2-float-picture-shape]') && /border: 1px solid/.test(r.body))).toBe(true)
   })
 })

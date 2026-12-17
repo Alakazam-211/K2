@@ -728,7 +728,7 @@ describe('chamfered corners in K2\'s Terminal Style', () => {
     expect(dot.hasAttribute('data-zen-pulse')).toBe(true)
     expect(THREAD_CHAMFER_CSS).toContain(`${CHAMFER_SCOPE} [data-zen-drawer-dot] { border-radius: 0 !important; }`)
     // guard: the empty Thread's large picture is cut like every other picture.
-    expect(THREAD_CHAMFER_CSS).toContain(`${CHAMFER_SCOPE} [data-thread-empty-start] [data-k2-float-picture] { border: 0; --ch-tl: 7px; --ch-tr: 7px; --ch-br: 7px; --ch-bl: 7px; clip-path: polygon(`)
+    expect(THREAD_CHAMFER_CSS).toContain(`${CHAMFER_SCOPE} [data-thread-empty-start] [data-k2-float-picture-shape] { border: 0; --ch-tl: 7px; --ch-tr: 7px; --ch-br: 7px; --ch-bl: 7px; clip-path: polygon(`)
     expect(THREAD_CHAMFER_CSS).toContain(`${CHAMFER_SCOPE} .zen-drawer-tag { border-radius: 0 !important; --ch-tl: 4px;`)
     expect(THREAD_CHAMFER_CSS).toContain(`${CHAMFER_SCOPE} .zen-drawer-tag.zen-drawer-code { --ch-tl: 3.5px;`)
     const code = el('[data-zen-drawer-code]')

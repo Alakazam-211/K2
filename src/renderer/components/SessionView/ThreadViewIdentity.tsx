@@ -102,7 +102,13 @@ export type ThreadViewPictureOf = (size: number) => ReactNode
 
 /** The agent's picture (or `picture`'s), round, lifted over what is under
  *  it (and edged in Terminal). The header draws it at 36px; an empty Thread
- *  draws it larger over its message box (ThreadEmptyStart). */
+ *  draws it larger over its message box (ThreadEmptyStart).
+ *  Two boxes of one size: the outer one carries the lift (a drop-shadow
+ *  filter in Glass, `data-k2-float-picture`) and never clips; the inner one
+ *  is the visible shape (`data-k2-float-picture-shape`: the round clip, and
+ *  Terminal's edge and cut). WebKit 18 paints a filter on a box that also
+ *  clips to a radius as a square layer cut at its box, so the two never
+ *  share an element. */
 export function ThreadViewPicture({
   name,
   addr,
@@ -117,14 +123,15 @@ export function ThreadViewPicture({
   picture?: ThreadViewPictureOf
 }): JSX.Element {
   return (
-    <span
-      data-testid={testId}
-      data-k2-float-picture=""
-      data-k2-chamfer="control"
-      className="flex-shrink-0 block"
-      style={{ width: size, height: size, overflow: 'hidden', borderRadius: 'var(--radius-pill)' }}
-    >
-      {picture ? picture(size) : <AgentPicture name={name} addr={addr} size={size} />}
+    <span data-testid={testId} data-k2-float-picture="" className="flex-shrink-0 block" style={{ width: size, height: size }}>
+      <span
+        data-k2-float-picture-shape=""
+        data-k2-chamfer="control"
+        className="block"
+        style={{ position: 'relative', width: size, height: size, overflow: 'hidden', borderRadius: 'var(--radius-pill)' }}
+      >
+        {picture ? picture(size) : <AgentPicture name={name} addr={addr} size={size} />}
+      </span>
     </span>
   )
 }

@@ -23,7 +23,7 @@ otherwise. Checks:
 - linux-<arch>: a 64-bit little-endian ELF for <arch>;
 - no test hook (0.47.3, the Steward): a release build carries none of
   TEST_HOOK_STRINGS: `daemon install --from-k2`'s debug-only stand-in for /
-  (K2_TEST_MOVE_ROOT) and the root-helper TEST key (its id and its key
+  (K2_TEST_MOVE_ROOT, and its free-space file) and the root-helper TEST key (its id and its key
   line), which only a debug build under that stand-in trusts
   (crates/k5-cli/src/families/daemon/move_k2.rs). A debug build that
   slipped into a release fails here.
@@ -38,6 +38,7 @@ MARK = re.compile(rb"K5_CLI_VERSION=([0-9A-Za-z.+-]+)\x00")
 # is the root-helper TEST key; its secret seed is in the repo).
 TEST_HOOK_STRINGS = (
     b"K2_TEST_MOVE_ROOT",
+    b"test-free-bytes",
     b"5716343E2F010C58",
     b"RWRYDAEvPjQWV8mrqr/kwYOF5mOedtRN5O3L1w6MJlK+y2YFPT2gHE5d",
 )

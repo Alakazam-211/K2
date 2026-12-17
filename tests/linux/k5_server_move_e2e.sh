@@ -123,7 +123,8 @@ exec "$REAL_CP" "\$@"
 SH
 cat >"$SHIMS/sqlite3" <<SH
 #!/bin/sh
-[ ! -f "$WORK/fail-sqlite" ] || { echo "sqlite3: injected failure" >&2; exit 1; }
+[ ! -f "$WORK/fail-sqlite" ] || { echo "sqlite3: \$(cat "$WORK/fail-sqlite")" >&2; exit 1; }
+[ ! -f "$WORK/shrink" ] || cat "$WORK/shrink" >"$ROOT/test-free-bytes"
 [ "\$1" = "-init" ] && [ "\$2" = /dev/null ] || { echo "sqlite3 shim: the move must pass -init /dev/null first (got \$*)" >&2; exit 98; }
 if [ -n "$REAL_SQLITE" ]; then exec "$REAL_SQLITE" "\$@"; fi
 exec python3 "$WORK/sqlite3.py" "\$@"
@@ -495,6 +496,41 @@ rm "$H/.k2/daemon.port"; cp "$WORK/port.keep" "$H/.k2/daemon.port"
 ok "refused at once, nothing changed: a FIFO at ~/.k2/daemon.port"
 [ ! -e "$ROOT/var" ] || fail "a refusal made a backup folder"
 
+echo "== free disk space =="
+# The test stand-in's free space, for every disk ($ROOT/test-free-bytes).
+before="$(snapshot)"
+echo $((120 * 1048576)) >"$ROOT/test-free-bytes"
+k5 daemon install --from-k2 "$REL" --dry-run
+dry_rc="$rc"; dry_err="$err"
+refused "too little free disk space" "There isn't enough free disk space for the move. Nothing was changed." --from-k2 "$REL"
+[ "$dry_rc" = 1 ] && [ "$dry_err" = "$err" ] || fail "the dry run says something else about free space: rc $dry_rc
+$dry_err
+not:
+$err"
+for want in "MB needed, 120 MB free. Free at least" "What it is for:" "for the backup's copies of the databases" "for K5's first start" "must stay free for the running server" "sudo apt-get clean" "--backup-dir" "Then run the move again."; do
+    printf '%s' "$err" | grep -qF -- "$want" || fail "the free-space refusal lacks '$want':
+$err"
+done
+[ ! -e "$ROOT/var" ] || fail "the free-space refusal made a backup folder"
+ok "too little free disk space: the move and the dry run refuse alike, with both numbers and what to free"
+need_mb="$(printf '%s' "$err" | sed -n 's/^.*: \([0-9]*\) MB needed, 120 MB free.*$/\1/p' | head -n1)"
+[ "$need_mb" -gt 400 ] || fail "the move says it needs $need_mb MB"
+echo $(( (need_mb - 1) * 1048576 )) >"$ROOT/test-free-bytes"
+refused "1 MB too little" "$need_mb MB needed, $((need_mb - 1)) MB free. Free at least 1 MB on it." --from-k2 "$REL"
+echo $(( need_mb * 1048576 )) >"$ROOT/test-free-bytes"
+k5 daemon install --from-k2 "$REL" --dry-run
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "disk space:     $need_mb MB needed, $need_mb MB free on the disk with" || fail "just enough space: rc $rc $out $err"
+[ "$(snapshot)" = "$before" ] || fail "the dry run with just enough space changed something"
+ok "exactly the space it says ($need_mb MB) is enough; the dry run prints both numbers"
+# The space goes while the backup is being made (something else writes): the
+# backup stops before the disk is full, and what this run made is deleted.
+echo $((10 * 1048576)) >"$WORK/shrink"
+refused "the disk fills during the backup" "10 MB are free on the disk with" --from-k2 "$REL"
+rm -f "$WORK/shrink" "$ROOT/test-free-bytes"
+printf '%s' "$err" | grep -qF "was deleted." && printf '%s' "$err" | grep -qF "K2 $K2V is still running and answers." || fail "the stopped backup doesn't say what is left: $err"
+[ ! -e "$ROOT/var" ] || fail "the stopped backup left something: $(find "$ROOT/var")"
+ok "the disk fills during the backup: stopped before it is full, its folder deleted, K2 still answers"
+
 echo "== failure injection: every step boundary, then the printed --back-to-k2 =="
 recover() { # recover <name> <can start: K2|K5|any|none|late-K5 (the late start itself)>
     local name="$1" can="$2" line prog_shown B p
@@ -529,13 +565,26 @@ $(rootside)"
     ok "$name: the printed --back-to-k2 brought back K2 $K2V, every root-side file as the backup has it"
 }
 
-touch "$WORK/fail-sqlite"
+echo "injected failure" >"$WORK/fail-sqlite"
+mkdir -p "$ROOT/var/backups/k2-to-k5/20200101T000000Z"
+echo earlier >"$ROOT/var/backups/k2-to-k5/20200101T000000Z/file"
 k5 daemon install --from-k2 "$REL"
 rm -f "$WORK/fail-sqlite"
 [ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "Nothing on the server was changed" || fail "backup failure: $rc $err"
 [ "$(rootside)" = "$ORIG" ] && [ "$(bs productName)" = K2 ] || fail "backup failure changed the server"
+printf '%s' "$err" | grep -qF "was deleted." && printf '%s' "$err" | grep -qF "K2 $K2V is still running and answers." || fail "backup failure: what is left isn't said: $err"
+! printf '%s' "$err" | grep -qF "disk was full" || fail "backup failure: a full disk is named, but none was: $err"
+[ "$(ls "$ROOT/var/backups/k2-to-k5")" = 20200101T000000Z ] && [ "$(cat "$ROOT/var/backups/k2-to-k5/20200101T000000Z/file")" = earlier ] \
+    || fail "backup failure: not only this run's folder was deleted: $(find "$ROOT/var/backups")"
+ok "a failed database backup (before any change): nothing on the server changed, only this run's folder deleted"
+echo "Error: database or disk is full" >"$WORK/fail-sqlite"
+k5 daemon install --from-k2 "$REL"
+rm -f "$WORK/fail-sqlite"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "The disk was full for a moment while the daemon was running" && printf '%s' "$err" | grep -qF "sudo systemctl restart $UNIT" \
+    || fail "a full disk during the backup: $rc $err"
+[ "$(ls "$ROOT/var/backups/k2-to-k5")" = 20200101T000000Z ] || fail "a full disk during the backup left its folder: $(ls "$ROOT/var/backups/k2-to-k5")"
 rm -rf "$ROOT/var/backups/k2-to-k5/"*
-ok "a failed database backup (before any change): nothing on the server changed"
+ok "a full disk during the backup: its folder deleted, and the lines say how to check the running daemon"
 
 touch "$SD/fail-daemon-reload"
 k5 daemon install --from-k2 "$REL"

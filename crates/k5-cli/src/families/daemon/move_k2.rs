@@ -29,7 +29,8 @@
 //!    its `/boot-status`, nothing of K5 is there yet (a
 //!    half-moved server is refused and pointed at its backup), and the
 //!    computer is a server by K5's own rule (`server_home::facts_in`).
-//! 3. A backup is taken before anything changes: the binaries, the unit and
+//!    Every disk the move writes to must have room ([`space`]).
+//! 3. A backup is taken before anything changes ([`backup`]): the binaries, the unit and
 //!    its drop-ins, the root helper and `daemon.toml` (root only), and a
 //!    sqlite `.backup` of each database under `~/.k2`, made and checked
 //!    (`integrity_check`) as the daemon user, then handed to root.
@@ -140,6 +141,8 @@ pub const FROM_K2_OPEN: bool = true;
 /// (`tests/linux/k5_server_move_e2e.sh` reads this line.)
 pub const SERVER_FROM: &str = "0.46.18";
 
+/// The backup, and what a failed one leaves (nothing).
+mod backup;
 /// `--from-k2`'s commands: `k5` and `k2` on PATH after the move.
 mod commands;
 /// A K2 run by a systemd user unit: refused, with the next step.
@@ -150,6 +153,10 @@ mod kernel_checks;
 mod tunnel_files;
 /// The skin gateways: stopped before the restart, back from the new binary.
 mod gateways;
+/// Free disk space, checked before anything is written.
+mod space;
+/// The databases under K2's home.
+mod stores;
 
 /// The refusal while `--from-k2` is held ([`FROM_K2_OPEN`]).
 pub fn held_lines() -> Vec<String> {
@@ -222,7 +229,9 @@ pub fn help() -> String {
        there is no ~/.k5; nothing of {PRODUCT} is there yet
        (a half-moved server is pointed at its backup); and this is a server by
        {PRODUCT}'s rule (no K2 or {PRODUCT} desktop app, no display, K2's server
-       unit or no display manager).
+       unit or no display manager). Each disk the move writes to must have
+       room for all of it, with space left for the running server: too little
+       is refused, with both numbers and what to free.
     3. Backs up, to /var/backups/k2-to-k5/<time>/ (root only): the daemon and
        {CLI} binaries, the unit and its drop-ins, the root helper, daemon.toml,
        the commands it changes, and move.json (where each came from, with its
@@ -230,7 +239,8 @@ pub fn help() -> String {
        passing integrity_check, made as the daemon user in <backup>/db/;
        and the tunnel certificate and key in <backup>/tunnel/.
        --backup-done <path> names a backup of ~/.k2 you made instead (needed
-       without sqlite3).
+       without sqlite3). A backup that fails is deleted (only the folder this
+       run made), and nothing has changed.
     4. Adds RestartPreventExitStatus=77 as a drop-in if the unit lacks it,
        replaces the root helper, then the {CLI} program and the daemon at the
        unit's ExecStart path (as the daemon user under its home). The unit
@@ -1134,16 +1144,18 @@ fn remove_place(ctx: &Ctx, user: &User, w: Writer, p: &Path) -> Result<(), Strin
     }
 }
 
+/// Where the scratch folder goes: /tmp (the test stand-in: the test's own).
+fn scratch_base(ctx: &Ctx) -> PathBuf {
+    let own = if ctx.test { std::env::var_os("TMPDIR").filter(|t| !t.is_empty()) } else { None };
+    own.map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
 /// A private scratch folder, removed when this goes.
 struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(ctx: &Ctx) -> Result<Scratch, String> {
-        let base = if ctx.test {
-            std::env::var_os("TMPDIR").filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
-        } else {
-            PathBuf::from("/tmp")
-        };
+        let base = scratch_base(ctx);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
         let p = base.join(format!("k5-move-{}-{nanos}", std::process::id()));
         std::fs::DirBuilder::new().mode(0o700).create(&p).map_err(|e| format!("make {}: {e}", p.display()))?;
@@ -1395,39 +1407,6 @@ fn check_release(ctx: &Ctx, dir: &str, arch: &str) -> Step<Release> {
         return Err(vec![format!("SHA256 MISMATCH for {ha}: expected {want}, got {got}. Nothing was changed.")]);
     }
     Ok(Release { version: mver, daemon, k5cli, helper, helper_protocol: vb.protocol })
-}
-
-/// Every sqlite database under `~/.k2` (four levels down), found and
-/// checked by its header by the daemon user (`find`, `head`); root reads
-/// nothing there. Paths relative to `~/.k2`.
-fn find_databases(ctx: &Ctx, user: &User, k2: &Path) -> Step<Vec<String>> {
-    let ks = k2.to_string_lossy().into_owned();
-    let r = as_user(
-        ctx,
-        user,
-        "find",
-        &[ks.as_str(), "-maxdepth", "4", "-type", "f", "(", "-name", "*.db", "-o", "-name", "*.sqlite", "-o", "-name", "*.sqlite3", ")", "-print0"],
-    );
-    if !r.ok {
-        return Err(vec![format!("Couldn't list the databases under {ks} as {}: {}. Nothing was changed.", user.name, r.why())]);
-    }
-    let mut found: Vec<String> = r.out.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-    found.sort();
-    let mut dbs = Vec::new();
-    for ps in found {
-        let Some(rel) = ps.strip_prefix(&format!("{ks}/")).map(str::to_string) else { continue };
-        if !plain_path(&ps) {
-            return Err(vec![
-                format!("Can't back up {ps} safely (a quote or another odd character in its path)."),
-                "Back up ~/.k2 yourself and pass --backup-done <where it is>. Nothing was changed.".to_string(),
-            ]);
-        }
-        let head = as_user(ctx, user, "head", &["-c", "16", "--", ps.as_str()]);
-        if head.ok && head.out == b"SQLite format 3\0" {
-            dbs.push(rel);
-        }
-    }
-    Ok(dbs)
 }
 
 /// The backup's record, as JSON text.
@@ -1716,7 +1695,31 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     root_place(&ctx, &backup).map_err(|e| vec![format!("The backup folder {backup_s}: {e}. Nothing was changed.")])?;
     say(&format!("  {}: K2 {k2v} running as {} from {}; a server ({})", unit.name, user.name, unit.exec, facts.describe()));
 
-    let dbs = if o.backup_done.is_some() { Vec::new() } else { find_databases(&ctx, &user, &k2_home)? };
+    let dbs = if o.backup_done.is_some() { Vec::new() } else { stores::find(&ctx, &user, &k2_home)? };
+    let db_bytes: u64 = dbs.iter().map(|d| d.bytes).sum();
+
+    // Room on every disk the move writes to, before anything is written; the
+    // dry run says the same.
+    let len = |b: &Option<Vec<u8>>| b.as_ref().map_or(0, |b| b.len() as u64);
+    let programs = (rel.daemon.len() + rel.k5cli.len()) as u64;
+    let needs = [
+        space::need(&backup, len(&old_daemon) + len(&old_k5) + len(&old_helper) + cmds.saved_bytes() + space::SMALL_FILES, "for the backup's copies of K2's programs"),
+        space::need(&backup, db_bytes, "for the backup's copies of the databases"),
+        space::need(&scratch_base(&ctx), rel.daemon.len().max(rel.k5cli.len()) as u64, &format!("for a passing copy of {PRODUCT}'s programs")),
+        space::need(exec.parent().unwrap_or(&user.home), programs, &format!("for {PRODUCT}'s programs (K2's stay on disk until the restart)")),
+        space::need(&helper_path, if old_helper.is_some() { rel.helper.len() as u64 } else { 0 }, "for the root helper"),
+        space::need(&ctx.at(commands::SYS_BIN_REL), cmds.script.len() as u64, &format!("for the {CLI} command")),
+        space::need(&k2_home, db_bytes + space::FIRST_START, &format!("for {PRODUCT}'s first start")),
+    ];
+    let disks = space::group(&needs, &user.home, &|p| space::disk_of(&ctx, p)).map_err(|e| vec![format!("Couldn't read the free disk space: {e}. Nothing was changed.")])?;
+    if let Some(short) = space::short_lines(&disks) {
+        let mut l = vec!["There isn't enough free disk space for the move. Nothing was changed.".to_string()];
+        l.extend(short);
+        l.push("What you can free:".to_string());
+        l.extend(space::what_to_free(&ctx, None, o.backup_dir.is_none()));
+        l.push("Then run the move again.".to_string());
+        return Err(l);
+    }
 
     if o.dry_run {
         say(&format!("{CLI} daemon install --from-k2 \u{2014} DRY RUN (nothing written)"));
@@ -1737,90 +1740,36 @@ fn from_k2(o: &FromOpts) -> Step<()> {
             Some(p) => say(&format!("  databases:      your backup at {p} (no copies made)")),
             None => say(&format!("  databases:      {} under {} (sqlite .backup + integrity_check, as {})", dbs.len(), k2_home.display(), user.name)),
         }
+        for (i, l) in space::ok_lines(&disks).iter().enumerate() {
+            say(&format!("  {}{l}", if i == 0 { "disk space:     " } else { "                " }));
+        }
         say(&format!("  then:           wait for {PRODUCT} {} on /boot-status, check keep-k2-home.json, ~/.k2 in place, no ~/.k5", rel.version));
         return Ok(());
     }
 
-    // 3. The backup.
+    // 3. The backup: every file it makes is this run's own, and is deleted
+    // when it fails (backup::take).
     say(&format!("Backing up to {backup_s} ..."));
-    if let Some(parent) = backup.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| vec![format!("make {}: {e}. Nothing was changed.", parent.display())])?;
-        if parent.ends_with("k2-to-k5") {
-            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o711));
-        }
-    }
-    std::fs::DirBuilder::new().mode(0o711).create(&backup).map_err(|e| vec![format!("make {backup_s}: {e}. Nothing was changed.")])?;
-    let _ = std::fs::set_permissions(&backup, std::fs::Permissions::from_mode(0o711));
-    let sys = backup.join("system");
-    std::fs::DirBuilder::new().mode(0o700).create(&sys).map_err(|e| vec![format!("make {}: {e}", sys.display())])?;
-    let mut saved: Vec<(String, String, String)> = Vec::new();
-    let mut save = |what: &str, from: &str, bytes: &[u8]| -> Step<()> {
-        write_new(&sys.join(what), bytes, 0o600).map_err(|e| vec![format!("save {what}: {e}. Nothing on the server was changed.")])?;
-        saved.push((what.to_string(), from.to_string(), sha_hex(bytes)));
-        Ok(())
-    };
-    if let Some(b) = &old_daemon {
-        save("k2-daemon", &unit.exec, b)?;
-    }
-    if let Some(b) = &old_k5 {
-        save("k5-cli", &k5cli_path.to_string_lossy(), b)?;
-    }
-    if !unit.fragment.is_empty() {
-        let b = read_plain(Path::new(&unit.fragment)).map_err(|e| vec![format!("read {}: {e}. Nothing on the server was changed.", unit.fragment)])?;
-        save("unit", &unit.fragment, &b)?;
-    }
-    for (i, d) in unit.dropins.iter().enumerate() {
-        let b = read_plain(Path::new(d)).map_err(|e| vec![format!("read {d}: {e}. Nothing on the server was changed.")])?;
-        save(&format!("dropin-{i}"), d, &b)?;
-    }
-    if let Some(b) = &old_helper {
-        save("k2-root-helper", &helper_path.to_string_lossy(), b)?;
-    }
-    let toml = ctx.at(DAEMON_TOML_REL);
-    if let Ok(b) = read_plain(&toml) {
-        save("daemon.toml", &toml.to_string_lossy(), &b)?;
-    }
-    let cmds_json = commands::save(&sys, &cmds)?;
-    if !dbs.is_empty() {
-        let dbdir = backup.join("db");
-        std::fs::DirBuilder::new().mode(0o700).create(&dbdir).map_err(|e| vec![format!("make {}: {e}", dbdir.display())])?;
-        std::os::unix::fs::chown(&dbdir, Some(user.uid), Some(user.gid)).map_err(|e| vec![format!("chown {}: {e}", dbdir.display())])?;
-        for rel_db in &dbs {
-            let src = k2_home.join(rel_db).to_string_lossy().into_owned();
-            let dst = dbdir.join(rel_db.replace('/', "%")).to_string_lossy().into_owned();
-            let cmd = format!(".backup '{dst}'");
-            let r = as_user(&ctx, &user, "sqlite3", &["-init", "/dev/null", "-cmd", ".timeout 15000", "--", src.as_str(), cmd.as_str()]);
-            if !r.ok {
-                return Err(vec![format!("sqlite3 .backup of {src} failed: {}. Nothing on the server was changed (the partial backup is in {backup_s}).", r.why())]);
-            }
-            let chk = as_user(&ctx, &user, "sqlite3", &["-init", "/dev/null", "--", dst.as_str(), "PRAGMA integrity_check;"]);
-            if !chk.ok || chk.text().trim() != "ok" {
-                return Err(vec![format!("The copy of {src} doesn't pass integrity_check ({}). Nothing on the server was changed.", chk.text().lines().next().unwrap_or(&chk.why()))]);
-            }
-            say(&format!("  {rel_db}: sqlite .backup, integrity_check ok"));
-        }
-        // The copies are root's from here (the daemon user made them).
-        // SAFETY: getegid has no preconditions.
-        let my_gid = unsafe { libc::getegid() };
-        std::os::unix::fs::chown(&dbdir, Some(ctx.me), Some(my_gid)).map_err(|e| vec![format!("chown {} back to root: {e}. Nothing on the server was changed.", dbdir.display())])?;
-    }
-    let tunnel = tunnel_files::save(&ctx, &user, &k2_home, &backup)?;
-    if !tunnel.is_empty() {
-        say(&format!("  {}: copied to {}/{} (as {})", tunnel.join(", "), backup_s, tunnel_files::DIR, user.name));
-    }
     let added = add_dropin.then(|| dropin_dir.join(EXIT77_DROPIN).to_string_lossy().into_owned());
-    let mut record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
-    // More keys, before the closing brace: the stale user units left, and
-    // the skin gateways the move stops and checks.
-    let gws_recorded = gateways::find(&unit.exec, user.uid);
-    let mut extra = vec![format!("\"skinGateways\":{}", gateways::json(&gws_recorded))];
-    if !ignored_units.is_empty() {
-        let list: Vec<String> = ignored_units.iter().map(|p| jstr(p)).collect();
-        extra.push(format!("\"ignoredUserUnits\":[{}]", list.join(",")));
-    }
-    record = format!("{},{}}}\n", record.trim_end().trim_end_matches('}'), extra.join(","));
-    write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}. Nothing on the server was changed.")])?;
-    say(&format!("  saved {} files and {} databases; {MOVE_JSON} written", saved.len(), dbs.len()));
+    let gws_recorded = backup::take(&backup::Job {
+        ctx: &ctx,
+        user: &user,
+        unit: &unit,
+        k2_home: &k2_home,
+        backup: &backup,
+        old_daemon: old_daemon.as_deref(),
+        k5cli_path: &k5cli_path,
+        old_k5: old_k5.as_deref(),
+        helper_path: &helper_path,
+        old_helper: old_helper.as_deref(),
+        cmds: &cmds,
+        dbs: &dbs,
+        k2_version: &k2v,
+        k5_version: &rel.version,
+        added_dropin: added.as_deref(),
+        backup_done: o.backup_done.as_deref(),
+        ignored_units: &ignored_units,
+    })?;
 
     // 4. The swap: drop-in, reload, root helper, k5 program, daemon. From
     // here on a failure prints the command that goes back.
@@ -2669,11 +2618,20 @@ mod tests {
         let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/move_k2.rs")).expect("read");
         let body = &src[src.find("fn from_k2(").expect("from_k2")..src.find("fn back_to_k2(").expect("back")];
         let at = |n: &str| body.find(n).unwrap_or_else(|| panic!("no {n:?}"));
-        let first_write = at("std::fs::DirBuilder::new().mode(0o711).create(&backup)");
-        for check in ["check_self(&ctx, None)", "check_self(&ctx, exec.parent())", "check_release(", "check_unit_name(", "user_units::lines(", "check_server(", "check_running(", "check_old_daemon(", "half_moved_lines(", "check_homes(", "commands::plan(", "check_exec(", "check_home(", "competing_unit_lines(", "writer_for(&ctx, &user, &exec)", "root_place(&ctx, &backup)", "if o.dry_run {"] {
+        let first_write = at("backup::take(");
+        for check in ["check_self(&ctx, None)", "check_self(&ctx, exec.parent())", "check_release(", "check_unit_name(", "user_units::lines(", "check_server(", "check_running(", "check_old_daemon(", "half_moved_lines(", "check_homes(", "commands::plan(", "space::short_lines(", "check_exec(", "check_home(", "competing_unit_lines(", "writer_for(&ctx, &user, &exec)", "root_place(&ctx, &backup)", "if o.dry_run {"] {
             assert!(at(check) < first_write, "{check} after the first write");
         }
-        let record = at("write_new(&backup.join(MOVE_JSON)");
+        // The backup writes move.json last, and from_k2 changes the server
+        // only after it.
+        let taken = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/move_k2/backup.rs")).expect("read");
+        let taken = &taken[taken.find("fn write_all(").expect("write_all")..taken.find("#[cfg(test)]").expect("tests")];
+        let last = taken.find("write_new(&backup.join(MOVE_JSON)").expect("move.json");
+        for before in [".create(backup)", "commands::save(", "stores::copy_all(", "tunnel_files::save("] {
+            assert!(taken.find(before).unwrap_or_else(|| panic!("no {before:?}")) < last, "{before} after move.json");
+        }
+        assert!(!taken[last..].contains("copy_all(") && !taken[last + 10..].contains("write_new("), "something is written after move.json");
+        let record = first_write;
         for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "commands::apply(", "gateways::stop(", "systemctl(&ctx, &[\"restart\""] {
             assert!(record < at(change), "{change} before move.json");
         }

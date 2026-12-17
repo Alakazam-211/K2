@@ -28,8 +28,11 @@ BEFORE (K2 0.46.18 or newer, running; K5's files at hand)
   2. sqlite3 installed (apt-get install sqlite3). Without it, back up ~/.k2
      yourself and pass --backup-done <path>. No minisign: the K5 program
      checks the signatures itself.
-  3. Look first, changing nothing (it checks everything and prints the plan),
-     with F the folder:
+  3. Free disk space: about 1 GB plus twice the size of the databases under
+     ~/.k2. The move adds up what it writes on each disk and compares it with
+     what is free, before it writes anything.
+  4. Look first, changing nothing (it checks everything, disk space too, and
+     prints the plan), with F the folder:
        sudo F/k5-cli-linux-<arch> daemon install --from-k2 F --dry-run
 
 THE MOVE
@@ -72,7 +75,12 @@ THE MOVE
     /usr/local/bin/k5, or a /usr/local/bin others may write; a home of K5's
     own already there; a half-moved server (K5's root helper, the k2
     command or the drop-in left beside a daemon that is K2's, not K5's: the
-    line names the backup to go back with first).
+    line names the backup to go back with first); too little free space on a
+    disk the move writes to (the lines give both numbers and what to free;
+    --backup-dir puts the backup on another disk).
+
+  A FAILED BACKUP changes nothing: the move deletes the folder it made and
+  nothing else, and says so, and whether the daemon still answers.
 
   FAILED AFTER A CHANGE: the lines start with THE MOVE DID NOT FINISH and end
   with the --back-to-k2 command for the backup it made.

@@ -63,7 +63,15 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
    The same files are on K5's GitHub release. The move reads only this folder
    and contacts no network, so an air-gapped server works the same once the
    folder is copied over.
-4. **Look first.** Nothing is written:
+4. **Free disk space.** The server keeps running on the disk the move writes
+   to, so the move adds up what it needs before it writes anything: the copies
+   of K2's programs and of every database (with its write-ahead log), K5's
+   programs beside K2's until the restart, a passing copy of them in `/tmp`,
+   K5's first start, and 256 MB that stay free. On each disk it compares that
+   with what is free, and refuses with both numbers and what to free. Count on
+   about 1 GB plus twice the size of the databases. `--backup-dir` puts the
+   backup on another disk.
+5. **Look first.** Nothing is written:
 
    ```sh
    /root/k5-$V/k5-cli-linux-$A daemon install --from-k2 /root/k5-$V --dry-run
@@ -95,7 +103,8 @@ In order, with nothing changed until every check passes:
    `/usr/local/bin/k5` is nothing, a copy of the CLI or a link to the `k5`
    program; `~/.k2` is a real folder and
    there is no `~/.k5`; nothing of K5 is there yet (a half-moved server is
-   refused and pointed at its backup); the computer is a server by K5's rule.
+   refused and pointed at its backup); the computer is a server by K5's rule;
+   each disk the move writes to has room (`--dry-run` makes the same check).
    Each refusal names the fact that failed and ends with "Nothing was
    changed."
 3. **The backup**, to `/var/backups/k2-to-k5/<UTC time>/` (`--backup-dir` to
@@ -108,7 +117,11 @@ In order, with nothing changed until every check passes:
    `PRAGMA integrity_check`; `tunnel/` holds `~/.k2/tunnel-cert.pem` and
    `~/.k2/tunnel-key.pem` as they were (the server's certificate for its
    name under K2's zone). The daemon user finds, copies and checks the
-   databases; the copies are then handed to root.
+   databases; the copies are then handed to root. If any of it fails, the move
+   deletes the folder it made (nothing else), says so, and says whether K2
+   still answers; nothing on the server has changed. It also stops when
+   something else has taken the disk's space meanwhile, before the disk is
+   full.
 4. **The swap**, in this order: a drop-in
    `k2-daemon.service.d/k5-exit-77.conf` that adds
    `RestartPreventExitStatus=77` (only if the unit lacks it; K5's daemon

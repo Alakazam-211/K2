@@ -356,6 +356,11 @@ pub(super) fn command_owner(helper_present: bool, k2_was_users: bool, user: (u32
 }
 
 impl Plan {
+    /// The bytes [`save`] copies into the backup.
+    pub(super) fn saved_bytes(&self) -> u64 {
+        self.places.iter().map(|p| if let Was::File { bytes, .. } = &p.was { bytes.len() as u64 } else { 0 }).sum()
+    }
+
     /// The dry run's and the report's lines.
     pub fn lines(&self, user: &User) -> Vec<String> {
         let mut l: Vec<String> = self
@@ -490,7 +495,7 @@ pub(super) fn save(sys: &Path, plan: &Plan) -> Step<String> {
             Was::Link(t) => format!("{{{head},\"was\":\"link\",\"target\":{}}}", jstr(&t.to_string_lossy())),
             Was::File { bytes, uid, gid, mode } => {
                 let what = format!("cmd-{i}");
-                write_new(&sys.join(&what), bytes, 0o600).map_err(|e| vec![format!("save {what}: {e}. Nothing on the server was changed.")])?;
+                write_new(&sys.join(&what), bytes, 0o600).map_err(|e| vec![format!("save {what}: {e}.")])?;
                 format!("{{{head},\"was\":\"file\",\"saved\":{},\"sha256\":{},\"uid\":{uid},\"gid\":{gid},\"mode\":{mode}}}", jstr(&what), jstr(&sha_hex(bytes)))
             }
         };

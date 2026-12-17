@@ -23,7 +23,7 @@ pub(super) fn save(ctx: &Ctx, user: &User, k2_home: &Path, backup: &Path) -> Ste
         return Ok(Vec::new());
     }
     let dir = backup.join(DIR);
-    let fail = |what: String| vec![format!("{what}. Nothing on the server was changed.")];
+    let fail = |what: String| vec![format!("{what}.")];
     std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| fail(format!("make {}: {e}", dir.display())))?;
     std::os::unix::fs::chown(&dir, Some(user.uid), Some(user.gid)).map_err(|e| fail(format!("chown {}: {e}", dir.display())))?;
     let mut done = Vec::new();

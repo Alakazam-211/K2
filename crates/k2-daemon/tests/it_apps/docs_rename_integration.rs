@@ -1290,3 +1290,225 @@ async fn a_damaged_history_never_holds_a_file_or_a_folder() {
     assert_eq!(at("shared/own.md"), Some(ids["shared/own.md"]), "it stays where it was, untouched");
     assert!(store.meta(ids["shared/own.md"]).is_err(), "still damaged, not replaced");
 }
+
+// ── l: a file that goes while its save is under way ──────────────────
+
+/// A save stopped between its look at the file and its last step, by signal and
+/// not by time: the any-file version it writes is read from the blob store, and
+/// that blob is a pipe nobody has filled yet. The save has made its temp file
+/// beside the document and waits for the first byte.
+#[cfg(unix)]
+struct HeldSave {
+    pipe: std::fs::File,
+    blob: std::path::PathBuf,
+    bytes: Vec<u8>,
+    asked: tokio::task::JoinHandle<Resp>,
+}
+
+/// What `blob_doc` wrote as its version `n`.
+#[cfg(unix)]
+fn png(n: u8) -> Vec<u8> {
+    [b"\x89PNG\r\n", &[0, 159, 146, 150, n][..]].concat()
+}
+
+#[cfg(unix)]
+impl Rig {
+    /// `rel` (a `blob_doc`) goes back to its first version, and the save of
+    /// that is held in its gap.
+    async fn hold_a_save(&self, rel: &str) -> HeldSave {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::OpenOptionsExt;
+        self.doc("flush", rel, json!({})).await;
+        let (folder, name) = rel.rsplit_once('/').expect("in a folder");
+        assert_eq!(std::fs::read(self.ws.path.join(rel)).expect("saved"), png(3));
+        let first = self.ask("versions", rel).await["versions"].as_array().expect("versions").iter().filter_map(|v| v["id"].as_u64()).min().expect("a version");
+
+        let bytes = png(1);
+        let mut folders = vec![k2_core::docs_store::blobs_path()];
+        let mut blob = None;
+        while let Some(d) = folders.pop() {
+            for p in std::fs::read_dir(&d).expect("the blob store").map(|e| e.expect("entry").path()) {
+                match p.is_dir() {
+                    true => folders.push(p),
+                    false if std::fs::read(&p).expect("a blob") == bytes => blob = Some(p),
+                    false => {}
+                }
+            }
+        }
+        let blob = blob.expect("the first version's blob");
+        std::fs::remove_file(&blob).expect("make way for the pipe");
+        let c = std::ffi::CString::new(blob.as_os_str().as_bytes()).expect("path");
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "{}", std::io::Error::last_os_error());
+
+        let (port, body) = (self.port, json!({ "workspace": self.ws.handle, "path": rel, "version": first }));
+        let asked = tokio::spawn(async move { post(port, "/cli/docs/restore", OWNER, body).await });
+        // Opens once a reader is there: the save, at its first byte.
+        let give_up = std::time::Instant::now() + Duration::from_secs(60);
+        let pipe = loop {
+            match std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&blob) {
+                Ok(p) => break p,
+                Err(e) => assert!(e.raw_os_error() == Some(libc::ENXIO) && std::time::Instant::now() < give_up, "no save came: {e}"),
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
+        let temp = |n: &String| n.starts_with('.') && n.contains(name) && n.ends_with(".tmp");
+        assert_eq!(self.names(folder).iter().filter(|n| temp(n)).count(), 1, "the save's temp file is beside the document: {:?}", self.names(folder));
+        assert_eq!(std::fs::read(self.ws.path.join(rel)).expect("the file"), png(3), "nothing is in place yet");
+        HeldSave { pipe, blob, bytes, asked }
+    }
+
+    /// What the document says of its file, once no save of it is running (the
+    /// session is busy until then).
+    async fn file_of(&self, rel: &str) -> k2_docs::mpc_base::session::DiskState {
+        let key = DocKey { space: self.ws.id.clone(), path: rel.into() };
+        tokio::task::spawn_blocking(move || {
+            let s = k2_daemon::docs::runtime().expect("the docs runtime").get_blob(&key).expect("the document is open");
+            s.status().expect("status").disk.expect("it has a file")
+        })
+        .await
+        .expect("status")
+    }
+
+    /// A `blob_doc` that then went back to its first version: every version,
+    /// the name and the comment are there.
+    async fn kept_whole(&self, rel: &str, changes: usize) {
+        let h = self.history(rel).await;
+        assert_eq!(h["changes"].as_array().map(Vec::len), Some(changes), "{rel}: every version is kept: {h}");
+        assert_eq!(h["named"].as_array().map(Vec::len), Some(1), "{rel}: {h}");
+        assert!(h["comments"].as_str().is_some_and(|s| s.contains("a note on ")), "{rel}: {h}");
+    }
+}
+
+#[cfg(unix)]
+impl HeldSave {
+    /// Let it go on; the restore that asked for it answers 200.
+    async fn release(self) {
+        use std::io::Write as _;
+        // The blob is an ordinary file again for whoever reads it next.
+        let back = self.blob.with_extension("back");
+        std::fs::write(&back, &self.bytes).expect("the blob");
+        std::fs::rename(&back, &self.blob).expect("in place of the pipe");
+        let mut pipe = self.pipe;
+        pipe.write_all(&self.bytes).expect("fill the pipe");
+        drop(pipe);
+        let r = self.asked.await.expect("the restore");
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+}
+
+/// The file list's delete: the file stays gone, another file may take its
+/// name, and the document's history is set aside whole.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_a_file_deleted_during_its_save_stays_deleted() {
+    use k2_docs::mpc_base::session::DiskState;
+    let rig = Rig::new().await;
+    let alpha = rig.blob_doc("shared/alpha.png", b"\x89PNG\r\n").await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    let save = rig.hold_a_save("shared/beta.png").await;
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("shared/beta.png")], "permanent": true })).await;
+    save.release().await;
+    assert_eq!(rig.file_of("shared/beta.png").await, DiskState::Missing, "as after a delete before the save");
+    assert_eq!(rig.names("shared"), ["alpha.png"], "the file stays gone, and nothing is left beside it");
+    rig.rename("shared/alpha.png", "beta.png").await;
+    rig.kept("shared/beta.png", &alpha, "a rename onto the deleted name").await;
+    let aside = stored().into_iter().find(|(k, _)| k.path.starts_with("shared/beta (earlier history ")).unwrap_or_else(|| panic!("the history is set aside: {:?}", stored()));
+    assert_eq!(aside.0.space, rig.ws.id);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_a_folder_deleted_during_a_save_in_it_stays_deleted() {
+    use k2_docs::mpc_base::session::DiskState;
+    let rig = Rig::new().await;
+    rig.blob_doc("site/pages/logo.png", b"\x89PNG\r\n").await;
+    rig.write("next/index.md", b"the next site\n");
+    let save = rig.hold_a_save("site/pages/logo.png").await;
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("site")], "permanent": true })).await;
+    save.release().await;
+    assert_eq!(rig.file_of("site/pages/logo.png").await, DiskState::Missing);
+    assert!(!rig.ws.path.join("site").exists(), "the folder stays gone");
+    rig.rename("next", "site").await;
+    assert_eq!(rig.text("site/index.md"), "the next site\n");
+}
+
+/// Another program's delete, and the same bytes put back later: the document
+/// goes on with every version it had, the one whose save was given up too.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_a_file_another_program_deletes_during_its_save_stays_deleted() {
+    use k2_docs::mpc_base::session::DiskState;
+    let rig = Rig::new().await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    let save = rig.hold_a_save("shared/beta.png").await;
+    std::fs::remove_file(rig.ws.path.join("shared/beta.png")).expect("rm");
+    save.release().await;
+    assert_eq!(rig.file_of("shared/beta.png").await, DiskState::Missing);
+    assert!(rig.names("shared").is_empty(), "{:?}", rig.names("shared"));
+    rig.write("shared/beta.png", &png(1));
+    rig.kept_whole("shared/beta.png", 4).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_a_file_another_program_moves_away_during_its_save_leaves_its_name_free() {
+    use k2_docs::mpc_base::session::DiskState;
+    let rig = Rig::new().await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    std::fs::create_dir_all(rig.ws.path.join("away")).expect("folder");
+    let save = rig.hold_a_save("shared/beta.png").await;
+    std::fs::rename(rig.ws.path.join("shared/beta.png"), rig.ws.path.join("away/beta.png")).expect("mv");
+    save.release().await;
+    assert_eq!(rig.file_of("shared/beta.png").await, DiskState::Missing);
+    assert!(rig.names("shared").is_empty(), "{:?}", rig.names("shared"));
+    assert_eq!(std::fs::read(rig.ws.path.join("away/beta.png")).expect("moved"), png(3), "the moved file is as it was");
+}
+
+/// A program that saves by putting its own file in place keeps its save; the
+/// document takes it in as its next version.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_another_programs_file_put_in_place_during_a_save_is_kept() {
+    let rig = Rig::new().await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    let file = rig.ws.path.join("shared/beta.png");
+    let save = rig.hold_a_save("shared/beta.png").await;
+    let theirs = b"\x89PNG\r\nsaved by another program".to_vec();
+    rig.write("shared/beta.new", &theirs);
+    std::fs::rename(rig.ws.path.join("shared/beta.new"), &file).expect("their save");
+    save.release().await;
+    rig.file_of("shared/beta.png").await;
+    assert_eq!(std::fs::read(&file).expect("the file"), theirs, "their file is kept");
+    rig.doc("flush", "shared/beta.png", json!({})).await;
+    assert_eq!(std::fs::read(&file).expect("the file"), theirs, "and the next save doesn't go over it");
+    rig.kept_whole("shared/beta.png", 5).await;
+    assert_eq!(rig.names("shared"), ["beta.png"]);
+}
+
+/// The file list's move of a document whose save is running: the save lands,
+/// the file goes with it, and nothing comes back under the old name.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_a_file_moved_in_the_file_list_during_its_save_takes_the_save_along() {
+    let rig = Rig::new().await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    std::fs::create_dir_all(rig.ws.path.join("away")).expect("folder");
+    let save = rig.hold_a_save("shared/beta.png").await;
+    tokio::join!(rig.mv(&["shared/beta.png"], "away"), save.release());
+    assert!(rig.names("shared").is_empty(), "{:?}", rig.names("shared"));
+    assert_eq!(std::fs::read(rig.ws.path.join("away/beta.png")).expect("moved"), png(1), "with what was saved");
+    rig.kept_whole("away/beta.png", 4).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_a_save_nobody_disturbs_lands() {
+    use k2_docs::mpc_base::session::DiskState;
+    let rig = Rig::new().await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    rig.hold_a_save("shared/beta.png").await.release().await;
+    assert_eq!(rig.file_of("shared/beta.png").await, DiskState::Clean);
+    assert_eq!(std::fs::read(rig.ws.path.join("shared/beta.png")).expect("the file"), png(1));
+    assert_eq!(rig.names("shared"), ["beta.png"], "nothing is left beside it");
+    rig.kept_whole("shared/beta.png", 4).await;
+}

@@ -49,10 +49,11 @@ heat-map for every mismatching screen.
 
 Notes:
 - Each run cold-starts its own vite server so it serves the current
-  checkout (Playwright starts and stops it). Its port is one of the compute job's ports
-  `K2_JOB_PORT_BASE`, or a free port, and 5199 only when neither can be had
-  (`PARITY_PORT` in playwright.config.ts), so two runs on one machine don't
-  collide.
+  checkout (Playwright starts and stops it), and never reuses one already on
+  its port. Server, probe and browser all use 127.0.0.1. The port is a free
+  one in the compute job's range (`K2_JOB_PORT_BASE`; the whole range taken is
+  an error), else a free port, and 5199 only when none can be asked for
+  (`tests/parity/parity-port.ts`), so two runs on one machine don't collide.
 - `parity:diff` accepts explicit labels: `bun run parity:diff before after2`.
 - Screens must match EXACTLY: a missing screen, a size change, or 1 differing
   pixel all fail the diff. There is no tolerance knob on purpose.

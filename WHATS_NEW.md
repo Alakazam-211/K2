@@ -3,30 +3,37 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.6-rc.2 — Agents share documents, and a safer move to K5
+## 0.47.6 — Agents share documents, and servers can move to K5
 
-- **The second test release of 0.47.6.** It has everything listed under 0.47.6 below. It isn't offered as an update; it's installed by hand.
+This version contains security fixes for agents. Updating is recommended.
+
+### Servers and agents
+- **Agents already running keep running when K5 holds their folder at its first start.** You get the card, and nothing new starts there until you decide.
+- **A Linux server can move from K2 to K5, and back.** Its data stays where it is. The move checks for free space before it changes anything. If it's cut off, run the same command again: it finishes the move or says what to do next.
+- **On a Windows server, the Server handle page says what to do** when its connection helper is missing.
+
+### Documents
 - **Agents can share documents.** An agent can share files and folders of its own workspace with another workspace, to read or to edit.
 - **A file you delete stays deleted,** even while it's being saved.
-- **Postal leaves a message alone** when it's on hold or in a state this version doesn't know.
-- **Threads go on after a full disk** as soon as there's space again, without a restart.
-- **A server's move to K5 checks for free space first,** before it changes anything. If the move is cut off, run the same command again: it finishes the move or says what to do next.
-- **Chat and voice run Sew 0.11.11.**
-- **The agent's picture in a Thread is cleanly round on macOS 15.**
+- **Closing a file tab never writes over a file changed or removed outside K5.** Your edit is kept, with Copy my edit.
 - **New CAD drawings open as drawings.**
 
-## 0.47.6-rc.1 — Test release
-
-- **The first test release of 0.47.6,** for trying it before everyone else. It has everything listed under 0.47.6 below. It isn't offered as an update; it's installed by hand.
-- **New since 0.47.5:** a Linux server can move from K2 to K5, and back; a mail search looks in every folder and says where each result is; a terminal keeps its saved scrollback across a restart; on a Windows server, the Server handle page says what to do when its connection helper is missing.
-
-## 0.47.6 — Tunnel is now Server handle
-
-### Settings
-- **Tunnel is now Server handle.** Settings → Network → Server handle is your server's name on the internet, where your phone, other people and agents reach it. Its Policies are on the same page, under Server handle → Policies. An agent's own field is now Agent handle, so an agent's address reads agent handle::server handle.
+### Messages, Threads and mail
+- **Threads go on after a full disk** as soon as there's space again, without a restart.
+- **The agent's picture in a Thread is cleanly round on macOS 15.**
+- **Postal leaves a message alone** when it's on hold or in a state this version doesn't know.
+- **A mail search looks in every folder** and says where each result is.
 
 ### Chat and voice
 - **Chat and voice now run Sew 0.11.11.** A shared screen you enlarge turns sharp sooner, sound holds up better on a poor connection, and sharing your screen again no longer drops the call for a moment. People who only listen no longer make the server work harder.
+
+### Settings and terminal
+- **Tunnel is now Server handle.** Settings → Network → Server handle is your server's name on the internet, where your phone, other people and agents reach it. Its Policies are on the same page, under Server handle → Policies. An agent's own field is now Agent handle, so an agent's address reads agent handle::server handle.
+- **A terminal keeps its saved scrollback across a restart.**
+- **Command and ID fields no longer turn -- into a dash.**
+
+### Installing
+- **The Mac installer window's labels are readable again,** with Alakazam Labs at the top.
 
 ## 0.47.5 — A smoother switch, and Home across your servers
 

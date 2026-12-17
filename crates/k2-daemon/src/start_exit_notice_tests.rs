@@ -344,15 +344,17 @@ async fn the_v2_durable_argv_never_carries_the_pair() {
 /// needs Landlock (the fence refuses to start without it): on a box with
 /// none (a Mac, an old kernel) only the unfenced half runs, and it says so.
 ///
-/// The home is a short one, right under `/tmp`: a home under `/tmp` makes
-/// the fence list what sits beside it on the way down (the system `/tmp`
-/// rule is carved around it). Under the test temp dir that listing is every
-/// other test's temp folder, tens of thousands in a full run, past what a
-/// session start can carry (nightly soak, every shuffled k2-daemon seed,
-/// 12-14/12-15); right under `/tmp` it is `/tmp`'s own few entries.
+/// The home is a fresh folder in this checkout's `target/k2t/`, never in a
+/// shared temp folder: a home under a system folder (`/tmp`, `/var`) makes
+/// the fence list what sits beside it on the way down. Under the test temp
+/// dir that was every other test's temp folder (tens of thousands in a full
+/// run: nightly soak, every shuffled k2-daemon seed, 12-14/12-15), and right
+/// under `/tmp` it was the machine's `/tmp` (2,414 rules on a busy compute
+/// node, 12-16). Either way, past what a session start can carry, and
+/// whether it was depended on the machine.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fenced_and_unfenced_spawns_both_carry_the_pair() {
-    let home = crate::test_support::TempHome::short();
+    let home = crate::test_support::TempHome::in_checkout();
     k2_core::db::init_for_tests();
     crate::vault::ensure_test_vault();
     let (_shim, out) = fake_claude_running(&home);

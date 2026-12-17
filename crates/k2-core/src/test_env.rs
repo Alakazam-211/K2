@@ -512,7 +512,17 @@ impl TempHome {
         Self::new()
     }
 
-    #[cfg_attr(not(unix), allow(dead_code))]
+    /// A fresh temp home under `parent` (`<parent>/k2t-<8 hex>`), for a test
+    /// whose home must sit in no crowded system folder. A folder fence lists
+    /// every entry of a system folder (`/tmp`, `/var`) that holds the home,
+    /// so a home under a busy `/tmp` can overflow what a session start
+    /// carries, and whether it does then depends on the machine.
+    pub fn under(parent: &Path) -> Self {
+        std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("create {}: {e}", parent.display()));
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        Self::at(parent.join(format!("k2t-{}", &id[..8])))
+    }
+
     fn at(home: PathBuf) -> Self {
         Self::at_locked(lock(), home)
     }

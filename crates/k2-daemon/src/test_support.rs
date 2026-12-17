@@ -37,6 +37,15 @@ impl TempHome {
         crate::sql::init_host();
         Self(k2_core::test_env::TempHome::short())
     }
+
+    /// A temp home in this checkout's `target/k2t/` (gitignored), never in
+    /// the machine's `/tmp` ([`k2_core::test_env::TempHome::under`]).
+    #[cfg(unix)]
+    pub(crate) fn in_checkout() -> Self {
+        crate::sql::init_host();
+        let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2t");
+        Self(k2_core::test_env::TempHome::under(&parent))
+    }
 }
 
 impl std::ops::Deref for TempHome {

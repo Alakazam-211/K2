@@ -100,6 +100,7 @@ crates/kessel-attest/*	.	both names (RENAMED_REPOS) and the format docs links (t
 crates/k2-client/src/update_fallback.rs	.	both names, and tests of the fallback under the old name
 crates/k2-client/src/update_channel.rs	.	both names, and tests of the beta feed under the old name
 crates/k5-cli/src/families/[du]*.rs	^\s*(const GH_|repo: |b"https)	tests: the fallback, update and install paths under the old name (GitHub redirects it)
+crates/k5-cli/src/families/daemon/move_k2.rs	^\s*"curl -fsSLO https://[^"]*/k2-feed/install-daemon\.sh",$	test: the study page'"'"'s line that brings a K2 server the last K2
 crates/k2-core/src/compute/sync.rs	fetchable_remote\(	tests: a remote under the old name
 crates/k2-core/src/sources/*.rs	github-latest-release|api\.github\.com/repos/Alakazam-211/K2/releases/latest	tests: a source preset reading a repo
 crates/k2-core/src/app_templates/tests.rs	.	tests: both names
@@ -117,7 +118,7 @@ scripts/check-omarchy-recipe.sh	.	both names
 scripts/ci/post-status.sh	.	history note
 scripts/node/spikes/*	.	history: early spikes, never run again
 cli/text/*	.	help text: the redirect covers it (the Steward'"'"'s wording pass)
-cli/k2	github\.com/Alakazam-211/K2[,)]	help text (built from cli/text)
+cli/k2	github\.com/Alakazam-211/K2([,)]|/releases/download/k2-feed/install-daemon\.sh$)	help text (built from cli/text)
 src/shared/cli-catalog.generated.json	.	help text (built from cli/text)
 tests/*	.	tests: shipped behaviour under the old name, redirects, both-name checks
 src/renderer/*.test.ts	.	tests

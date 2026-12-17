@@ -3143,7 +3143,7 @@ pub const ROLLBACK_ACROSS_SCHEMA_HINT: &str = concat!("Nothing changed. The upgr
      would lose everything written since the upgrade, and it refuses to go back past it. To go back anyway (that chat \
      leaves the live chat; ", product_name!(), " backs it up first), the owner runs ", cli_name!(), " hostchat rollback --accept-data-loss in a terminal \
      outside ", product_name!(), ": ", product_name!(), " then runs Sew's rollback with --accept-data-loss-since=<the backup taken just before the upgrade> \
-     (an upgrade to Sew 0.9.0 or later from 0.8.x, to 0.9.2 or 0.9.3 from 0.9.0, to 0.10.0 or later from any 0.9.x, or to 0.11.9 from any older Sew, is one of \
+     (an upgrade to Sew 0.9.0 or later from 0.8.x, to 0.9.2 or 0.9.3 from 0.9.0, to 0.10.0 or later from any 0.9.x, or to 0.11.9 or later from any Sew before 0.11.9, is one of \
      these). An agent asks the owner on a card: ", cli_name!(), " permission request \
      sew.rollback-data-loss --why \"<why>\"");
 

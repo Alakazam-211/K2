@@ -700,7 +700,7 @@ fn the_0_11_5_entry_equals_its_sha256sums() {
     }
 }
 
-/// 0.11.7 (the pin before 0.11.9; an upgrade source and rollback target) is
+/// 0.11.7 (an upgrade source and rollback target) is
 /// exactly its SHA256SUMS (vendored, sha256
 /// dcb00d86…be11e): every core and sidecar tarball and binary member line,
 /// the App kit's, and the DeepFilterNet3 bundle's two lines. Each hash in
@@ -768,7 +768,8 @@ fn the_0_11_7_entry_equals_its_sha256sums() {
     }
 }
 
-/// The 0.11.9 pin is exactly its SHA256SUMS (vendored, sha256
+/// 0.11.9 (an upgrade source and rollback target) is exactly its SHA256SUMS
+/// (vendored, sha256
 /// 4d10fe05…dc40): every core and sidecar tarball and binary member line,
 /// the App kit's, and the DeepFilterNet3 bundle's two lines. Each hash in
 /// Sew's 0.11.9 pin note (core pins from sew-0.11.9-release.json, PINS-CHECK
@@ -776,20 +777,19 @@ fn the_0_11_7_entry_equals_its_sha256sums() {
 /// and DeepFilterNet3) is checked here too, and each was hashed again from the
 /// public v0.11.9 release. Its DeepFilterNet3 asset is the same bytes as 0.11.7's.
 #[test]
-fn the_0_11_9_pin_equals_its_sha256sums() {
+fn the_0_11_9_entry_equals_its_sha256sums() {
     let sums = include_str!("../../testdata/sew/sew-0.11.9.SHA256SUMS");
     assert_eq!(
         sha256_hex(sums.as_bytes()),
         "4d10fe05e2855bb038838cb6705ff621be222c5e706c6dccd9ec05aeadb2dc40",
         "the vendored SUMS file is the published one"
     );
-    assert_eq!(SEW_RELEASES.last().unwrap().version, "0.11.9", "0.11.9 is the pin");
     assert_eq!(
         pin_equals_sums("0.11.9", sums),
         19,
         "4 binaries × 2 arches × (tarball, member) + the App kit + the DeepFilterNet3 asset and weights"
     );
-    let pin = SEW_RELEASES.last().unwrap();
+    let pin = SEW_RELEASES.iter().find(|r| r.version == "0.11.9").expect("0.11.9 is known");
     let bin = |side: Option<&SewSidecar>, arch: &str| {
         let arts = side.map(|s| s.artifacts).unwrap_or(pin.artifacts);
         arts.iter().find(|a| a.arch == arch).map(|a| (a.tarball_sha256, a.binary_sha256)).expect("pinned")
@@ -825,7 +825,6 @@ fn the_0_11_9_pin_equals_its_sha256sums() {
     );
     let prev = SEW_DFN3.iter().find(|d| d.version == "0.11.7").expect("0.11.7's bundle stays");
     assert_eq!((prev.sha256, prev.weights_sha256), (d.sha256, d.weights_sha256), "the same bytes as 0.11.7's");
-    assert_eq!(SEW_DFN3.last().map(|d| d.version), Some("0.11.9"), "the app ships the pin's bundle");
     // 0.11.7 back to 0.10.0 are older (upgrade sources), by number, not as
     // a string. 0.11.9 has one migration more than 0.11.7 (1100801, which
     // 0.11.8 brought), so going back from it to 0.11.7 or any older release is
@@ -833,6 +832,76 @@ fn the_0_11_9_pin_equals_its_sha256sums() {
     // 0.11.8 were never pinned: they are in no table.
     assert!(SEW_RELEASES.iter().all(|r| !matches!(r.version, "0.11.6" | "0.11.8")), "0.11.6 and 0.11.8 are no K2 releases");
     for v in ["0.11.7", "0.11.5", "0.11.4", "0.11.3", "0.11.1", "0.10.6", "0.10.5", "0.10.4", "0.10.3", "0.10.2", "0.10.0"] {
+        assert_eq!(version_cmp(v, pin.version), Some(std::cmp::Ordering::Less), "{v}");
+    }
+    // The speech model is 0.11.7's file: no model step on the upgrade.
+    assert!(sums.contains("1e5914d503b4137767e6019f01d822390262bff814e2aa1bdaab3023af6d41b8  sew-asr-base-q8_0.gguf\n"));
+}
+
+/// The 0.11.11 pin is exactly its SHA256SUMS (vendored, sha256
+/// c4183653…02ad): every core and sidecar tarball and binary member line,
+/// the App kit's, and the DeepFilterNet3 bundle's two lines. Each hash in
+/// Sew's 0.11.11 pin note is checked here too, and each was hashed again from
+/// the public v0.11.11 release. Its DeepFilterNet3 asset is the same bytes as 0.11.9's.
+#[test]
+fn the_0_11_11_pin_equals_its_sha256sums() {
+    let sums = include_str!("../../testdata/sew/sew-0.11.11.SHA256SUMS");
+    assert_eq!(
+        sha256_hex(sums.as_bytes()),
+        "c4183653aa8eaa987ba38f6b79a2135105f29ad2fe3297ec83f159bc351002ad",
+        "the vendored SUMS file is the published one"
+    );
+    assert_eq!(SEW_RELEASES.last().unwrap().version, "0.11.11", "0.11.11 is the pin");
+    assert_eq!(
+        pin_equals_sums("0.11.11", sums),
+        19,
+        "4 binaries × 2 arches × (tarball, member) + the App kit + the DeepFilterNet3 asset and weights"
+    );
+    let pin = SEW_RELEASES.last().unwrap();
+    let bin = |side: Option<&SewSidecar>, arch: &str| {
+        let arts = side.map(|s| s.artifacts).unwrap_or(pin.artifacts);
+        arts.iter().find(|a| a.arch == arch).map(|a| (a.tarball_sha256, a.binary_sha256)).expect("pinned")
+    };
+    assert_eq!(
+        bin(None, "x86_64"),
+        ("006af9a3475da3f904f785fc7bfe41e9133a0a63605aa33ccefdd0908a9b4426", "57233c9e8008b4773edd9b42ed286a9d212cafe5788b1fb39aae43ec92560975")
+    );
+    assert_eq!(
+        bin(None, "aarch64"),
+        ("c3a12d4e22049ed9feacf79253eff95af5c0a339ccde3199bc7f0d8f43270844", "34d342c924156da89a01237097bed4a499c6caa39beccc500f9a2215b3642e8d")
+    );
+    for (side, x86, arm) in [
+        (pin.media.as_ref(), "f926bcbd32d615ede2334571b217ffa103e4bce506a7d3f955ed98843408c2a7", "b87b1da59a8fa0b20970a276a359e32529653b1863e7d2600865e289b52430cd"),
+        (pin.transcriber.as_ref(), "0ff0805a8450a6431655ec45a38da061de02ed8fdbe63d95da449d900d002d00", "2116343436b92de21f0491e06c739b448d68d746fa0c80ed127b861e8d5cf7cf"),
+        (pin.recorder.as_ref(), "b7257c1129de488303f40de5dea54ab7cd8518e5096ae4f1251e7794aa7aecf3", "c33dcd0d56af26bfad853d531520b4ad1c07660cd9f9fd9513ffaea85f17719f"),
+    ] {
+        assert_eq!((bin(side, "x86_64").0, bin(side, "aarch64").0), (x86, arm), "{:?}", side.map(|s| s.version));
+    }
+    assert_eq!(
+        SEW_APP_KITS.iter().find(|k| k.version == "0.11.11").map(|k| k.sha256),
+        Some("889be00ecc4f32372be3a4e5830f46b85137a878ecdd4f30aaba9edc8589a485")
+    );
+    let d = SEW_DFN3.iter().find(|d| d.version == "0.11.11").expect("0.11.11 ships DeepFilterNet3");
+    assert_eq!(
+        (d.file, d.sha256, d.bytes, d.weights_sha256),
+        (
+            "sew-dfn3-0.11.11.tar.gz",
+            "153721fd5f9f33663da7d831b3b611adcb9ca9e65233a6128d94941ad48d6697",
+            36_353_582,
+            "b6e52c0bc66b82e42e3403d22cdd3b847143026d6a41cc4380a97b044f7766af"
+        )
+    );
+    let prev = SEW_DFN3.iter().find(|d| d.version == "0.11.9").expect("0.11.9's bundle stays");
+    assert_eq!((prev.sha256, prev.weights_sha256), (d.sha256, d.weights_sha256), "the same bytes as 0.11.9's");
+    assert_eq!(SEW_DFN3.last().map(|d| d.version), Some("0.11.11"), "the app ships the pin's bundle");
+    // 0.11.9 back to 0.10.0 are older (upgrade sources), by number, not as a
+    // string ("0.11.11" sorts before "0.11.9" as one). 0.11.11 adds no
+    // migration, so going back to 0.11.9 is a plain rollback; 1100801 means the
+    // way back to 0.11.7 or older is the one with --accept-data-loss. 0.11.10
+    // was never pinned: it is in no table.
+    assert!(SEW_RELEASES.iter().all(|r| r.version != "0.11.10"), "0.11.10 is no K2 release");
+    assert!(SEW_APP_KITS.iter().all(|k| k.version != "0.11.10") && SEW_DFN3.iter().all(|d| d.version != "0.11.10"));
+    for v in ["0.11.9", "0.11.7", "0.11.5", "0.11.4", "0.11.3", "0.11.1", "0.10.6", "0.10.5", "0.10.4", "0.10.3", "0.10.2", "0.10.0"] {
         assert_eq!(version_cmp(v, pin.version), Some(std::cmp::Ordering::Less), "{v}");
     }
     // The speech model is 0.11.7's file: no model step on the upgrade.
@@ -857,7 +926,7 @@ fn a_box_on_sew_0_8_3_upgrades_to_the_0_9_0_pin_as_a_known_release() {
     for a in r.artifacts {
         assert_eq!(known_binary(a.binary_sha256, a.arch), Some("0.8.3"), "{}", a.arch);
     }
-    assert_eq!(pinned().version, "0.11.9");
+    assert_eq!(pinned().version, "0.11.11");
     assert_eq!(version_cmp("0.8.3", pinned().version), Some(std::cmp::Ordering::Less), "an upgrade, not a downgrade");
     assert_eq!(version_cmp("0.8.2", "0.8.3"), Some(std::cmp::Ordering::Less), "0.8.3 sits between 0.8.2 and the pin");
     for arch in ["x86_64", "aarch64"] {
@@ -870,12 +939,12 @@ fn a_box_on_sew_0_8_3_upgrades_to_the_0_9_0_pin_as_a_known_release() {
 }
 
 /// The real table: the old 0.1.0 placeholder stays and refuses, 0.2.0
-/// and 0.2.1 through 0.11.7 stay known; the pin is Sew 0.11.9 for both
+/// and 0.2.1 through 0.11.9 stay known; the pin is Sew 0.11.11 for both
 /// linux-gnu triples, with all three sidecars, equal to its SHA256SUMS.
 #[test]
-fn real_table_pins_sew_0_11_9_and_keeps_the_old_entries() {
-    assert_eq!(SEW_RELEASES.len(), 30);
-    let known = [(28, "0.11.7"), (27, "0.11.5"), (26, "0.11.4"), (25, "0.11.3"), (24, "0.11.1"), (23, "0.10.6"), (22, "0.10.5"), (21, "0.10.4"), (20, "0.10.3"), (19, "0.10.2"), (18, "0.10.0"), (17, "0.9.3"), (16, "0.9.2"), (15, "0.9.0"), (14, "0.8.3")];
+fn real_table_pins_sew_0_11_11_and_keeps_the_old_entries() {
+    assert_eq!(SEW_RELEASES.len(), 31);
+    let known = [(29, "0.11.9"), (28, "0.11.7"), (27, "0.11.5"), (26, "0.11.4"), (25, "0.11.3"), (24, "0.11.1"), (23, "0.10.6"), (22, "0.10.5"), (21, "0.10.4"), (20, "0.10.3"), (19, "0.10.2"), (18, "0.10.0"), (17, "0.9.3"), (16, "0.9.2"), (15, "0.9.0"), (14, "0.8.3")];
     for (i, v) in known.into_iter().chain([(13, "0.8.2"), (12, "0.8.1"), (11, "0.8.0"), (10, "0.7.3"), (9, "0.7.2"), (8, "0.7.1")]) {
         assert_eq!(SEW_RELEASES[i].version, v);
         assert!(release_is_pinned(&SEW_RELEASES[i]), "{v} stays a real release (an upgrade source and rollback target)");
@@ -901,12 +970,12 @@ fn real_table_pins_sew_0_11_9_and_keeps_the_old_entries() {
     assert!(artifact_in(old, "x86_64").unwrap_err().contains("no Sew pin"));
 
     let pin = SEW_RELEASES.last().unwrap();
-    assert_eq!(pin.version, "0.11.9");
+    assert_eq!(pin.version, "0.11.11");
     assert!(release_is_pinned(pin));
     assert!(artifact_in(pin, "riscv64").unwrap_err().contains("unsupported"));
     let want = [
-        ("x86_64", "9e38582960dd5c57dc084990c20900f40baf1d307b74903fe8207f1f0e41e291", "e795ed56aa6d573ed3d4c8195b81b463f7a3a64f62551a8ea2feac6750b3a53e"),
-        ("aarch64", "788b9e42207c74cb61ed1418f877ada36b694ea30ab97136376051ae9f9cc9e1", "bccb7d5418e266f4d13fa17488530bab52dc20c90225a7d16253b9801a0c68cd"),
+        ("x86_64", "006af9a3475da3f904f785fc7bfe41e9133a0a63605aa33ccefdd0908a9b4426", "57233c9e8008b4773edd9b42ed286a9d212cafe5788b1fb39aae43ec92560975"),
+        ("aarch64", "c3a12d4e22049ed9feacf79253eff95af5c0a339ccde3199bc7f0d8f43270844", "34d342c924156da89a01237097bed4a499c6caa39beccc500f9a2215b3642e8d"),
     ];
     for (arch, tar, bin) in want {
         let a = artifact_in(pin, arch).expect("pinned");
@@ -915,7 +984,7 @@ fn real_table_pins_sew_0_11_9_and_keeps_the_old_entries() {
     }
     for (name, s) in [("media", &pin.media), ("transcriber", &pin.transcriber), ("recorder", &pin.recorder)] {
         let s = s.as_ref().unwrap_or_else(|| panic!("{name} pinned"));
-        assert_eq!(s.version, "0.11.9", "{name}");
+        assert_eq!(s.version, "0.11.11", "{name}");
         let mut arches: Vec<&str> = s.artifacts.iter().map(|a| a.arch).collect();
         arches.sort();
         assert_eq!(arches, ["aarch64", "x86_64"], "{name}");
@@ -924,12 +993,12 @@ fn real_table_pins_sew_0_11_9_and_keeps_the_old_entries() {
         assert!(!checksum_is_placeholder(a), "{a:?}");
     }
     // Every hash is distinct (no copy-paste slip between rows), across
-    // all twenty-nine real releases.
+    // all thirty real releases.
     let mut seen = std::collections::HashSet::new();
     for r in &SEW_RELEASES[1..] {
         for a in all_artifacts(r) {
             assert!(seen.insert(a.tarball_sha256) && seen.insert(a.binary_sha256), "{a:?}");
         }
     }
-    assert_eq!(seen.len(), 464);
+    assert_eq!(seen.len(), 480);
 }

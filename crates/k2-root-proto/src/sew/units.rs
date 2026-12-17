@@ -74,8 +74,11 @@ mod tests {
             ("0.11.4", "0.11.5", false),
             ("0.11.7", "0.11.7", false),
             ("0.11.7", "0.11.9", false),
+            ("0.11.9", "0.11.11", false),
+            ("0.11.7", "0.11.11", false),
             ("0.11.7", "0.11.5", false),
             ("0.11.5", "0.11.9", true),
+            ("0.11.5", "0.11.11", true),
             ("not-a-version", "0.11.7", false),
         ] {
             assert_eq!(units_change_in(t, from, to), want, "{from} -> {to}");

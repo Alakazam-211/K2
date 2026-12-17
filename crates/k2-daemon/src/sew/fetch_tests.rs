@@ -214,36 +214,36 @@ fn a_loose_cache_dir_is_tightened() {
     assert!(matches!(private_dir(&link), Err(FetchError::Cache(ref m)) if m.contains("not a directory")));
 }
 
-/// The real pin (0.11.9, the release table, not the test fixtures): the URL
+/// The real pin (0.11.11, the release table, not the test fixtures): the URL
 /// a box downloads and the words an offline box gets.
 #[test]
 fn release_files_name_the_published_assets() {
     let rel = k2_root_proto::sew::SEW_RELEASES.last().unwrap();
-    assert_eq!(rel.version, "0.11.9");
+    assert_eq!(rel.version, "0.11.11");
     let a = rel.artifacts.iter().find(|a| a.arch == "x86_64").unwrap();
     let core = ReleaseFile::core(rel.version, a);
     assert_eq!(
         core.url(),
-        "https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.9/sew-0.11.9-x86_64-unknown-linux-gnu.tar.gz"
+        "https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.11/sew-0.11.11-x86_64-unknown-linux-gnu.tar.gz"
     );
-    assert_eq!(core.sha256, "9e38582960dd5c57dc084990c20900f40baf1d307b74903fe8207f1f0e41e291");
+    assert_eq!(core.sha256, "006af9a3475da3f904f785fc7bfe41e9133a0a63605aa33ccefdd0908a9b4426");
     let m = rel.media.as_ref().unwrap();
     let media = ReleaseFile::media(rel.version, m.version, m.artifacts.iter().find(|a| a.arch == "x86_64").unwrap());
     assert_eq!(
         media.url(),
-        "https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.9/sew-media-0.11.9-x86_64-unknown-linux-gnu.tar.gz"
+        "https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.11/sew-media-0.11.11-x86_64-unknown-linux-gnu.tar.gz"
     );
     let pin_kit = k2_root_proto::sew::SEW_APP_KITS.iter().find(|k| k.version == rel.version).expect("the pin has its App kit");
     let kit = ReleaseFile::app_kit(rel.version, pin_kit);
-    assert_eq!(kit.url(), "https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.9/sew-app-kit-0.11.9.tar.gz");
-    assert_eq!(kit.sha256, "62743749b914cc09454b578f680f0a20dd2ede4116fc0586f2b1bea460346404");
+    assert_eq!(kit.url(), "https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.11/sew-app-kit-0.11.11.tar.gz");
+    assert_eq!(kit.sha256, "889be00ecc4f32372be3a4e5830f46b85137a878ecdd4f30aaba9edc8589a485");
     let words = core.by_hand("k2 hostchat enable --tarball");
     assert_eq!(
         words,
         "On a box without internet: download \
-         https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.9/sew-0.11.9-x86_64-unknown-linux-gnu.tar.gz \
-         (sha256 9e38582960dd5c57dc084990c20900f40baf1d307b74903fe8207f1f0e41e291) on another machine, copy it here, \
-         then run k2 hostchat enable --tarball /path/to/sew-0.11.9-x86_64-unknown-linux-gnu.tar.gz"
+         https://github.com/Alakazam-211/sew-releases/releases/download/v0.11.11/sew-0.11.11-x86_64-unknown-linux-gnu.tar.gz \
+         (sha256 006af9a3475da3f904f785fc7bfe41e9133a0a63605aa33ccefdd0908a9b4426) on another machine, copy it here, \
+         then run k2 hostchat enable --tarball /path/to/sew-0.11.11-x86_64-unknown-linux-gnu.tar.gz"
     );
     assert_eq!(size_words(24_667_386), "24.7 MB");
 }

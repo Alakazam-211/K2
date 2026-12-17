@@ -205,8 +205,9 @@ impl SewAsrModel {
 /// and the two licence texts stay (`release.json` `models[]` and the vendored
 /// `testdata/sew/sew-0.11.7.SHA256SUMS`, held by a test).
 ///
-/// Sew 0.11.9's (the pin): 0.11.7's file and licence files again (the
-/// vendored `testdata/sew/sew-0.11.9.SHA256SUMS`, held by a test).
+/// Sew 0.11.9's and 0.11.11's (the pin): 0.11.7's file and licence files again
+/// (the vendored `testdata/sew/sew-0.11.9.SHA256SUMS` and
+/// `sew-0.11.11.SHA256SUMS`, held by a test).
 pub const SEW_ASR_MODELS: &[SewAsrModel] = &[
     SewAsrModel { sew_version: "0.9.0", ..BASE_Q8_0 },
     SewAsrModel { sew_version: "0.9.2", ..BASE_Q8_0 },
@@ -223,6 +224,7 @@ pub const SEW_ASR_MODELS: &[SewAsrModel] = &[
     SewAsrModel { sew_version: "0.11.5", ..BASE_Q8_0 },
     SewAsrModel { sew_version: "0.11.7", ..BASE_Q8_0_0_11_7 },
     SewAsrModel { sew_version: "0.11.9", ..BASE_Q8_0_0_11_7 },
+    SewAsrModel { sew_version: "0.11.11", ..BASE_Q8_0_0_11_7 },
 ];
 
 /// Sew's base-q8_0 (candle) and its licence files, as published with 0.9.0
@@ -258,7 +260,7 @@ const BASE_Q8_0: SewAsrModel = SewAsrModel {
 /// same openai/whisper-base revision with a newer candle (Sew 0.11.6 on;
 /// release.json `models[]` `build.candle_rev` 9515d410), so the file and its
 /// NOTICE have new hashes. The same size, memory and licence texts as
-/// [`BASE_Q8_0`]. Published again, unchanged, with 0.11.9.
+/// [`BASE_Q8_0`]. Published again, unchanged, with 0.11.9 and 0.11.11.
 const BASE_Q8_0_0_11_7: SewAsrModel = SewAsrModel {
     sha256: "1e5914d503b4137767e6019f01d822390262bff814e2aa1bdaab3023af6d41b8",
     licences: &[
@@ -529,17 +531,17 @@ mod tests {
         crate::sew::TEST_RELEASES.last().expect("fixture releases")
     }
 
-    /// The real pin's model: Sew 0.11.9's base-q8_0, exactly as its
+    /// The real pin's model: Sew 0.11.11's base-q8_0, exactly as its
     /// `SHA256SUMS` lists it (vendored, both ways for the model and its
     /// licence files): 0.11.7's file, which was new (quantized again since
     /// 0.11.6), its NOTICE new, the two licence texts the same. 0.11.5's, 0.11.4's, 0.11.3's, 0.11.1's, 0.10.6's, 0.10.5's, 0.10.4's, 0.10.3's, 0.10.2's, 0.10.0's, 0.9.3's and 0.9.2's rows are the same file, as their
     /// own `SHA256SUMS` published it, and 0.9.0's too, as its
     /// `SHA256SUMS-models` published it; an older Sew has no row.
     #[test]
-    fn the_real_model_pin_is_sews_0_11_9_base_q8_0_and_equals_its_sums() {
+    fn the_real_model_pin_is_sews_0_11_11_base_q8_0_and_equals_its_sums() {
         let pin = crate::sew::SEW_RELEASES.last().expect("real pins");
-        assert_eq!(pin.version, "0.11.9");
-        let m = model_in(SEW_ASR_MODELS, pin.version).expect("the 0.11.9 model is pinned");
+        assert_eq!(pin.version, "0.11.11");
+        let m = model_in(SEW_ASR_MODELS, pin.version).expect("the 0.11.11 model is pinned");
         assert_eq!((m.name, m.backend, m.file), ("base-q8_0", "candle", "sew-asr-base-q8_0.gguf"), "never auto");
         assert!(SEW_ASR_MODELS.iter().all(|m| m.name != "auto"));
         assert_eq!((m.sha256, m.size, m.memory_max_mib), ("1e5914d503b4137767e6019f01d822390262bff814e2aa1bdaab3023af6d41b8", 82_578_976, 704));
@@ -561,10 +563,18 @@ mod tests {
             published.sort();
             published
         };
-        // 0.11.9, the pin.
+        // 0.11.11, the pin.
+        let sums = include_str!("../testdata/sew/sew-0.11.11.SHA256SUMS");
+        assert_eq!(sha(sums), "c4183653aa8eaa987ba38f6b79a2135105f29ad2fe3297ec83f159bc351002ad", "the vendored SHA256SUMS is the published one");
+        assert_eq!(rows(m), model_lines(sums), "the model and its licence files, both ways");
+        // 0.11.9: the same file and licence files (no model step from 0.11.9).
+        let p1111 = m;
+        let m = model_in(SEW_ASR_MODELS, "0.11.9").expect("the 0.11.9 model stays pinned");
         let sums = include_str!("../testdata/sew/sew-0.11.9.SHA256SUMS");
         assert_eq!(sha(sums), "4d10fe05e2855bb038838cb6705ff621be222c5e706c6dccd9ec05aeadb2dc40", "the vendored SHA256SUMS is the published one");
-        assert_eq!(rows(m), model_lines(sums), "the model and its licence files, both ways");
+        assert_eq!(rows(m), model_lines(sums), "0.11.9's model and its licence files, both ways");
+        assert_eq!(rows(m), rows(p1111), "the same model file in 0.11.9 and 0.11.11");
+        assert_eq!((m.name, m.backend, m.size, m.memory_max_mib), (p1111.name, p1111.backend, p1111.size, p1111.memory_max_mib));
         // 0.11.7: the same file and licence files (no model step from 0.11.7).
         let p119 = m;
         let m = model_in(SEW_ASR_MODELS, "0.11.7").expect("the 0.11.7 model stays pinned");
@@ -670,7 +680,7 @@ mod tests {
             assert_eq!(classify_in(pin, SEW_ASR_MODELS, l.sha256, "aarch64"), Some(Blob::ModelLicence(l)));
             assert!(l.usable(), "{l:?}");
         }
-        // 0.11.5's model file and NOTICE are no blobs of the 0.11.9 pin.
+        // 0.11.5's model file and NOTICE are no blobs of the 0.11.11 pin.
         assert_eq!(classify_in(pin, SEW_ASR_MODELS, m.sha256, "x86_64"), None);
         assert_eq!(classify_in(pin, SEW_ASR_MODELS, m.licences[2].sha256, "x86_64"), None);
         // An older Sew has no row at all.

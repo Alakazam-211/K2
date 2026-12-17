@@ -19,7 +19,12 @@
 //! | [`CHANNEL_MEMBER_ADD_REMOVE`], [`CHANNEL_MEMBERS_CAN_LEAVE`], [`HTTP_TYPING`], [`READ_STATE_UNREAD_COUNT`], [`MEMBER_CHANNELS_LEVEL_ONLY`], [`AGENTS_DM_WITH_BOX_PEOPLE`], [`CALL_CANCEL`] | Sew 0.10.0 (people and channels on Home, HOME1; DM call cancel): read together as [`HomeChatFeatures`] (`tool_hook::sew_home_chat_features()`). Before 0.10.0 each Home path takes its fallback |
 //! | [`FEED_HEAD`], [`PERSON_CHANNEL_NOTIFY`], [`FEED_ALL_MESSAGES`] | Home chat pushes: read together as [`HomePushFeatures`] (`tool_hook::sew_home_push_features()`). Sew 0.10.6 has the first two; 0.11.0 adds the third |
 //!
-//! The pin, Sew 0.11.9, reports fifty-four flags ([`SEW_0_11_9_REPORTED`]):
+//! The pin, Sew 0.11.11, reports exactly 0.11.9's fifty-four flags
+//! ([`SEW_0_11_9_REPORTED`]): its published x86_64 release binary's `sew
+//! version --json` (binary sha256 57233c9e…0975, git 8cd077c5, run on a
+//! compute node) lists the same set, and the same schema (max 1100801, min
+//! 30001, 84 migrations). (0.11.10 was never K2's pin.)
+//! Sew 0.11.9 reports fifty-four flags ([`SEW_0_11_9_REPORTED`]):
 //! its published x86_64 release binary's `sew version --json` (binary sha256
 //! e795ed56…a53e, git ab529725, run on a compute node) lists 0.11.7's
 //! fifty-three plus `sender_link_previews` (a sender's own link preview on a
@@ -294,9 +299,11 @@ pub const SEW_0_11_5_REPORTED: [&str; 53] = [
     "voice_started_feed", "voice_video_cap",
 ];
 
-/// The pin's flags (Sew 0.11.9), exactly as its published x86_64 release
+/// Sew 0.11.9's flags, exactly as its published x86_64 release
 /// binary reports them (`sew version --json`, binary sha256 e795ed56…a53e,
 /// git ab529725, run on a compute node 2026-12-12; fifty-four), sorted.
+/// The pin, Sew 0.11.11, reports the same list (binary sha256 57233c9e…0975,
+/// git 8cd077c5, run on a compute node 2026-12-17).
 /// 0.11.7's fifty-three plus `sender_link_previews`; K2 gates on it nowhere.
 /// Its schema is max 1100801, min 30001, 84 migrations.
 #[cfg(any(test, feature = "test-util"))]
@@ -942,8 +949,8 @@ mod tests {
         assert_eq!(HomeChatFeatures::read(&conn, "chat").unwrap(), home);
     }
 
-    /// The pin, Sew 0.11.9, as its published release binary reports its
-    /// flags ([`SEW_0_11_9_REPORTED`]): fifty-four, 0.11.7's fifty-three plus
+    /// Sew 0.11.9 and the pin, 0.11.11, as their published release binaries
+    /// report their flags ([`SEW_0_11_9_REPORTED`]): fifty-four, 0.11.7's fifty-three plus
     /// `sender_link_previews`. K2 gates on it nowhere: every gate reads as it
     /// did on 0.11.7, and the new name is only kept in the recorded list.
     #[test]

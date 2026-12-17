@@ -348,6 +348,50 @@ fn a_cache_that_cannot_be_written_is_one_line_and_exit_1() {
     assert_eq!(out.stderr.lines().count(), 1, "{out:?}");
 }
 
+/// A K2 home the system refuses to write in (a fenced agent session's
+/// `~/.k2` answers EACCES; here a folder with no write bit, as a plain
+/// user): the hand-off never fails for it. With `TMPDIR` the copy is kept
+/// in the session's temporary folder; with none it is fed to bash from
+/// memory. Either way the verb answers exactly as `bash cli/k2` does,
+/// exit code included, and nothing is made in the refused home.
+#[test]
+fn a_refused_cache_still_runs_the_shell() {
+    let rig = Rig::new("refused");
+    let refused = rig.dir.join("refused");
+    std::fs::create_dir_all(&refused).unwrap();
+    std::fs::set_permissions(&refused, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let refused_s = refused.to_str().unwrap().to_string();
+    let tmp = rig.dir.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let tmp_s = tmp.to_str().unwrap().to_string();
+    let over = [("K5_HOME_OVERRIDE", refused_s.as_str())];
+    // From memory: no TMPDIR in the rig's environment.
+    let want = rig.bash(&unknown(), &over);
+    assert_eq!(want.code, Some(1), "{want:?}");
+    assert_eq!(rig.front("k5", &unknown(), &over), called("k5", &want), "from memory");
+    assert!(!tmp.join(k5_cli::fallthrough::TMP_CACHE_DIR).exists());
+    // From the temporary folder.
+    let with_tmp = [over[0], ("TMPDIR", tmp_s.as_str())];
+    let want = rig.bash(&unknown(), &with_tmp);
+    assert_eq!(rig.front("k5", &unknown(), &with_tmp), called("k5", &want), "from TMPDIR");
+    let script = std::fs::read(cli_k2()).unwrap();
+    let digest = blake3_hex(&script);
+    let file = tmp
+        .join(k5_cli::fallthrough::TMP_CACHE_DIR)
+        .join(format!("k2-{}.sh", &digest[..12]));
+    assert_eq!(
+        std::fs::read(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display())),
+        script
+    );
+    assert_eq!(
+        std::fs::read_dir(&refused).unwrap().count(),
+        0,
+        "nothing was made in the refused home"
+    );
+    // Open again so the rig can remove it.
+    std::fs::set_permissions(&refused, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 /// The front adds its three variables and bash reads them; bash's `$0` is
 /// `/dev/fd/N`, the open cache file, and the shell closes N. Shown by the
 /// shell's own trace (bash takes `SHELLOPTS=xtrace` from the environment,

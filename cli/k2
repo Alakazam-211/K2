@@ -7744,12 +7744,26 @@ _daemon_systemctl() {
     fi
 }
 
-# POST a lifecycle route on the LOCAL daemon with the on-disk owner token
-# (an Authorization header in curl's config, never argv or the query).
-# Prints the body; returns curl's status.
+# The credential the lifecycle verbs send. In an agent's session (a
+# passport: $SCOPED_TOKEN, from K5_HOOK_TOKEN / K2_HOOK_TOKEN) it is that
+# passport, and daemon.token is never read: the daemon's route policy
+# decides what the agent may do. Only a plain owner shell (no passport)
+# uses the owner token on disk.
+_daemon_credential() {
+    if [ -n "${SCOPED_TOKEN:-}" ]; then
+        printf '%s' "$SCOPED_TOKEN"
+        return 0
+    fi
+    [ -f "$_daemon_token_file" ] && tr -d '[:space:]' < "$_daemon_token_file" 2>/dev/null
+    return 0
+}
+
+# POST a lifecycle route on the LOCAL daemon with _daemon_credential's
+# credential (an Authorization header in curl's config, never argv or the
+# query). Prints the body; returns curl's status.
 _daemon_local_post() {
     local path="$1" token="" _K2_CFG=""
-    [ -f "$_daemon_token_file" ] && token=$(tr -d '[:space:]' < "$_daemon_token_file" 2>/dev/null)
+    token="$(_daemon_credential)"
     if [ -z "$token" ]; then
         echo "no owner token at $_daemon_token_file" >&2
         return 1
@@ -8138,10 +8152,14 @@ cmd_daemon_restart() {
         # The owner token goes over plain http only to this computer (a
         # --host with no scheme is plain http too: curl guesses it).
         _k2_refuse_plain_http "$host" || exit 2
-        # Default the owner token from ~/.k2/daemon.token when --token
-        # is omitted (works when targeting the local daemon's own base URL).
+        # With no --token: an agent's session sends its passport (never
+        # daemon.token); a plain owner shell defaults the owner token from
+        # ~/.k2/daemon.token (works when targeting the local daemon's own
+        # base URL).
         if [ -z "$token" ]; then
-            if [ -f "$_daemon_token_file" ] && [ -s "$_daemon_token_file" ]; then
+            if [ -n "${SCOPED_TOKEN:-}" ]; then
+                token="$SCOPED_TOKEN"
+            elif [ -f "$_daemon_token_file" ] && [ -s "$_daemon_token_file" ]; then
                 token=$(cat "$_daemon_token_file" 2>/dev/null | tr -d '[:space:]')
             fi
         fi

@@ -26,7 +26,8 @@
 # daemon); ds_calls leaves those lines out.
 #
 # A python stub daemon on a free loopback port records every request in
-# $DS_REQS ("METHOD path body") and answers $DS_WORK/reply (default
+# $DS_REQS ("METHOD path body"), its Authorization header in $DS_AUTH (one
+# line a request, empty for none), and answers $DS_WORK/reply (default
 # {"ok":true}).
 #
 # Use:
@@ -36,6 +37,7 @@
 #   ds_run <words...>           runs `k2 daemon <words...>`; OUT ERR RC
 #   DS_STDIN=<text> ds_run ...  the same with that text on stdin
 #   DS_NOCONN=1 ds_run ...      the same with no port or token given
+#   DS_CONN="K=V ..." ds_run    the same with exactly these settings given
 #   ds_calls                    the service calls the row made, one a line
 #   ok / bad / eq               the counters
 
@@ -75,11 +77,13 @@ ds_setup() {
     DS_SYS="$DS_WORK/sys"
     DS_CALLS="$DS_WORK/calls.log"
     DS_REQS="$DS_WORK/requests.log"
+    DS_AUTH="$DS_WORK/auth.log"
     DS_HOME="$DS_WORK/home"
     DS_K2HOME="$DS_HOME/.k2"
     mkdir -p "$DS_SVC/state" "$DS_SYS" "$DS_K2HOME" "$DS_WORK/tmp"
     : >"$DS_CALLS"
     : >"$DS_REQS"
+    : >"$DS_AUTH"
 
     local S="$DS_SVC" L="$DS_CALLS" log
     log="{ printf '%s' \"\${0##*/}\"; for a in \"\$@\"; do printf ' %s' \"\$a\"; done; printf '\\n'; } >> '$L'"
@@ -161,6 +165,8 @@ class H(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         with open(work + "/requests.log", "a") as f:
             f.write("%s %s %s\n" % (self.command, path, body))
+        with open(work + "/auth.log", "a") as f:
+            f.write("%s\n" % (self.headers.get("Authorization") or ""))
         try:
             out = open(work + "/reply", "rb").read()
         except FileNotFoundError:
@@ -223,6 +229,7 @@ ds_reset() {
     printf '%s\n' "$DS_TOKEN" >"$DS_K2HOME/daemon.token"
     : >"$DS_CALLS"
     : >"$DS_REQS"
+    : >"$DS_AUTH"
 }
 
 # ds_unit <user|system> <active|inactive|failed> <enabled|disabled> [name]
@@ -248,6 +255,11 @@ ds_run() {
     # DS_NOCONN=1: no port or token in the environment (and, when the row
     # took the files away, none on disk): no connection to K2 at all.
     [ "${DS_NOCONN:-0}" = 1 ] && conn=()
+    # DS_CONN="K=V ...": exactly these settings (no spaces in a value).
+    if [ -n "${DS_CONN+x}" ]; then
+        conn=()
+        [ -z "$DS_CONN" ] || read -r -a conn <<<"$DS_CONN"
+    fi
     set +e
     # ${conn[@]+...}: an empty array under set -u on bash 3.2.
     OUT="$(env -i HOME="$DS_HOME" PATH="$DS_PATH" TMPDIR="$DS_WORK/tmp" LC_ALL=C ${conn[@]+"${conn[@]}"} \

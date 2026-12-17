@@ -598,8 +598,9 @@ type Seen = (
 /// Runs `c` on the shell, the binary, and (`native`) the binary with no
 /// `python3`, each on its own stub, and compares them. `want` is the
 /// service calls the row must make. `native`: the binary answers the
-/// line itself (else it hands it to the shell).
-fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
+/// line itself (else it hands it to the shell). The shell's side comes
+/// back (the binary's is the same).
+fn check(r: &Rig, c: &Case, want: &[&str], native: bool) -> Seen {
     let mask = |side: Side, t: &str| t.replace(&r.stub_of(side).port.to_string(), "{port}");
     let bash_case = side_case(r, c, true);
     r.prepare(Side::Bash, &bash_case);
@@ -651,6 +652,7 @@ fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
         settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
     }
+    bash
 }
 
 fn with_stdin(c: Case, input: &'static [u8]) -> Case {
@@ -1691,6 +1693,145 @@ fn daemon_verbs_keep_the_gates() {
     ];
     for c in rows {
         check(&r, &c, &[], true);
+    }
+}
+
+/// An agent's session (a passport, with or without the cell socket) whose
+/// owner token is readable on disk: the lifecycle verbs that ask the
+/// daemon (`restart --sessions`, `stop` and `restart` with no systemd
+/// unit, `restart --host` and its `--wait`) send the passport, never the
+/// owner token from `daemon.token` or `heartbeat.token`. The daemon's
+/// route policy decides; a refusal is the passport's answer.
+#[test]
+fn daemon_lifecycle_in_an_agent_session_sends_the_passport_never_the_owner_token() {
+    let r = rig("agent");
+    let ready = ok(r#"{"phase":"ready","version":"9.9.9"}"#);
+    let in_session = |c: Case, sock: bool| Case {
+        env: if sock {
+            with_passport(&[("K2_HOOK_SOCK", "{sock}")])
+        } else {
+            with_passport(&[])
+        },
+        ..c
+    };
+    let rows: Vec<(Case, Vec<&str>)> = vec![
+        (
+            in_session(
+                case(
+                    "agent: restart --sessions",
+                    &["restart", "--sessions"],
+                    &[],
+                    vec![ok(r#"{"restarting":true,"endAgents":true}"#)],
+                    user_unit,
+                    0,
+                    1,
+                ),
+                true,
+            ),
+            vec![],
+        ),
+        (
+            in_session(
+                case(
+                    "agent, no cell socket: restart --sessions",
+                    &["restart", "--sessions"],
+                    &[],
+                    vec![ok(r#"{"restarting":true,"endAgents":true}"#)],
+                    user_unit,
+                    0,
+                    1,
+                ),
+                false,
+            ),
+            vec![],
+        ),
+        (
+            in_session(
+                case(
+                    "agent: restart --sessions refused",
+                    &["restart", "--sessions"],
+                    &[],
+                    vec![Reply::Answer(403, r#"{"error":"owner_only"}"#.into())],
+                    user_unit,
+                    1,
+                    1,
+                ),
+                true,
+            ),
+            vec![],
+        ),
+        (
+            in_session(
+                case(
+                    "agent: stop, no unit",
+                    &["stop"],
+                    &[],
+                    vec![ok(r#"{"stopping":true}"#)],
+                    base,
+                    0,
+                    1,
+                ),
+                true,
+            ),
+            NO_UNIT.to_vec(),
+        ),
+        (
+            in_session(
+                case(
+                    "agent: restart, no unit",
+                    &["restart"],
+                    &[],
+                    vec![ok(r#"{"restarting":true}"#)],
+                    base,
+                    0,
+                    1,
+                ),
+                true,
+            ),
+            NO_UNIT.to_vec(),
+        ),
+        (
+            in_session(
+                case(
+                    "agent: restart --host --wait",
+                    &["restart", "--host", "http://127.0.0.1:{port}", "--wait"],
+                    &[],
+                    vec![ok(r#"{"restarting":true}"#), ready],
+                    base,
+                    0,
+                    2,
+                ),
+                true,
+            ),
+            vec![],
+        ),
+    ];
+    let bearer = format!("Authorization: Bearer {PASSPORT}");
+    for (c, want) in rows {
+        let seen = check(&r, &c, &want, true);
+        let sent = &seen.3;
+        assert_eq!(sent.len(), c.requests, "{}: requests", c.name);
+        for req in sent {
+            for owner in [DAEMON_TOKEN, OWNER] {
+                assert!(
+                    !req.contains(owner),
+                    "{}: the owner token went out in an agent's session:\n{req}",
+                    c.name
+                );
+            }
+            assert!(
+                req.lines().any(|l| l == bearer),
+                "{}: the request does not carry the session's passport:\n{req}",
+                c.name
+            );
+        }
+        for out in [&seen.1, &seen.2] {
+            assert!(
+                !out.contains(DAEMON_TOKEN) && !out.contains(OWNER),
+                "{}: an owner token printed:\n{out}",
+                c.name
+            );
+        }
     }
 }
 

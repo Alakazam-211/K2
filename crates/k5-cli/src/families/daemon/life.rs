@@ -12,8 +12,9 @@
 //!
 //! Calls to the daemon are `_k2_curl`'s, made by the shared client:
 //!
-//! - `_daemon_local_post`: a POST with no data, the owner token from
-//!   `daemon.token` as Bearer, connect 5 s, at most 30 s; only whether
+//! - `_daemon_local_post`: a POST with no data, connect 5 s, at most
+//!   30 s, with [`credential`] as Bearer: an agent session's passport,
+//!   else the owner token from `daemon.token`; only whether
 //!   the answer holds the word the shell's `grep -q` looks for counts
 //!   ([`local_post`]). With no token there, nothing is sent.
 //! - `_daemon_wait_ready` (`--wait`): two seconds, then up to 30 GETs of
@@ -25,7 +26,8 @@
 //!   `$TOKEN` (connect 3 s, at most 5 s). Then what the shell's Python
 //!   prints of them.
 //! - `restart --host <url>`: the POST to that server, with the token read
-//!   from stdin (`--token-stdin`), given (`--token`) or in `daemon.token`.
+//!   from stdin (`--token-stdin`), given (`--token`), else the session's
+//!   passport, else (no passport) the one in `daemon.token`.
 //!   The token is only ever a header: never in argv, a URL, a log line or
 //!   a child's environment.
 //!
@@ -378,9 +380,21 @@ fn base_url(s: &Settings) -> String {
     crate::transport::remote::daemon_base(&s.host, s.port_text.as_deref().unwrap_or_default())
 }
 
+/// `_daemon_credential`: the credential the lifecycle verbs send. In an
+/// agent's session (a passport: `K5_HOOK_TOKEN` / `K2_HOOK_TOKEN`, the
+/// shell's `$SCOPED_TOKEN`) it is that passport, and `daemon.token` is
+/// never read: the daemon's route policy decides what the agent may do.
+/// Only a plain owner shell (no passport) uses the owner token on disk.
+fn credential(s: &Settings, client: &Client) -> String {
+    match client.passport() {
+        Some(p) => p.as_str().to_string(),
+        None => token_in(&s.home.join("daemon.token")),
+    }
+}
+
 /// `_daemon_local_post <path> 2>/dev/null | grep -q <want>`.
 fn local_post(s: &Settings, client: &mut Client, path: &str, want: &str) -> bool {
-    let token = token_in(&s.home.join("daemon.token"));
+    let token = credential(s, client);
     if token.is_empty() {
         return false;
     }
@@ -813,8 +827,14 @@ fn restart_remote(s: &Settings, client: &mut Client, r: &Restart, mut token: Str
         return Exit::Usage;
     }
     let token_file = s.home.join("daemon.token");
-    if token.is_empty() && super::token_present(&s.home) {
-        token = token_in(&token_file);
+    // With no `--token`: an agent's session sends its passport (never
+    // `daemon.token`); a plain owner shell the owner token on disk.
+    if token.is_empty() {
+        if let Some(p) = client.passport() {
+            token = p.as_str().to_string();
+        } else if super::token_present(&s.home) {
+            token = token_in(&token_file);
+        }
     }
     if token.is_empty() {
         out::stderr_line(&format!(

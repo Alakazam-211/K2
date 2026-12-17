@@ -30,6 +30,24 @@
 //!    (to a temporary name in the same folder, then renamed) and runs
 //!    from there.
 //!
+//! When the system refuses the K2 home's cache (a fenced agent session:
+//! its fence keeps `~/.k2` closed, so the folder can't be made or the
+//! file written, EACCES or EPERM; a read-only file system; or no K2 home
+//! can be found), the hand-off never fails for it
+//! ([`refused_by_system`]; a file where the cache folder goes is still
+//! the one-line error):
+//!
+//! 4. The same cache in the session's own temporary folder,
+//!    `$TMPDIR/k5-cli/` ([`TMP_CACHE_DIR`]), when `TMPDIR` is an absolute
+//!    path: a fence gives each session a private one it may write.
+//! 5. Otherwise, on Unix, no file at all: the packed copy, checked, is fed
+//!    to bash through a pipe ([`in_memory`]), and bash runs `/dev/fd/N`,
+//!    the pipe's reading end, with the same arguments, stdin and
+//!    environment. A fence can't close a pipe. It is slower (bash reads
+//!    a script it can't seek a byte at a time: about 2 s for the whole
+//!    CLI), so it is only the last resort. The fence is never loosened
+//!    for any of this.
+//!
 //! The check is BLAKE3 ([`embedded::SCRIPT_BLAKE3`], from `build.rs`):
 //! the whole file, every run. Nothing outside the binary reads that
 //! digest or the cache file's name.
@@ -408,6 +426,146 @@ pub fn script(
     cached(packed, &cache_dir(&home))
 }
 
+/// The cache folder's name in the session's temporary folder, the
+/// second place the copy may be kept ([`script_somewhere`]).
+pub const TMP_CACHE_DIR: &str = "k5-cli";
+
+/// `TMPDIR`, when it is an absolute path: where a fenced session may
+/// write (the agent fence gives each session a private one).
+pub fn tmp_dir_here() -> Option<PathBuf> {
+    std::env::var_os("TMPDIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+/// Whether the K2 home's cache failed because the system refuses it (no
+/// K2 home, or permission denied or a read-only file system: a fenced
+/// session's `~/.k2` answers EACCES, macOS's sandbox EPERM), so the copy
+/// may run from somewhere else. Anything else stays the error it is: a
+/// file where the cache folder goes, or a copy that doesn't read back as
+/// written, is a broken or tampered home, said in one line.
+pub fn refused_by_system(e: &FrontError) -> bool {
+    match e {
+        FrontError::Home(_) => true,
+        FrontError::Cache { err, .. } => matches!(
+            err.kind(),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+        ),
+        _ => false,
+    }
+}
+
+/// [`script`], and when the system refuses the K2 home's cache
+/// ([`refused_by_system`]) the cache in `tmp_dir`'s [`TMP_CACHE_DIR`],
+/// then (Unix) the copy fed to bash from memory ([`in_memory`]). Only when
+/// none of them can be had is it the first error. Any other error is
+/// returned as it is.
+pub fn script_somewhere(
+    packed: &Packed<'_>,
+    bundled: Option<&Path>,
+    k2_home: impl FnOnce() -> Result<PathBuf, HomeError>,
+    tmp_dir: impl FnOnce() -> Option<PathBuf>,
+) -> Result<Script, FrontError> {
+    let first = match script(packed, bundled, k2_home) {
+        Ok(s) => return Ok(s),
+        Err(e) if refused_by_system(&e) => e,
+        Err(e) => return Err(e),
+    };
+    trace::mark("home cache refused");
+    if let Some(tmp) = tmp_dir().filter(|t| t.is_absolute()) {
+        if let Ok(s) = cached(packed, &tmp.join(TMP_CACHE_DIR)) {
+            trace::mark("tmp cache");
+            return Ok(s);
+        }
+    }
+    #[cfg(unix)]
+    {
+        match in_memory(packed) {
+            Ok(s) => {
+                trace::mark("in memory");
+                Ok(s)
+            }
+            Err(e @ FrontError::Packed(_)) => Err(e),
+            Err(_) => Err(first),
+        }
+    }
+    #[cfg(not(unix))]
+    Err(first)
+}
+
+/// The packed copy, unpacked and checked against its BLAKE3, as a file
+/// bash reads with no file on disk: the reading end of a pipe (close on
+/// exec, as every descriptor the front opens; [`inheritable_copy`] makes
+/// bash's). A writer process forked here feeds it the whole script and
+/// exits; it holds nothing else open of the caller's (stdin, stdout and
+/// stderr are closed in it), and when bash stops reading early the
+/// writer's next write fails and it exits. The path is `/dev/fd/<N>` of
+/// the front's own descriptor, for messages only.
+#[cfg(unix)]
+pub fn in_memory(packed: &Packed<'_>) -> Result<Script, FrontError> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let bytes = packed.unpack()?;
+    let fail = |err: io::Error| FrontError::Cache {
+        path: PathBuf::from("a pipe"),
+        err,
+    };
+    let mut fds: [libc::c_int; 2] = [0; 2];
+    // SAFETY: pipe() fills the two-int array it is given.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(fail(io::Error::last_os_error()));
+    }
+    // SAFETY: both were just made by pipe() and nothing else owns them.
+    let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    for fd in [read.as_raw_fd(), write.as_raw_fd()] {
+        // SAFETY: F_SETFD on a descriptor held open above; integers only.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            return Err(fail(io::Error::last_os_error()));
+        }
+    }
+    // SAFETY: the child calls only close, write and _exit (all
+    // async-signal-safe) on memory allocated before the fork, so it is
+    // sound even when the front has other threads.
+    let pid = unsafe { libc::fork() };
+    if pid < 0 {
+        return Err(fail(io::Error::last_os_error()));
+    }
+    if pid == 0 {
+        // The writer. A reader gone early ends it: SIGPIPE, or EPIPE
+        // where SIGPIPE is ignored (then it exits here).
+        // SAFETY: plain descriptor calls on integers this process holds,
+        // and a write from a live slice; `_exit` never returns.
+        unsafe {
+            libc::close(read.as_raw_fd());
+            for fd in 0..3 {
+                libc::close(fd);
+            }
+            let w = write.as_raw_fd();
+            let mut at = 0usize;
+            while at < bytes.len() {
+                let n = libc::write(w, bytes[at..].as_ptr().cast(), bytes.len() - at);
+                if n < 0 {
+                    if io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                        continue;
+                    }
+                    libc::_exit(1);
+                }
+                at += n.unsigned_abs();
+            }
+            libc::_exit(0);
+        }
+    }
+    // The front keeps only the reading end: bash sees the end of the
+    // script when the writer is done.
+    drop(write);
+    drop(bytes);
+    trace::mark("fork the pipe's writer");
+    let path = PathBuf::from(format!("/dev/fd/{}", read.as_raw_fd()));
+    Ok(Script {
+        path,
+        file: fs::File::from(read),
+    })
+}
+
 /// The cache copy in `dir`, made private first, open. A plain file whose
 /// BLAKE3 is this build's is kept; anything else (missing, changed, a
 /// link, a folder) is replaced from the packed copy, which is checked
@@ -733,7 +891,8 @@ pub struct Ready {
 /// [`FrontError::NoShellCli`] at once, and nothing else is asked), Python
 /// 3 (`python`), the bash (`bash`), this executable (`exe`, for the
 /// bundled copy and the script folder), then the copy to run, from the
-/// bundle or the cache under the K2 home (`k2_home`).
+/// bundle or the cache under the K2 home (`k2_home`), or when that can't
+/// be had the session's temporary folder or memory ([`script_somewhere`]).
 pub fn prepare(
     packed: Option<Packed<'_>>,
     args: &[OsString],
@@ -754,7 +913,7 @@ pub fn prepare(
     let exe = exe();
     let bundled = exe.as_deref().and_then(bundled_place);
     trace::mark("exe and bundled place");
-    let script = script(&packed, bundled.as_deref(), k2_home)?;
+    let script = script_somewhere(&packed, bundled.as_deref(), k2_home, tmp_dir_here)?;
     let dir = exe.as_deref().and_then(script_dir_for);
     trace::mark("script dir");
     Ok(Ready { bash, script, dir })
@@ -1701,5 +1860,151 @@ mod tests {
             "{out:?}"
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A K2 home the system refuses to write in, as a fence refuses a
+    /// session's `~/.k2` (EACCES): a folder with no write bit (compute
+    /// jobs and the Macs run tests as a plain user, which this needs).
+    #[cfg(unix)]
+    fn refused_home(tag: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let home = scratch(tag);
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o500)).unwrap();
+        home
+    }
+
+    #[cfg(unix)]
+    fn remove_refused(home: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Runs `script` as the front hands it to bash (`/dev/fd/N` of an
+    /// inherited copy) with `args` and `input` on stdin; its output.
+    #[cfg(unix)]
+    fn run_as_front(script: &Script, args: &[&str], input: &[u8]) -> std::process::Output {
+        use std::process::Stdio;
+        let fd = inheritable_copy(&script.file).unwrap();
+        let mut child = Command::new(find_unix_bash(cfg!(target_os = "macos"), |p| p.is_file()).unwrap())
+            .arg(dev_fd(&fd))
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(fd);
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    /// The script the unwritable-cache rows run: its arguments, a line of
+    /// its stdin, then its own exit code, 7. `pad` bytes of comment first,
+    /// so a copy larger than a pipe holds must be fed in full.
+    #[cfg(unix)]
+    fn exit7_script(pad: usize) -> Vec<u8> {
+        let mut s = b"#!/bin/bash\n".to_vec();
+        for _ in 0..pad / 64 {
+            s.extend_from_slice(b"# ............................................................\n");
+        }
+        s.extend_from_slice(b"printf '%s|%s\\n' \"$1\" \"$2\"\nIFS= read -r line\necho \"in:$line\"\nexit 7\n");
+        s
+    }
+
+    /// The K2 home's cache can't be written (a fenced agent session's
+    /// `~/.k2`): the command still runs, from the cache in the session's
+    /// temporary folder, private and runnable, and exits with the
+    /// script's own code; its arguments and stdin arrive as they came.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_home_cache_runs_from_the_temporary_folder() {
+        let home = refused_home("refused-tmp");
+        let tmp = scratch("tmpdir");
+        let f = Fixture::new(&exit7_script(0));
+        let err = script(&f.packed(), None, || Ok(home.clone())).expect_err("the home cache is refused");
+        assert!(
+            matches!(&err, FrontError::Cache { err, .. } if err.kind() == io::ErrorKind::PermissionDenied),
+            "{err:?} (run as a plain user, never root)"
+        );
+        assert!(refused_by_system(&err));
+        let got = script_somewhere(&f.packed(), None, || Ok(home.clone()), || Some(tmp.clone()))
+            .expect("runs from the temporary folder");
+        let dir = tmp.join(TMP_CACHE_DIR);
+        assert_eq!(got.path, dir.join(f.packed().cache_name()));
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&got.path), 0o755);
+        let out = run_as_front(&got, &["a b", ""], b"hello\n");
+        assert_eq!(out.status.code(), Some(7), "{out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "a b|\nin:hello\n");
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0, "nothing was made in the home");
+        remove_refused(&home);
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    /// No cache anywhere (the K2 home refused, and no usable `TMPDIR`: none,
+    /// a relative one, or one where the cache folder can't be made): the
+    /// command still runs, fed to bash from memory through a pipe, never
+    /// failing; the script's own exit code, arguments and stdin come
+    /// through, and nothing is written. A copy larger than a pipe holds
+    /// (1 MiB) is fed whole.
+    #[cfg(unix)]
+    #[test]
+    fn with_no_writable_cache_the_script_runs_from_memory() {
+        let home = refused_home("refused-mem");
+        let blocked_tmp = scratch("tmp-blocked");
+        fs::write(blocked_tmp.join(TMP_CACHE_DIR), b"").unwrap();
+        for (pad, tmp) in [
+            (0, None),
+            (0, Some(PathBuf::from("relative/tmp"))),
+            (1 << 20, Some(blocked_tmp.clone())),
+        ] {
+            let f = Fixture::new(&exit7_script(pad));
+            let got = script_somewhere(&f.packed(), None, || Ok(home.clone()), || tmp.clone())
+                .unwrap_or_else(|e| panic!("pad {pad}, tmp {tmp:?}: {e:?}"));
+            assert!(got.path.starts_with("/dev/fd/"), "{:?}", got.path);
+            assert!(!got.file.metadata().unwrap().is_file(), "a pipe, no file");
+            let out = run_as_front(&got, &["x y", "z"], b"stdin line\nmore\n");
+            assert_eq!(out.status.code(), Some(7), "pad {pad}: {out:?}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "x y|z\nin:stdin line\n", "pad {pad}");
+        }
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+        assert!(fs::symlink_metadata(blocked_tmp.join(TMP_CACHE_DIR)).unwrap().is_file());
+        assert!(!Path::new("relative").exists(), "a relative TMPDIR is never used");
+        remove_refused(&home);
+        fs::remove_dir_all(&blocked_tmp).unwrap();
+    }
+
+    /// No K2 home at all runs from memory too. A file where the cache
+    /// folder goes (a broken or tampered home, not a refusal) stays the
+    /// one-line error, and so does a broken build's copy: neither runs
+    /// from anywhere.
+    #[cfg(unix)]
+    #[test]
+    fn no_home_runs_from_memory_and_a_blocked_home_or_broken_copy_never_runs() {
+        let f = Fixture::new(&exit7_script(0));
+        let got = script_somewhere(&f.packed(), None, || Err(HomeError::NoUserHome), || None)
+            .expect("from memory");
+        let out = run_as_front(&got, &["p", "q"], b"s\n");
+        assert_eq!(out.status.code(), Some(7), "{out:?}");
+        let blocked = scratch("blocked-file");
+        fs::write(blocked.join("run"), b"").unwrap();
+        let tmp = scratch("tmp-unused");
+        let err = script_somewhere(&f.packed(), None, || Ok(blocked.clone()), || Some(tmp.clone()))
+            .expect_err("a file in the way is an error");
+        assert!(matches!(err, FrontError::Cache { .. }), "{err:?}");
+        assert!(!refused_by_system(&err));
+        assert!(!tmp.join(TMP_CACHE_DIR).exists(), "no fallback for a blocked home");
+        let refused = refused_home("refused-bad");
+        let bad = Packed {
+            gz: &f.gz,
+            blake3: "0000000000000000000000000000000000000000000000000000000000000000",
+        };
+        let err = script_somewhere(&bad, None, || Ok(refused.clone()), || None).expect_err("broken");
+        assert!(matches!(err, FrontError::Packed(_)), "{err:?}");
+        remove_refused(&refused);
+        fs::remove_dir_all(&blocked).unwrap();
+        fs::remove_dir_all(&tmp).unwrap();
     }
 }

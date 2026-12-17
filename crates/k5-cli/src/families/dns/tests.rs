@@ -1,5 +1,5 @@
 use super::*;
-use k2_client::brand::{LOGIN_NAME, PRODUCT_NAME};
+use k2_client::brand::LOGIN_NAME;
 
 fn source(file: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

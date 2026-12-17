@@ -10,7 +10,7 @@ use crate::families::voice::sew::{self, Field};
 use crate::families::{raised, Shown};
 use crate::out;
 use crate::prompt::{self, AtEof, Echo};
-use k2_client::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
+use k2_client::brand::{CLI_NAME, LOGIN_NAME};
 
 /// A media verb and its flags.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

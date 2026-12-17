@@ -22,7 +22,7 @@ fn ob() -> Shell<'static> {
     for line in ["product = \"Brightwater Desk\"", "login = \"O'Brien Account\"", "name = \"bw\"", "bundle_id = \"invalid.example.brightwater.desk\"", "label = \"box.brightwater.example.invalid\""] {
         assert!(file.lines().any(|l| l == line), "the test brand's file says {line}");
     }
-    Shell { product: "Brightwater Desk", cli: "bw", prefix: "invalid.example.brightwater.desk", zone: "box.brightwater.example.invalid", login: LOGIN }
+    Shell { product: "Brightwater Desk", cli: "bw", prefix: "invalid.example.brightwater.desk", zone: "box.brightwater.example.invalid", k5_cli_default: false, login: LOGIN }
 }
 
 fn bash(args: &[&str], script: &[u8]) -> std::process::Output {

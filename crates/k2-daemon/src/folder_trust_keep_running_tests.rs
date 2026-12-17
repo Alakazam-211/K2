@@ -261,3 +261,17 @@ async fn a_session_started_after_boot_stops_when_its_folder_becomes_held() {
     assert!(crate::v2_session_map::lookup_by_agent_name(&started_here.0).is_none(), "stopped when the folder became held");
     end(&[&started_here]);
 }
+
+/// The status's line agrees with its count.
+#[test]
+fn the_kept_running_note_agrees_with_its_count() {
+    let p = k2_core::brand::PRODUCT_NAME;
+    assert_eq!(
+        kept_running_note(1),
+        format!("1 session that was running before {p} started keeps running here until you decide; Don't trust stops it.")
+    );
+    assert_eq!(
+        kept_running_note(2),
+        format!("2 sessions that were running before {p} started keep running here until you decide; Don't trust stops them.")
+    );
+}

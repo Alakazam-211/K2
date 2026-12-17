@@ -1247,12 +1247,18 @@ fn status_json(id: &str, s: &gate::StatusView) -> J {
     let kept = kept_running_in(&s.scope);
     if kept > 0 {
         v["kept_running"] = json!(kept);
-        v["kept_running_note"] = json!(format!(
-            "{kept} session{} that were running before {PRODUCT_NAME} started keep running here until you decide; Don't trust stops them.",
-            if kept == 1 { "" } else { "s" }
-        ));
+        v["kept_running_note"] = json!(kept_running_note(kept));
     }
     v
+}
+
+/// The status's line for sessions kept running while the folder waits.
+pub(crate) fn kept_running_note(kept: usize) -> String {
+    if kept == 1 {
+        format!("1 session that was running before {PRODUCT_NAME} started keeps running here until you decide; Don't trust stops it.")
+    } else {
+        format!("{kept} sessions that were running before {PRODUCT_NAME} started keep running here until you decide; Don't trust stops them.")
+    }
 }
 
 fn status_route(params: &HashMap<String, String>, body: &[u8], session_author: &str) -> CliResponse {

@@ -253,6 +253,10 @@ pub struct SpawnRequest {
     /// every host-curated door (`/v1/sandboxes`).
     #[serde(skip)]
     pub owner_env: HashMap<String, String>,
+    /// Who sent `env`, when a person's client did: `owner` or
+    /// `login:<name>` ([`crate::secret_env_gate::start`]). `#[serde(skip)]`.
+    #[serde(skip)]
+    pub opener: Option<String>,
     /// Review fix 2: every non-owner value in `env` is data, never a
     /// `k2v://` reference (a `/v1` caller's prompt, host-curated `/v1`
     /// env). `#[serde(skip)]`; set by the `/v1` doors only.
@@ -812,6 +816,7 @@ fn spawn_from_body(
         if owner_set_env {
             req.owner_env = req.env.clone().unwrap_or_default();
         }
+        req.opener = opener.clone();
         req.opened_by_person = opened_by_person;
         req.opened_by_member = opened_by_person && member_login.is_some();
         req.member_login = if opened_by_person { member_login.clone() } else { None };
@@ -824,7 +829,7 @@ fn spawn_from_body(
     if opened_by_person && !(req.sandbox == Some(true) && !can_sandbox()) {
         if let Some(project_id) = project_id_for_cwd(&req.cwd) {
             if crate::client_label::is_client_label(&req.agent_name, &project_id) {
-                let created_by = opener.unwrap_or_else(|| "owner".to_string());
+                let created_by = opener.clone().unwrap_or_else(|| "owner".to_string());
                 let fresh = || parse().unwrap_or_else(|_| unreachable!("the same body parsed once already"));
                 if let Some(out) = spawn_plain_label(&project_id, &created_by, &fresh) {
                     return out;
@@ -1647,6 +1652,13 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     // The workspace this session's passport names: one value, for the
     // passport and everything below that asks whose session this is.
     let workspace_uuid = scoped_principal_workspace(&req.agent_name, &req.cwd);
+    // A vault secret this client's environment names: the Owner's, a saved
+    // preset's, or one the workspace has a grant for.
+    if let Some(refused) = req.opener.as_deref().filter(|_| req.opened_by_person && !req.opened_by_member).and_then(|o| {
+        crate::secret_env_gate::start(Some(o), &workspace_uuid, req.command.as_deref(), req.args.as_deref().unwrap_or(&[]), req.env.as_ref().unwrap_or(&HashMap::new()))
+    }) {
+        return HandlerResult { status: refused.status, body: refused.body };
+    }
     // The part of the environment a person set (R8): the request's owner
     // part plus the canonical preset's env (an Owner/Admin row), the latter
     // only when a person chose the preset
@@ -2697,6 +2709,7 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
         attach_only: false,
         reuse_only: false,
         owner_env: HashMap::new(),
+        opener: None,
         env_refs_are_data: false,
         audit_via: None,
         opened_by_person: false,

@@ -549,6 +549,7 @@ pub(crate) fn resolve_host_spawn(
         attach_only: false,
         reuse_only: false,
         owner_env,
+        opener: None,
         // Everything else is K2-staged (credentials, identity): data, never
         // a reference (R8 review fix 2).
         env_refs_are_data: true,

@@ -216,6 +216,7 @@ pub(crate) fn resolve_spawn(
         // Host-curated cell env: nothing in it is owner-set, and nothing in
         // it is a reference: the caller's prompt is data (R8 review fix 2).
         owner_env: HashMap::new(),
+        opener: None,
         env_refs_are_data: true,
         audit_via: Some(format!("v1:{}", sanitize_id(&principal.display_id()))),
         opened_by_person: false,
@@ -904,6 +905,7 @@ pub(crate) fn resolve_workspace_mirror_with_argv(
         // Host-curated cell env: nothing in it is owner-set, and nothing in
         // it is a reference: the caller's prompt is data (R8 review fix 2).
         owner_env: HashMap::new(),
+        opener: None,
         env_refs_are_data: true,
         audit_via: Some(format!("v1:{}", sanitize_id(&principal.display_id()))),
         opened_by_person: false,

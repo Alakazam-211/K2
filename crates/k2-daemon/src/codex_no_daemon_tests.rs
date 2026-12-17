@@ -395,6 +395,7 @@ async fn host_session_codex_execs_with_no_daemon() {
         attach_only: false,
         reuse_only: false,
         owner_env: Default::default(),
+        opener: None,
         env_refs_are_data: false,
         audit_via: None,
         opened_by_person: false,

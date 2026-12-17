@@ -800,9 +800,24 @@ pub fn handle_presets_reorder(body: &[u8]) -> CliResponse {
     unit_ok(dops::presets_reorder(&b.ids))
 }
 
-/// A preset write by `opener` (`owner` or `login:<name>`), and its line in
-/// the Access Audit.
+/// What a preset create or update saves, parsed as its handler parses it. A
+/// body the handler refuses saves nothing.
+fn preset_write(path: &str, body: &[u8]) -> Option<crate::secret_env_gate::PresetWrite> {
+    let (id, command, env) = match path {
+        "/cli/presets/create" => parse_body::<PresetsCreateBody>(body).ok().map(|b| (None, Some(b.command), b.env))?,
+        "/cli/presets/update" => parse_body::<PresetsUpdateBody>(body).ok().map(|b| (Some(b.id), b.command, b.env))?,
+        _ => return None,
+    };
+    Some(crate::secret_env_gate::PresetWrite { id, command, env })
+}
+
+/// A preset write by `opener` (`owner` or `login:<name>`): who may name a
+/// vault secret in one ([`crate::secret_env_gate`]), the write, and its line
+/// in the Access Audit.
 pub fn dispatch_preset_write(path: &str, body: &[u8], opener: Option<&str>) -> CliResponse {
+    if let Some(r) = preset_write(path, body).and_then(|w| crate::secret_env_gate::preset_save(opener, &w)) {
+        return r;
+    }
     let result = dispatch_unit4_post(path, body);
     if result.status.starts_with("200") {
         audit_preset_change(path, body, &result.body, opener);

@@ -370,6 +370,43 @@ mod tests {
         });
     }
 
+    /// A box paired under its full name (`alice.k2.dev`) with no names list
+    /// yet: the zone its bare peers mean is its own name's (k2.dev), never
+    /// the build's. When the k2.dev list arrives nothing moves, so a bare
+    /// peer `bob` is never written as `bob.k5.dev` (Astra, M3 at
+    /// 2bc1625143).
+    #[test]
+    fn a_full_local_name_with_no_list_settles_its_own_zone_for_bare_peers() {
+        if !crate::brand::IS_OURS {
+            return;
+        }
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            crate::tunnel::config::save(&crate::tunnel::config::TunnelConfig {
+                subdomain: "alice.k2.dev".into(),
+                token: "k2c_paired".into(),
+                ..Default::default()
+            })
+            .expect("seed tunnel.json");
+            let mut s = PeerStore::default();
+            let bob = add(&mut s, "bob", "");
+            s.save().expect("seed peers");
+            let first = settle_now().expect("the first settle");
+            // The list arrives: this box's names are under k2.dev.
+            let second = {
+                let _list = crate::federation::dial::hold_k2_dev_names_for_test();
+                settle_now().expect("the settle with the list")
+            };
+            let saved = PeerStore::load().expect("peers").get(&bob).expect("bob").subdomain.clone();
+            assert_ne!(saved, "bob.k5.dev", "bob qualified with the build's zone, not the box's own (k2.dev): {first:?}, then {second:?}");
+            assert_eq!(saved, "bob", "a bare peer stays bare while the zone it means is unchanged");
+            assert_eq!(first, Settled::Recorded("k2.dev".into()), "the zone of the box's own full name");
+            assert_eq!(second, Settled::Unchanged);
+            assert_eq!(std::fs::read_to_string(marker_path()).expect("marker").trim(), "k2.dev");
+            crate::tunnel::names::reset_for_test();
+        });
+    }
+
     /// The marker is written through a unique temp file, 0600, and leaves
     /// no temp file behind.
     #[test]

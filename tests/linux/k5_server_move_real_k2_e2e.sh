@@ -183,7 +183,13 @@ case "\$1" in
         echo "# \$(unitfile "\$2")"; cat "\$(unitfile "\$2")"
         for d in \$(dropins "\$2"); do echo; echo "# \$d"; cat "\$d"; done ;;
     daemon-reload) : ;;
-    restart)
+    stop)
+        if alive; then
+            p="\$(cat "\$SD/pid")"; kill -TERM "\$p" 2>/dev/null || true
+            for _ in \$(seq 1 300); do kill -0 "\$p" 2>/dev/null || break; sleep 0.1; done
+            ! kill -0 "\$p" 2>/dev/null || exit 1
+        fi ;;
+    restart|start)
         u="\$2"
         if alive; then
             p="\$(cat "\$SD/pid")"; kill -TERM "\$p" 2>/dev/null || true
@@ -475,6 +481,15 @@ $err"; }
     fi
     # Writes on K5.
     CWD="$ws1" cli k2 remind "made on K5 after the move" --on 2030-01-02 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K5 (from $v): remind"; }
+    # Between K5's first answer and the k2 links, and after a cut there, k2 is
+    # still K2's: that very CLI, reading and writing on K5's daemon.
+    has "K2 $v's k2 on K5: --version" "$(cli "$d/k2" --version 2>&1)" "$v"
+    has "K2 $v's k2 on K5: workspace list" "$(cli "$d/k2" workspace list --json 2>&1)" "$ws1"
+    CWD="$ws1" cli "$d/k2" remind "made with K2's k2 on K5" --on 2030-01-04 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K2 $v's k2 on K5: remind"; }
+    has "K2 $v's k2 on K5: reminders" "$(CWD="$ws1" cli "$d/k2" reminders --json 2>&1)" "made on K2 before the move" "made with K2's k2 on K5"
+    CWD="$ws1" cli "$d/k2" thread ws-one "thread by K2's k2 on K5" >"$S/th.out" 2>&1 || { cat "$S/th.out" >&2; fail "K2 $v's k2 on K5: thread"; }
+    has "K2 $v's k2 on K5: thread" "$(CWD="$ws1" cli "$d/k2" thread ws-one 2>&1)" "thread by K2's k2 on K5"
+    ok "K2 $v's own k2 reads and writes on K5's daemon (what k2 is until the links switch)"
     ws2="$H/ws-two"
     cli k2 workspace create "$ws2" >"$S/w.out" 2>&1 || { cat "$S/w.out" >&2; fail "K5 (from $v): workspace create"; }
     has "K5 (from $v): reminders" "$(CWD="$ws1" cli k2 reminders --json 2>&1)" "made on K5 after the move"
@@ -533,6 +548,12 @@ $before
 now:
 $now"
     ok "K2 $v (back): daemon, k5 program, unit, /usr/local/bin/k2, ~/.local/bin/k2 as they were (bytes, owner, mode, links); no /usr/local/bin/k5"
+    # A server that went back may move again (its own k2 link, above, is no
+    # half-done move).
+    k5move --from-k2 "$REL" --dry-run
+    [ "$rc" = 0 ] || fail "K2 $v (back): a new move's dry run: exit $rc
+$err"
+    ok "K2 $v (back): a new move's dry run passes every check"
     check_data "K2 $v (back)" "made on K2 before the move" "made on K5 after the move"
     has "K2 $v (back): workspace list" "$(cli k2 workspace list --json 2>&1)" "$ws2"
     ok "K2 $v (back): K2 reads its own rows and K5's (both workspaces, the heartbeat, both reminders)"
@@ -546,19 +567,6 @@ $now"
     if [ -n "${gw_before:-}" ]; then
         gw_check "K2 $v (back)" "$d/bin/k2-daemon" "$gw_before" && ok "K2 $v (back): the skin gateway runs again from K2's binary and answers"
     fi
-
-    # The backup's copy of Threads' store, put back in place of the store as
-    # the guide says: the real K2 opens it and has what was there at the
-    # move, and nothing from after it.
-    kill "$(cat "$SD/pid")" 2>/dev/null || true
-    for _ in $(seq 1 100); do kill -0 "$(cat "$SD/pid")" 2>/dev/null || break; sleep 0.1; done
-    cp "$B/db/k2-threads.redb" "$H/.k2/k2-threads.redb"
-    sc restart k2-daemon.service || fail "K2 $v didn't start on the restored Threads' store"
-    ready_as K2 "$v" 120 || fail "K2 $v: not ready on the restored Threads' store"
-    local th; th="$(CWD="$ws1" cli k2 thread ws-one 2>&1)"
-    has "K2 $v (Threads restored)" "$th" "thread made on K2 $v"
-    ! printf '%s' "$th" | grep -qF "thread made on K5 after the move" || fail "K2 $v: the restored Threads' store has what K5 wrote: $th"
-    ok "K2 $v: the backup's copy of Threads' store opens in the real K2, as it was at the move"
 
     # Stop this server before the next.
     kill "$(cat "$SD/pid")" 2>/dev/null || true

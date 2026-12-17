@@ -11,7 +11,7 @@
 
 use super::commands::{self, Plan};
 use super::stores::{self, Store};
-use super::{boot_status, gateways, jstr, move_json, read_plain, say, sha_hex, space, tunnel_files, write_new, Ctx, Step, Unit, User, DAEMON_TOML_REL, MOVE_JSON};
+use super::{boot_status, gateways, interrupt, jstr, move_json, read_plain, say, sha_hex, space, tunnel_files, write_new, Ctx, Step, Unit, User, BACKUP_BASE, DAEMON_TOML_REL, MOVE_JSON};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -44,6 +44,16 @@ pub(super) fn take(j: &Job) -> Step<Vec<gateways::Gateway>> {
         let left = undo(&made, j.backup);
         failed_lines(why, made.iter().any(|m| m == j.backup).then_some(j.backup), &left, &boot_status(&j.user.home).map(|(v, p, _, _)| format!("{p} {v}")), &j.unit.name)
     })
+}
+
+/// The folders earlier runs left in the backup folder without their
+/// `move.json`: each was cut off while it made its backup (it is written
+/// last), before anything on the server changed.
+pub(super) fn unfinished(ctx: &Ctx) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> =
+        std::fs::read_dir(ctx.at(BACKUP_BASE)).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.is_dir() && std::fs::symlink_metadata(p.join(MOVE_JSON)).is_err()).collect()).unwrap_or_default();
+    v.sort();
+    v
 }
 
 /// Deletes what this run made (`made`): its backup folder with everything
@@ -123,6 +133,7 @@ fn write_all(j: &Job, made: &mut Vec<PathBuf>) -> Step<Vec<gateways::Gateway>> {
     std::fs::DirBuilder::new().mode(0o700).create(&sys).map_err(|e| vec![format!("make {}: {e}.", sys.display())])?;
     let mut saved: Vec<(String, String, String)> = Vec::new();
     let mut save = |what: &str, from: &str, bytes: &[u8]| -> Step<()> {
+        interrupt::check().map_err(|e| vec![format!("{e}.")])?;
         space::room_for(ctx, &sys, bytes.len() as u64).and_then(|()| write_new(&sys.join(what), bytes, 0o600).map_err(|e| e.to_string())).map_err(|e| vec![format!("save {what}: {e}.")])?;
         saved.push((what.to_string(), from.to_string(), sha_hex(bytes)));
         Ok(())
@@ -152,6 +163,7 @@ fn write_all(j: &Job, made: &mut Vec<PathBuf>) -> Step<Vec<gateways::Gateway>> {
     if !j.dbs.is_empty() {
         stores::copy_all(ctx, user, j.k2_home, &backup.join("db"), j.dbs)?;
     }
+    interrupt::check().map_err(|e| vec![format!("{e}.")])?;
     let tunnel = tunnel_files::save(ctx, user, j.k2_home, backup)?;
     if !tunnel.is_empty() {
         say(&format!("  {}: copied to {}/{} (as {})", tunnel.join(", "), backup_s, tunnel_files::DIR, user.name));

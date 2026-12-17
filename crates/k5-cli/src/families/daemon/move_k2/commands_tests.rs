@@ -158,7 +158,10 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     let sys_dir = b.dir.join("saved");
     std::fs::create_dir(&sys_dir).expect("mkdir");
     let json = save(&sys_dir, &made).expect("save");
-    apply(&b.ctx, &b.user, &made).expect("apply");
+    // Before the restart only the command itself: `k2` is K2's until then.
+    apply(&b.ctx, &b.user, &made, When::BeforeRestart).expect("apply");
+    assert!(std::fs::symlink_metadata(b.ctx.at(SYS_BIN_REL).join(K2_NAME)).is_ok_and(|m| !m.file_type().is_symlink()), "k2 changed before the restart");
+    apply(&b.ctx, &b.user, &made, When::AfterRestart).expect("apply");
 
     let cmd = b.sys(CLI);
     assert_eq!(std::fs::read(&cmd).expect("k5"), made.script);

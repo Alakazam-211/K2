@@ -86,7 +86,8 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
    The last two are the App engine, for a server that runs Apps in
    containers. They are optional: without them the move says so, K5 downloads
    the engine after its first start, and Apps keep running on the current one
-   until then. One without the other is refused.
+   until then. One without the other is refused: the signature can come up to
+   an hour after the release, so fetch it again, or delete the engine's file.
 
    The same files are on K5's GitHub release. The move reads only this folder
    and contacts no network, so an air-gapped server works the same once the
@@ -162,9 +163,11 @@ In order, with nothing changed until every check passes:
    `k2-daemon.service.d/k5-exit-77.conf` that adds
    `RestartPreventExitStatus=77` (only if the unit lacks it; K5's daemon
    exits 77 when it must wait for a person), a `systemctl daemon-reload`, the
-   root helper (left alone when it is a package's link), the `k5` program,
-   the daemon (the last two at the unit's ExecStart path), then the
-   commands:
+   root helper (left alone when it is a package's link), the `k5` command,
+   the App engine (below), the `k5` program and the daemon (both at the unit's
+   ExecStart path), the restart (5), and once K5 answers the `k2` links. A cut
+   after any step leaves a server that works: `k2` is K2's until K5 is what
+   runs, and K2's `k2` works with K5's daemon too. The commands:
    - `/usr/local/bin/k5`: K5's CLI, `0755`, written under a fresh name with
      its owner and mode set before it is renamed into place. Root's whenever
      a root helper is installed (its cli-refresh keeps a root-owned command
@@ -204,11 +207,26 @@ In order, with nothing changed until every check passes:
 6. **The home was kept.** `keep-k2-home.json` is there, `~/.k2` is the same
    folder (device and inode) and no `~/.k5` exists.
 
+**If the move is cut off** (a power cut, a kill), no file is half-written:
+each is the old one or the new one, whole, and each step is written down as it
+finishes (`/var/backups/k2-to-k5/.progress.json`). Run the same command again:
+
+- K2's daemon is still the one in place: the move says what is K5's already
+  and the command that goes back. Run that, then move again, so the new backup
+  is as of the move.
+- K5's daemon is in place (the server may have started on it meanwhile): the
+  move says what isn't done yet and does it (the commands, the restart, its
+  own checks), with the backup it already has. Use the same release folder.
+- The move had finished: it says so and exits 0.
+
+A closed terminal or a dropped ssh connection doesn't stop the move. Ctrl-C
+during the backup stops it, and the backup is deleted; after that the move
+goes on to the restart, and Ctrl-C only ends the wait for K5.
+
 The last lines name the backup and the exact command that goes back. A
 failure after the first change starts with `THE MOVE DID NOT FINISH`, says
 whose each part of the server is now (K2's or K5's), what is running and what
-a restart of the computer would start, and ends with that command. Running the move again on a moved server says so and
-exits 0.
+a restart of the computer would start, and ends with that command.
 
 ## After: check
 
@@ -246,7 +264,8 @@ until the owner turns them on), the `k5` program, the daemon, and the
 commands (`/usr/local/bin/k2` and `~/.local/bin/k2` as they were, with their
 owner and mode; `/usr/local/bin/k5` removed when there was none). It restarts,
 waits for K2's version, and checks that every saved file is as the backup has
-it. Run on a server that already matches the backup and runs K2, it says
+it. `k2` goes back before `k5` is taken away, so there is a working `k2` at
+every moment. Run on a server that already matches the backup and runs K2, it says
 "Nothing to do".
 
 Nothing moved, so it is a binary swap: K2 ignores `keep-k2-home.json` (it
@@ -261,16 +280,14 @@ is, and the move back says so. K5 turns on the new `k5` command in
 K2's kept settings (`~/.k2`), and it stays on after going back: K2 may then
 link `~/.local/bin/k2` to its own `k5-cli`. `k2` still works and reports
 K2's version.
-The App engine goes back the way it came: K2's daemon installs its own
+K5's daemon may have made `~/.local/bin/k5` as well: it stays, and runs the CLI
+that is in place. The App engine goes back the way it came: K2's daemon installs its own
 version's at its next start, downloading it when it isn't staged; Apps run on
 the engine that is there until then. An air-gapped server needs K2's
 `k2-app-engine` and its `.sig` in a folder for `k2 app engine install --from`.
-The database copies stay in `<backup>/db/` (root's); restoring them (daemon
-stopped, all of them together, then owned by the daemon user again, with no
-`-wal` or `-shm` file of the replaced one left beside it) gives back the data
-as it was before the move, without what K5 wrote since. The rest of `~/.k2`
-(the vault's key, settings, `docs-blobs/`) is not copied, and neither is what
-lives outside it (Apps' data, hosted mail, Postgres, voice and chat): the move
+The database copies stay in `<backup>/db/` (root's). The rest of `~/.k2` (the
+vault's key, settings, `docs-blobs/`) is not copied, and neither is what lives
+outside it (Apps' data, hosted mail, Postgres, voice and chat): the move
 changes none of it.
 
 The alternative, without the backup: K2's `install-daemon.sh` with an
@@ -299,10 +316,10 @@ after a change, how to go back); `2` usage.
   daemon outside the home whose folders aren't all root's is written as the
   daemon user.
 - **Programs**: the move runs `systemctl`, `getent` and `runuser` as root,
-  and `cat`, `cp`, `chmod`, `mv`, `ln`, `rm`, `mkdir`, `find`, `head`,
-  `timeout`, `kill` and `sqlite3` (`-init /dev/null`) as the daemon user, each from
-  `/usr/sbin:/usr/bin:/sbin:/bin` only, by its real path, which with every
-  folder above it must be root's alone. Each runs with an empty environment
+  and `cat`, `cp`, `chmod`, `mv`, `ln`, `rm`, `mkdir`, `sync`, `find`,
+  `head`, `timeout`, `kill` and `sqlite3` (`-init /dev/null`) as the daemon
+  user, each from `/usr/sbin:/usr/bin:/sbin:/bin` only, by its real path,
+  which with every folder above it must be root's alone. Each runs with an empty environment
   except that `PATH` and `LC_ALL=C`, with arguments only (never a shell
   line), stdin from `/dev/null`, in a session of its own, in the folder `/`.
   Nothing in the daemon's ExecStart folder is ever run as root.

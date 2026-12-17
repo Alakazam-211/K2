@@ -194,6 +194,11 @@ pub(super) fn own_script(version: &str) -> Step<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The size of that CLI (0 when this program carries none, or another).
+pub(super) fn script_bytes(version: &str) -> u64 {
+    own_script(version).map_or(0, |b| b.len() as u64)
+}
+
 /// The CLI the move installs must be the release's version.
 pub(super) fn check_script_version(have: Option<&str>, release: &str) -> Step<()> {
     if have == Some(release) {
@@ -244,6 +249,52 @@ fn read_as_user(ctx: &Ctx, user: &User, p: &Path) -> Result<Vec<u8>, String> {
 
 /// How long the daemon user's read of one command file may take.
 pub(super) const USER_READ_SECS: u64 = 10;
+
+/// Whether a file is this product's CLI, not K2's: a copy of the CLI at a
+/// version from the first one this product has.
+pub(super) fn is_ours(bytes: &[u8]) -> bool {
+    script_version(bytes).is_some_and(|v| !super::version_lt(&v, super::FIRST_KEEPING_VERSION))
+}
+
+impl Was {
+    /// Not K2's: this product's CLI, or a link to its command. A move never
+    /// saves one, and a backup that holds one isn't of a whole K2.
+    pub(super) fn is_ours(&self) -> bool {
+        match self {
+            Was::Absent => false,
+            Was::File { bytes, .. } => is_ours(bytes),
+            Was::Link(t) => CLI != K2_NAME && (t == Path::new(CLI) || t.ends_with(Path::new(SYS_BIN_REL).join(CLI))),
+        }
+    }
+}
+
+/// The commands in /usr/local/bin that aren't this product's on a server
+/// that runs its daemon, each with what it is.
+pub(super) fn not_ours_now(ctx: &Ctx, user: &User) -> Vec<(PathBuf, String)> {
+    let sys = ctx.at(SYS_BIN_REL);
+    let mut l = Vec::new();
+    for name in [CLI, K2_NAME] {
+        let p = sys.join(name);
+        match look(ctx, user, Writer::Root, &p) {
+            Ok((At::Absent, _)) if name == CLI => l.push((p, "isn't there".to_string())),
+            Ok((At::Script, Some(w))) if !w.is_ours() => l.push((p, "is still as before the move".to_string())),
+            _ => {}
+        }
+    }
+    l
+}
+
+/// The commands on PATH that are this product's, not K2's, whatever any
+/// record says: `/usr/local/bin`'s two and the daemon user's `k2`. (Its
+/// `~/.local/bin/<command>` is the daemon's own copy, left after going back.)
+pub(super) fn ours_now(ctx: &Ctx, user: &User) -> Vec<PathBuf> {
+    let sys = ctx.at(SYS_BIN_REL);
+    [(sys.join(CLI), Writer::Root), (sys.join(K2_NAME), Writer::Root), (user.home.join(".local").join("bin").join(K2_NAME), Writer::User)]
+        .into_iter()
+        .filter(|(p, by)| matches!(look(ctx, user, *by, p), Ok((_, Some(w))) if w.is_ours()))
+        .map(|(p, _)| p)
+        .collect()
+}
 
 /// What is at `p` and what would go back there. `by`: who reads a file's
 /// bytes (root in its own folder; the daemon user in its home).
@@ -392,14 +443,19 @@ fn root_link(dst: &Path, target: &Path) -> Result<(), String> {
     std::fs::rename(&tmp, dst).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("rename to {}: {e}", dst.display())
-    })
+    })?;
+    super::sync_folder(dir);
+    Ok(())
 }
+
+/// What every temp name of the move's has after the command's name.
+const TEMP_MARK: &str = ".k5-move.";
 
 /// A temp name's suffix no earlier run and no other program uses:
 /// `.k5-move.<pid>.<nanoseconds>`.
 fn fresh_suffix() -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!(".k5-move.{}.{nanos}", std::process::id())
+    format!("{TEMP_MARK}{}.{nanos}", std::process::id())
 }
 
 /// The daemon user's steps, in order; on a failure the temp (a fresh name
@@ -446,11 +502,13 @@ fn root_file(ctx: &Ctx, dst: &Path, bytes: &[u8], mode: u32, uid: u32, gid: u32)
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("write {}: {e}", dst.display()));
     }
+    super::sync_folder(dir);
     Ok(())
 }
 
 /// The daemon user writes `bytes` at `dst` (a root-owned copy in
-/// `stage_dir`, which the daemon user reads, then cp, chmod, `mv -T`).
+/// `stage_dir`, which the daemon user reads, then cp, chmod, sync, `mv -T`:
+/// a power cut leaves the old file or the new one, whole).
 fn user_file(ctx: &Ctx, user: &User, stage_dir: &Path, dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let src = stage_dir.join(format!("{name}.cmd-for-user"));
@@ -460,15 +518,23 @@ fn user_file(ctx: &Ctx, user: &User, stage_dir: &Path, dst: &Path, bytes: &[u8],
     let tmp = format!("{d}{}", fresh_suffix());
     let m = format!("{:o}", mode & 0o7777);
     // cp -n: the fresh name is never written through if something got there.
-    let r = user_steps(ctx, user, &tmp, &[("cp", vec!["-n", "--", s.as_str(), tmp.as_str()]), ("chmod", vec![m.as_str(), "--", tmp.as_str()]), ("mv", vec!["-f", "-T", "--", tmp.as_str(), d.as_str()])]);
+    let r = user_steps(ctx, user, &tmp, &[("cp", vec!["-n", "--", s.as_str(), tmp.as_str()]), ("chmod", vec![m.as_str(), "--", tmp.as_str()]), ("sync", vec!["--", tmp.as_str()]), ("mv", vec!["-f", "-T", "--", tmp.as_str(), d.as_str()])]);
     let _ = std::fs::remove_file(&src);
     r
 }
 
-/// The move's step: every place in the plan, in order (the command before
-/// the links to it).
-pub(super) fn apply(ctx: &Ctx, user: &User, plan: &Plan) -> Result<(), String> {
-    for p in &plan.places {
+/// When a place is put: the command itself before the restart (its name is
+/// new on a K2 server, and the new daemon's first start finds it there), the
+/// links that take `k2` over only once the new daemon answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum When {
+    BeforeRestart,
+    AfterRestart,
+}
+
+/// The move's step: every place of that moment in the plan, in order.
+pub(super) fn apply(ctx: &Ctx, user: &User, plan: &Plan, when: When) -> Result<(), String> {
+    for p in plan.places.iter().filter(|p| matches!(p.now, Now::Script { .. }) == (when == When::BeforeRestart)) {
         match (&p.now, p.by) {
             (Now::Script { uid, gid }, Writer::Root) => root_file(ctx, &p.path, &plan.script, CMD_MODE, *uid, *gid)?,
             (Now::Link(t), Writer::Root) => root_link(&p.path, t)?,
@@ -477,6 +543,36 @@ pub(super) fn apply(ctx: &Ctx, user: &User, plan: &Plan) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// One place again, as the move puts it there (a move that stopped before
+/// it): the CLI only when this program's is the very one the move recorded.
+pub(super) fn redo(ctx: &Ctx, user: &User, b: &Back, version: &str) -> Result<(), String> {
+    match (&b.left, b.by) {
+        (Left::File { sha256, uid, gid, mode }, Writer::Root) => {
+            let script = own_script(version).map_err(|l| l.join(" "))?;
+            if sha_hex(&script) != *sha256 {
+                return Err(format!("{}: this program's {CLI} CLI isn't the one that move was installing", b.path.display()));
+            }
+            root_file(ctx, &b.path, &script, *mode, *uid, *gid)
+        }
+        (Left::Link(t), Writer::Root) => root_link(&b.path, t),
+        (Left::Link(t), Writer::User) => user_link(ctx, user, &b.path, t),
+        (Left::File { .. }, Writer::User) => Err(format!("{}: the move writes the CLI only in {SYS_BIN_REL}", b.path.display())),
+    }
+}
+
+/// Removes what a move that was cut off while writing a command left beside
+/// it in /usr/local/bin: files of root's own under the move's temp names.
+pub(super) fn sweep(ctx: &Ctx) {
+    let Ok(dir) = std::fs::read_dir(ctx.at(SYS_BIN_REL)) else { return };
+    for e in dir.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ours = [CLI, K2_NAME].iter().any(|c| name.starts_with(&format!(".{c}{TEMP_MARK}")));
+        if ours && std::fs::symlink_metadata(e.path()).is_ok_and(|m| !m.is_dir() && m.uid() == ctx.me) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Saves what each place held into `sys` (`cmd-<n>`, root only) and
@@ -602,12 +698,14 @@ pub(super) fn is_as_left(ctx: &Ctx, user: &User, b: &Back, program: &Path) -> bo
             m.file_type().is_symlink()
                 && std::fs::read_link(&b.path).ok().is_some_and(|now| now == *t || b.path.parent().is_some_and(|dir| is_program_link(dir, &now, program)))
         }
+        // The bytes the move wrote, or this product's CLI at another
+        // version: the root helper and the daemon keep the command current.
         Left::File { sha256, uid, gid, mode } => {
             m.is_file()
                 && m.uid() == *uid
                 && m.gid() == *gid
                 && m.mode() & 0o7777 == *mode
-                && matches!(look(ctx, user, b.by, &b.path), Ok((_, Some(Was::File { bytes, .. }))) if sha_hex(&bytes) == *sha256)
+                && matches!(look(ctx, user, b.by, &b.path), Ok((_, Some(Was::File { bytes, .. }))) if sha_hex(&bytes) == *sha256 || is_ours(&bytes))
         }
     }
 }

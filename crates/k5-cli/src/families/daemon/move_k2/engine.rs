@@ -53,8 +53,12 @@ pub(super) fn in_folder(ctx: &Ctx, dir: &Path, arch: &str, version: &str) -> Ste
     if !there(&name) && !there(&sig_name) {
         return Ok(None);
     }
-    let bytes = take(dir, &name)?;
-    let sig = String::from_utf8_lossy(&take(dir, &sig_name)?).into_owned();
+    let both = |mut l: Vec<String>| {
+        l.push(format!("The App engine is optional, but {name} and {sig_name} go together. Fetch the one that is missing (the signature may come up to an hour after the release), or delete the other: {PRODUCT} then downloads the engine itself after the move."));
+        l
+    };
+    let bytes = take(dir, &name).map_err(both)?;
+    let sig = String::from_utf8_lossy(&take(dir, &sig_name).map_err(both)?).into_owned();
     let refused = |why: String| vec![format!("APP ENGINE NOT VERIFIED ({name}): {why}. Nothing was changed.")];
     let v = verify_engine_build(&bytes, &sig, &ctx.helper_keys(), arch).map_err(|why| refused(why.to_string()))?;
     if Semver::parse(version) != Some(v.version) {

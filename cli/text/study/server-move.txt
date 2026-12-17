@@ -61,11 +61,14 @@ THE MOVE
     root helper, daemon.toml, the commands, the tunnel certificate and key,
     a checked copy of each database: the sqlite ones, and the .redb ones of
     Threads and live documents), adds the exit-77 drop-in if missing, swaps
-    the root helper, the k2 command and the daemon, then the commands, stages the App engine (K5 installs it in
-    the minutes after its first start), stops each skin gateway (a --skin
+    the root helper, puts the new command in /usr/local/bin, stages the App
+    engine (K5 installs it in the minutes after its first start), swaps the
+    daemon and the program beside it, stops each skin gateway (a --skin
     site's helper, which outlives restarts), restarts the unit (never stops
-    it), waits for K5 on /boot-status, checks each gateway runs again from
-    K5's daemon and confirms the home was kept. Its last lines name the
+    it), waits for K5 on /boot-status, then links /usr/local/bin/k2 to the
+    new command (until then it runs K2's CLI, which works with K5's daemon
+    too), checks each gateway runs again from K5's daemon and confirms the
+    home was kept. Its last lines name the
     backup and the exact command that goes back. Going back does the same
     for the gateways running right before it, the other way (an App stopped
     or removed on K5 since is said, not waited for).
@@ -103,6 +106,13 @@ THE MOVE
   whose each part is now, what runs and what a restart would start, and end
   with the --back-to-k2 command for the backup it made.
 
+  CUT OFF (a power cut, a kill): run the same command again. With K2's daemon
+  still in place it names what is K5's already and the --back-to-k2 command to
+  run first; with K5's in place it says what isn't done yet and does it (same
+  release folder, same backup); a finished move has nothing to do. A dropped
+  ssh connection doesn't stop the move; Ctrl-C stops only the backup (deleted
+  then) and the wait for K5.
+
 A K2 RUN BY A USER UNIT
   install-daemon.sh sets K2 up under a systemd user unit
   (~/.config/systemd/user/k2-daemon.service), not a system unit. The move
@@ -138,7 +148,7 @@ GOING BACK
 
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the
-  daemon your own session runs under. After the move, check k2 --version as
-  the daemon user, and that /usr/local/bin/k2 is a link to k5. Exit 0 done
+  daemon your own session runs under. After the move, check
+  /usr/local/bin/k2 --version as the daemon user, and that it is a link to k5. Exit 0 done
   (or already done), 1 refused or failed, 2 usage.
   Full flags: k2 daemon install --from-k2 --help

@@ -214,7 +214,7 @@ pub const HELD_PENDING_LINE: &str = "Finishing the switch to K5. Open K5 again."
 /// The line a command line says, and exits 77 with, while K2's home is
 /// here and the person hasn't chosen "Switch from K2" or "Start fresh".
 pub const HELD_UNDECIDED_LINE: &str =
-    "K2 is on this computer and K5 isn't set up yet: open K5 and choose Switch from K2 or Start fresh.";
+    "K2 is on this computer and K5 isn't set up yet: open K5 and choose Switch from K2 or Start fresh. On a server: run the move to K5 again, as root (<release folder>/k5-cli-linux-<arch> daemon install --from-k2 <release folder>).";
 
 /// Whether a command line must hold in `user_home` (the Steward, 12-04),
 /// and its one line: a switch to K5 still pending here

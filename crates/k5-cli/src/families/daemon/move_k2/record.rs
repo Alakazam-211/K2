@@ -3,7 +3,7 @@
 //! back; both ways use it to say whose each part of the server is now.
 
 use super::commands::{self, Back};
-use super::{boot_status, check_exec, check_unit_name, check_user_name, get, loads, not_own, read_place, read_plain, root_chain, sha_hex, str_field, whose, writer_for, Ctx, Saved, Step, User, Value, MOVE_JSON, PRODUCT};
+use super::{boot_status, check_exec, check_unit_name, check_user_name, get, loads, not_own, read_place, read_plain, root_chain, sha_hex, str_field, whose, writer_for, Ctx, FROM_MARK, FROM_NAME, Saved, Step, User, Value, MOVE_JSON, PRODUCT};
 use super::{gateways, AtTarget};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -74,12 +74,20 @@ pub(super) fn read(ctx: &Ctx, backup: &Path) -> Step<Record> {
     let Some(old_daemon) = saved.iter().find(|s| s.what == "k2-daemon") else {
         return Err(vec!["The backup has no saved k2-daemon. Nothing was changed.".to_string()]);
     };
-    if let Some(found) = not_own("k2", &old_daemon.bytes) {
+    if let Some(found) = not_own(FROM_MARK, &old_daemon.bytes) {
         if found != "none" {
-            return Err(vec![format!("The saved daemon carries brand mark {found}, not K2's. Nothing was changed.")]);
+            return Err(vec![format!("The saved daemon carries brand mark {found}, not {FROM_NAME}'s. Nothing was changed.")]);
         }
     }
-    Ok(Record { unit, user, exec, k2_version, k5_version, added_dropin: str_field(pairs, "addedDropIn"), saved, commands, gateways })
+    // The one drop-in a move adds has one place.
+    let added_dropin = str_field(pairs, "addedDropIn");
+    if let Some(d) = &added_dropin {
+        let place = ctx.at(&format!("etc/systemd/system/{unit}.d")).join(super::EXIT77_DROPIN);
+        if Path::new(d) != place {
+            return Err(vec![format!("{MOVE_JSON}: {d} isn't the move's drop-in ({}). Nothing was changed.", place.display())]);
+        }
+    }
+    Ok(Record { unit, user, exec, k2_version, k5_version, added_dropin, saved, commands, gateways })
 }
 
 /// Whose each part the move changes is now.
@@ -92,6 +100,12 @@ pub(super) struct Parts {
 }
 
 impl Record {
+    /// Whether the backup is of a whole K2: none of the commands it saved is
+    /// this product's.
+    pub(super) fn is_whole_k2(&self) -> bool {
+        !self.commands.iter().any(|c| c.was.is_ours())
+    }
+
     /// Looks at every part the move changes: is it as the backup has it?
     pub(super) fn parts(&self, ctx: &Ctx, user: &User) -> Parts {
         let mut p = Parts::default();
@@ -146,7 +160,7 @@ pub(super) fn lines_of(p: &Parts, running: &Result<String, String>, exec: &Path)
         Ok(r) => l.push(format!("  running: {r}")),
         Err(e) => l.push(format!("  running: no daemon answers ({e})")),
     }
-    let next = if p.k2s.iter().any(|x| x == exec) { "K2" } else { PRODUCT };
+    let next = if p.k2s.iter().any(|x| x == exec) { FROM_NAME } else { PRODUCT };
     l.push(format!("  a restart of this computer starts {next}"));
     l
 }

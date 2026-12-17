@@ -103,8 +103,18 @@ cat >"$SHIMS/getent" <<SH
 [ "\$1" = passwd ] && [ -z "\${2:-}" ] && { echo "root:x:0:0:root:/root:/bin/sh"; echo "k2:x:$(id -u):$(id -g)::$H:/bin/sh"; exit 0; }
 exit 2
 SH
+# cut_here <what>: the line a stand-in runs to end the move right there, as
+# a power cut or a kill does (the stand-in's parent is the move itself), when
+# $WORK/cut-<what> holds a text its words have.
+cut_here() { printf 'if [ -f "%s/cut-%s" ]; then case "$*" in *"$(cat "%s/cut-%s")"*) rm -f "%s/cut-%s"; kill -9 "$PPID"; exit 1 ;; esac; fi\n' "$WORK" "$1" "$WORK" "$1" "$WORK" "$1"; }
+cat >"$SHIMS/mv" <<SH
+#!/bin/sh
+"$(command -v mv)" "\$@" || exit \$?
+$(cut_here mv)
+SH
 cat >"$SHIMS/ln" <<SH
 #!/bin/sh
+$(cut_here ln)
 [ ! -f "$WORK/fail-ln" ] || { echo "ln: injected failure" >&2; exit 1; }
 exec "$(command -v ln)" "\$@"
 SH
@@ -116,6 +126,8 @@ exec "$@"
 SH
 cat >"$SHIMS/cp" <<SH
 #!/bin/sh
+$(cut_here cp)
+[ ! -f "$WORK/hup" ] || { rm -f "$WORK/hup"; kill -HUP "\$PPID"; }
 if [ -f "$WORK/fail-cp" ]; then
     case "\$*" in *"\$(cat "$WORK/fail-cp")"*) echo "cp: \$(cat "$WORK/fail-cp-says" 2>/dev/null || echo injected failure)" >&2; exit 1 ;; esac
 fi
@@ -124,6 +136,7 @@ SH
 cat >"$SHIMS/sqlite3" <<SH
 #!/bin/sh
 [ ! -f "$WORK/fail-sqlite" ] || { echo "sqlite3: \$(cat "$WORK/fail-sqlite")" >&2; exit 1; }
+[ ! -f "$WORK/int" ] || { rm -f "$WORK/int"; kill -INT "\$PPID"; }
 [ ! -f "$WORK/shrink" ] || cat "$WORK/shrink" >"$ROOT/test-free-bytes"
 [ "\$1" = "-init" ] && [ "\$2" = /dev/null ] || { echo "sqlite3 shim: the move must pass -init /dev/null first (got \$*)" >&2; exit 98; }
 if [ -n "$REAL_SQLITE" ]; then exec "$REAL_SQLITE" "\$@"; fi
@@ -204,6 +217,7 @@ case "\$1" in
         ( sleep "\$delay"; setsid -w sh -c 'echo \$\$ >"\$0"; exec env -i "\$@"' "\$SD/pid" "\${envs[@]}" "\$exe" >>"\$SD/daemon.log" 2>&1 </dev/null; echo \$? >"\$SD/status" ) >/dev/null 2>&1 </dev/null &
         [ "\$delay" = 0 ] || exit 0
         for _ in \$(seq 1 50); do [ -s "\$SD/pid" ] && break; sleep 0.1; done
+        [ ! -f "\$SD/cut-restart" ] || { rm -f "\$SD/cut-restart"; kill -9 "\$PPID"; }
         [ -s "\$SD/pid" ] ;;
     *) echo "systemctl shim: \$1 is not played here" >&2; exit 1 ;;
 esac
@@ -435,6 +449,12 @@ k5 study server-move
 printf '%s' "$out" | grep -qF "running it with --version still answers with K2's version." || fail "study page: the going-back version line: $out"
 printf '%s' "$out" | grep -qF -- "k5 --version still answers" && fail "study page: the going-back line names k5 --version: $out"
 ok "k5 study server-move prints the page"
+# As K5 prints it, the page still names K2's own things: the unit's user, the
+# command's path.
+for want in "sudo sh install-daemon.sh --user \"k2\" --version $BRIDGE --no-service" "/usr/local/bin/k2 --version as the daemon user" "UPDATE K2 (" "In the K2 app, connected"; do
+    printf '%s' "$out" | grep -qF -- "$want" || fail "the page as K5 prints it lacks '$want': $out"
+done
+ok "the page as K5 prints it names K2's user, path and app"
 
 echo "== refusals: each changes nothing =="
 before="$(snapshot)"
@@ -509,6 +529,7 @@ engine "$BAD7" "$VER" k2
 refused "K2's App engine" "it is another product's (brand mark: k2)" --from-k2 "$BAD7"
 engine "$BAD7" "$VER" k5; rm "$BAD7/k2-app-engine-linux-$ARCH.sig"
 refused "an App engine with no signature" "has no usable k2-app-engine-linux-$ARCH.sig" --from-k2 "$BAD7"
+printf '%s' "$err" | grep -qF "or delete the other: K5 then downloads the engine itself after the move." || fail "an App engine with no signature: no way on: $err"
 mkdir -m 0777 "$WORK/open"
 refused "a backup folder under a folder anyone may write" "it must be a folder owned by root that no one else may write" --from-k2 "$REL" --backup-dir "$WORK/open/b"
 [ ! -e "$WORK/open/b" ] || fail "the refused backup folder was made"
@@ -582,6 +603,9 @@ $err"
     for want in "The server now:" "  running: " "  a restart of this computer starts $starts"; do
         printf '%s' "$err" | grep -qF -- "$want" || fail "$name: the lines lack '$want': $err"
     done
+    if [ "$starts" = K5 ]; then
+        printf '%s' "$err" | grep -qF "To finish it, run it again: sudo $K5CLI daemon install --from-k2 $REL" || fail "$name: no command that finishes the move: $err"
+    fi
     line="$(printf '%s\n' "$err" | grep '^To go back to K2: sudo ' | tail -n1)"
     prog_shown="$(printf '%s' "$line" | sed -n 's/^To go back to K2: sudo \(.*\) daemon install --back-to-k2 .*$/\1/p')"
     B="$(printf '%s' "$line" | sed -n 's/^.* --back-to-k2 \(.*\)$/\1/p')"
@@ -617,6 +641,7 @@ rm -f "$WORK/fail-sqlite"
 [ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "Nothing on the server was changed" || fail "backup failure: $rc $err"
 [ "$(rootside)" = "$ORIG" ] && [ "$(bs productName)" = K2 ] || fail "backup failure changed the server"
 printf '%s' "$err" | grep -qF "was deleted." && printf '%s' "$err" | grep -qF "K2 $K2V is still running and answers." || fail "backup failure: what is left isn't said: $err"
+printf '%s' "$out" | grep -qF "$ROOT/var/backups/k2-to-k5/20200101T000000Z (1 MB): an unfinished backup an earlier run left when it was cut off." || fail "an earlier run's unfinished backup isn't said: $out"
 ! printf '%s' "$err" | grep -qF "disk was full" || fail "backup failure: a full disk is named, but none was: $err"
 [ "$(ls "$ROOT/var/backups/k2-to-k5")" = 20200101T000000Z ] && [ "$(cat "$ROOT/var/backups/k2-to-k5/20200101T000000Z/file")" = earlier ] \
     || fail "backup failure: not only this run's folder was deleted: $(find "$ROOT/var/backups")"
@@ -693,17 +718,224 @@ k5 daemon install --from-k2 "$REL" --wait 2
 printf '%s' "$err" | grep -qF "no ready K5 $VER after 2 s" || fail "slow: $err"
 recover "after the restart (K5 not ready in time)" late-K5
 
-# The commands come after the daemon and before the restart. (After the
-# hold case: a K5 that has started once has kept the home, and holds no
-# more.)
+# The k5 command goes in before the daemon, the k2 links after the restart.
 chmod 0555 "$ROOT/usr/local/bin"
 k5 daemon install --from-k2 "$REL"
-recover "after the daemon (the k5 command can't be written)" K5
+recover "after the root helper (the k5 command can't be written)" K2
 
 touch "$WORK/fail-ln"
 k5 daemon install --from-k2 "$REL"
 [ -L "$ROOT/usr/local/bin/k2" ] && [ -f "$ROOT/usr/local/bin/k5" ] || fail "the case needs the system commands written before the failure"
 recover "after the system commands (~/.local/bin/k2 can't be linked)" K5
+
+echo "== a move cut off between two steps (power, kill), then the move again =="
+reboot() { # the computer starts again: every process gone, the unit's daemon started
+    kill -9 "$(cat "$SD/pid")" 2>/dev/null || true
+    for _ in $(seq 1 100); do kill -0 "$(cat "$SD/pid")" 2>/dev/null || break; sleep 0.1; done
+    systemctl restart "$UNIT" || fail "the unit didn't start again"
+}
+cut_move() { # cut_move <name> <stand-in> <text> <args...>: the move ends right there
+    local name="$1" at="$2" text="$3"; shift 3
+    if [ "$at" = restart ]; then : >"$SD/cut-restart"; else echo "$text" >"$WORK/cut-$at"; fi
+    k5 daemon install "$@"
+    [ "$rc" = 137 ] && [ ! -f "$WORK/cut-$at" ] && [ ! -f "$SD/cut-restart" ] || fail "$name: the move wasn't cut off (rc $rc): $out $err"
+    ! printf '%s' "$out" | grep -qE '^(Moved|Back on K2)' || fail "$name: it says it finished: $out"
+}
+k2_runs_k5() { # k2_runs_k5 <name>: k2 is K5's CLI in the unit's PATH and a login shell's
+    local path v
+    [ "$(readlink "$ROOT/usr/local/bin/k2")" = k5 ] && grep -qx "K2_CLI_VERSION=\"$VER\"" "$ROOT/usr/local/bin/k5" || fail "$1: the commands in /usr/local/bin aren't K5's"
+    for path in "$ROOT/usr/local/bin:/usr/bin:/bin:$H/.local/bin" "$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin"; do
+        v="$(env -i PATH="$path" HOME="$H" k2 --version 2>&1)" && printf '%s' "$v" | grep -qF "$VER" || fail "$1: k2 --version on PATH=$path: $v"
+    done
+    ! ls -A "$ROOT/usr/local/bin" | grep -qF ".k5-move." || fail "$1: a passing file stays in /usr/local/bin: $(ls -A "$ROOT/usr/local/bin")"
+}
+k2_runs_k2() { # k2_runs_k2 <name>: k2 is K2's in both PATHs
+    local path v
+    for path in "$ROOT/usr/local/bin:/usr/bin:/bin:$H/.local/bin" "$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin"; do
+        v="$(env -i PATH="$path" HOME="$H" k2 --version 2>&1)" && case "$v" in "K2 CLI "*) ;; *) false ;; esac || fail "$1: k2 on PATH=$path isn't K2's: $v"
+    done
+}
+finish_move() { # finish_move <name> <want in the lines>...: the dry run says what is unfinished, the move again finishes it, and once more there is nothing to do
+    local name="$1" w before; shift
+    before="$(snapshot)"
+    k5 daemon install --from-k2 "$REL" --dry-run
+    [ "$rc" = 0 ] && [ "$(snapshot)" = "$before" ] || fail "$name: the dry run: rc $rc, or it changed something: $out $err"
+    for w in "stopped partway here" "DRY RUN" "$@"; do printf '%s' "$out" | grep -qF -- "$w" || fail "$name: the dry run lacks '$w': $out"; done
+    k5 daemon install --from-k2 "$REL" --wait 240
+    [ "$rc" = 0 ] || { tail -20 "$SD/daemon.log" >&2; fail "$name: the move again: rc $rc $out $err"; }
+    finished="$out"
+    for w in "stopped partway here" "Moved: $UNIT runs K5 $VER (was K2 $K2V); the move that stopped partway is finished." "To go back to K2: sudo $K5CLI daemon install --back-to-k2 " "$@"; do
+        printf '%s' "$out" | grep -qF -- "$w" || fail "$name: the finished move lacks '$w': $out"
+    done
+    [ "$(bs productName)" = K5 ] && [ "$(bs version)" = "$VER" ] || fail "$name: K5 doesn't answer"
+    k2_runs_k5 "$name"
+    [ "$(ls "$ROOT/var/backups/k2-to-k5" | wc -l)" = 1 ] || fail "$name: more than the one backup: $(ls "$ROOT/var/backups/k2-to-k5")"
+    k5 daemon install --from-k2 "$REL"
+    [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "Nothing to do" || fail "$name: once more: rc $rc $out $err"
+}
+undo_move() { # undo_move <name>: back to K2, everything as before the move
+    local B; B="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
+    k5 daemon install --back-to-k2 "$B" --wait 120
+    [ "$rc" = 0 ] && [ "$(bs productName)" = K2 ] || fail "$1: going back: rc $rc $out $err"
+    [ "$(rootside)" = "$ORIG" ] || fail "$1: after going back a file isn't as it was:
+$(rootside)"
+    rm -rf "$ROOT/var/backups/k2-to-k5/"*
+}
+
+name="cut off before the daemon"
+cut_move "$name" cp "k5-cli.k5-move" --from-k2 "$REL"
+reboot; [ "$(ready_as K2 30)" = K2 ] || fail "$name: K2 doesn't start"
+refused "$name: the move again" "looks half-moved" --from-k2 "$REL"
+k2_runs_k2 "$name"
+undo_move "$name"
+ok "$name, then a restart: K2 runs; the move again says what is K5's and the command that goes back, which does"
+
+name="cut off after the daemon, then a restart of the computer"
+cut_move "$name" mv "k2-daemon.k5-move" --from-k2 "$REL"
+reboot; [ "$(ready_as K5 180)" = K5 ] || fail "$name: K5 doesn't start: $(tail -5 "$SD/daemon.log")"
+k2_runs_k2 "$name"
+echo $((20 * 1048576)) >"$ROOT/test-free-bytes"
+release "$WORK/rel-full"; engine "$WORK/rel-full" "$VER" k5
+WANT_PRODUCT=K5 refused "$name, with too little free disk space" "There isn't enough free disk space to finish the move. Nothing was changed." --from-k2 "$WORK/rel-full"
+rm -f "$ROOT/test-free-bytes"
+for want in "20 MB free. Free at least" "  running: K5 $VER" "Then run this again: sudo $K5CLI daemon install --from-k2 $WORK/rel-full"; do
+    printf '%s' "$err" | grep -qF -- "$want" || fail "$name: the free-space refusal lacks '$want': $err"
+done
+finish_move "$name" "$ROOT/usr/local/bin/k2 is still as before the move" "the move did not check itself at the end"
+! printf '%s' "$finished" | grep -qF "Restarting" || fail "$name: K5 was restarted for nothing: $finished"
+undo_move "$name"
+ok "$name: the move again switches the commands, checks itself and says so; going back puts all of it back"
+
+name="cut off after the daemon, the unit stopped, a display manager's file there"
+cut_move "$name" mv "k2-daemon.k5-move" --from-k2 "$REL"
+kill -9 "$(cat "$SD/pid")" 2>/dev/null || true
+for _ in $(seq 1 100); do kill -0 "$(cat "$SD/pid")" 2>/dev/null || break; sleep 0.1; done
+mkdir -p "$ROOT/etc/X11"; echo /usr/sbin/gdm3 >"$ROOT/etc/X11/default-display-manager"
+k5 daemon install --from-k2 "$REL" --dry-run
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "stopped partway here" || fail "$name: the move again refuses: rc $rc $out $err"
+rm -r "$ROOT/etc/X11"
+finish_move "$name" "the server was not restarted on K5's daemon"
+undo_move "$name"
+ok "$name: the move again goes on and starts it"
+
+name="cut off, and /usr/local/bin open to others since"
+cut_move "$name" mv "k2-daemon.k5-move" --from-k2 "$REL"
+chmod 0777 "$ROOT/usr/local/bin"
+WANT_PRODUCT=K2 refused "$name" "it must be a folder owned by root that no one else may write" --from-k2 "$REL"
+chmod 0755 "$ROOT/usr/local/bin"
+finish_move "$name" "the move did not check itself at the end"
+undo_move "$name"
+ok "$name: refused before anything is written, then finished"
+
+name="a site's gateway that isn't back after a cut-off move"
+cut_move "$name" mv "k2-daemon.k5-move" --from-k2 "$REL"
+python3 - "$(ls -d "$ROOT/var/backups/k2-to-k5/"*)/move.json" "$H/.local/bin/k2-daemon" <<'PY'
+import json, sys
+p, exe = sys.argv[1:]
+j = json.load(open(p))
+j["skinGateways"] = [{"app": "u-not-back", "listen": "127.0.0.1:1", "pid": 1, "argv": [exe, "--skin-gateway", "--app", "u-not-back"]}]
+# As the move writes it: no space after a colon.
+open(p, "w").write(json.dumps(j, separators=(",", ":")) + "\n")
+PY
+k5 daemon install --from-k2 "$REL" --wait 90
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "A PUBLISHED SITE ISN'T BACK: the skin gateway for App u-not-back isn't running again" && printf '%s' "$out" | grep -qF "the move that stopped partway is finished." \
+    || fail "$name: rc $rc $out $err"
+! printf '%s' "$out" | grep -qF "before going back" || fail "$name: the move back's words: $out"
+undo_move "$name"
+ok "$name: the move is finished, and the site is named with what to look at (exit 1)"
+
+name="cut off after the daemon, the computer still running"
+cut_move "$name" mv "k2-daemon.k5-move" --from-k2 "$REL"
+[ "$(bs productName)" = K2 ] || fail "$name: K2's running daemon is gone"
+k2_runs_k2 "$name"
+finish_move "$name" "$ROOT/usr/local/bin/k2 is still as before the move" "the server was not restarted on K5's daemon"
+printf '%s' "$finished" | grep -qF "Restarting $UNIT" || fail "$name: no restart: $finished"
+undo_move "$name"
+ok "$name: the move again switches the commands and restarts on K5"
+
+name="cut off among the commands, then a restart of the computer"
+cut_move "$name" ln "$H/.local/bin/k2" --from-k2 "$REL"
+[ -L "$ROOT/usr/local/bin/k2" ] || fail "$name: the case needs the system commands in place"
+reboot; [ "$(ready_as K5 180)" = K5 ] || fail "$name: K5 doesn't start"
+finish_move "$name" "the move did not check itself at the end"
+undo_move "$name"
+ok "$name: the move again finishes them"
+
+name="cut off at K5's first start"
+cut_move "$name" restart "" --from-k2 "$REL"
+finish_move "$name" "the move did not check itself at the end"
+undo_move "$name"
+ok "$name: the move again waits for K5 and checks itself"
+
+name="a move back cut off after the daemon, then a restart of the computer"
+k5 daemon install --from-k2 "$REL" --wait 240
+[ "$rc" = 0 ] || fail "$name: the move: $rc $err"
+cut_move "$name" mv "k2-daemon.k5-move" --back-to-k2 "$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
+reboot; [ "$(ready_as K2 30)" = K2 ] || fail "$name: K2 doesn't start"
+k2_runs_k5 "$name"
+good="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
+refused "$name: a new move" "$ROOT/usr/local/bin/k5 is K5's k5 command" --from-k2 "$REL"
+printf '%s' "$err" | grep -qF -- "--back-to-k2 $good" || fail "$name: the refusal names no backup: $err"
+# A newer backup whose saved commands are K5's: never used; the older one of a
+# whole K2 is named.
+bad="$ROOT/var/backups/k2-to-k5/29990101T000000Z"
+cp -r "$good" "$bad"
+python3 - "$bad" "$ROOT/usr/local/bin/k5" <<'PY'
+import hashlib, json, os, sys
+bad, k5 = sys.argv[1:]
+p = os.path.join(bad, "move.json"); j = json.load(open(p))
+for c in j["commands"]:
+    if c["path"].endswith("/usr/local/bin/k2"):
+        b = open(k5, "rb").read(); open(os.path.join(bad, "system", c["saved"]), "wb").write(b)
+        c["sha256"] = hashlib.sha256(b).hexdigest()
+open(p, "w").write(json.dumps(j))
+PY
+refused "$name: going back with a backup of K5's commands" "isn't a backup of a whole K2" --back-to-k2 "$bad"
+printf '%s' "$err" | grep -qF -- "--back-to-k2 $good" || fail "$name: the good backup isn't named: $err"
+rm "$ROOT/var/backups/k2-to-k5/.progress.json"
+refused "$name: a new move, two backups and no record" "looks half-moved" --from-k2 "$REL"
+printf '%s' "$err" | grep -qF -- "--back-to-k2 $good" || fail "$name: the newer, bad backup is named: $err"
+rm -rf "$bad"
+undo_move "$name"
+ok "$name: k2 works, a new move refuses and names the good backup, going back with it finishes"
+
+name="a move back cut off before the daemon, the unit stopped, then a move forward"
+k5 daemon install --from-k2 "$REL" --wait 240
+[ "$rc" = 0 ] || fail "$name: the move: $rc $err"
+cut_move "$name" mv "k5-cli.k5-move" --back-to-k2 "$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
+kill -9 "$(cat "$SD/pid")" 2>/dev/null || true
+for _ in $(seq 1 100); do kill -0 "$(cat "$SD/pid")" 2>/dev/null || break; sleep 0.1; done
+finish_move "$name" "the root helper is still K2's" "the server was not restarted on K5's daemon"
+undo_move "$name"
+ok "$name: it starts K5 again instead of waiting for it"
+
+name="a move back cut off among the commands"
+k5 daemon install --from-k2 "$REL" --wait 240
+[ "$rc" = 0 ] || fail "$name: the move: $rc $err"
+cut_move "$name" mv "$H/.local/bin/k2.k5-move." --back-to-k2 "$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
+reboot; [ "$(ready_as K2 30)" = K2 ] || fail "$name: K2 doesn't start"
+for path in "$ROOT/usr/local/bin:/usr/bin:/bin:$H/.local/bin" "$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin"; do
+    env -i PATH="$path" HOME="$H" k2 --version >/dev/null 2>&1 || fail "$name: no working k2 on PATH=$path"
+done
+undo_move "$name"
+k2_at="$(printf '%s\n' "$out" | grep -n "Restored $ROOT/usr/local/bin/k2 " | cut -d: -f1)"
+k5_at="$(printf '%s\n' "$out" | grep -n "Removed $ROOT/usr/local/bin/k5 " | cut -d: -f1)"
+[ -n "$k2_at" ] && [ -n "$k5_at" ] && [ "$k2_at" -lt "$k5_at" ] || fail "$name: k5 was taken away before k2 was back: $out"
+ok "$name: k2 works; the move back again finishes, k2 back before k5 goes"
+
+# A dropped connection (HUP) doesn't stop a move; Ctrl-C during the backup
+# does, and nothing stays.
+touch "$WORK/hup"
+k5 daemon install --from-k2 "$REL" --wait 240
+[ "$rc" = 0 ] && [ ! -f "$WORK/hup" ] && printf '%s' "$out" | grep -qF "Moved: $UNIT" || fail "a closed terminal stopped the move: rc $rc $out $err"
+undo_move "a closed terminal"
+ok "a closed terminal (HUP) while the programs are put in place: the move goes on to its end"
+touch "$WORK/int"
+before="$(snapshot)"
+k5 daemon install --from-k2 "$REL"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "it was told to stop (Ctrl-C, or a kill)" && printf '%s' "$err" | grep -qF "was deleted." || fail "Ctrl-C during the backup: rc $rc $out $err"
+[ "$(snapshot)" = "$before" ] && [ "$(bs productName)" = K2 ] || fail "Ctrl-C during the backup left something: $(find "$ROOT/var")"
+ok "Ctrl-C during the backup: it stops, its folder is deleted, K2 still answers"
 
 echo "== the move =="
 k2_ino="$(stat -c '%d:%i' "$H/.k2")"
@@ -769,6 +1001,9 @@ for want in "k5 study server-move — moving a headless Linux server from K2 to 
     printf '%s' "$v" | grep -qF -- "$want" || fail "/usr/local/bin/k5 study server-move lacks '$want':
 $v"
 done
+for want in "--user \"k2\" --version $BRIDGE --no-service" "/usr/local/bin/k2 --version as the daemon user"; do
+    printf '%s' "$v" | grep -qF -- "$want" || fail "/usr/local/bin/k5 study server-move lacks '$want': $v"
+done
 printf '%s' "$v" | grep -qF -- "k5 --version still answers" && fail "/usr/local/bin/k5 study server-move names k5 --version on the going-back line: $v"
 ok "/usr/local/bin/k5 study server-move (the installed shell CLI) names K2 and K5 as two products, the command as k5"
 ok "commands: /usr/local/bin/k5 is K5 $VER's CLI (0755, the daemon user's, as K2's k2 was); /usr/local/bin/k2 -> k5; ~/.local/bin/k2 -> /usr/local/bin/k5; k2 and k5 resolve to it and k2 --version says $VER in the unit's PATH and a login shell's"
@@ -809,6 +1044,17 @@ ok "backup $B: binaries, unit, root helper, daemon.toml (root only), move.json, 
 k5 daemon install --from-k2 "$REL"
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "already runs K5 $VER" || fail "re-run: rc $rc $out $err"
 ok "running it again: already moved, exit 0"
+# K5 runs and no backup of the move is there: whatever isn't K5's is said.
+mv "$ROOT/var/backups" "$WORK/backups.away"
+k5 daemon install --from-k2 "$REL"
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "Nothing to do" || fail "a whole move with no backup left: rc $rc $out $err"
+rm "$ROOT/usr/local/bin/k2"; k2cli "$K2V" >"$ROOT/usr/local/bin/k2"; chmod 0755 "$ROOT/usr/local/bin/k2"
+k5 daemon install --from-k2 "$REL"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "its move isn't finished:" && printf '%s' "$err" | grep -qF "$ROOT/usr/local/bin/k2 is still as before the move" \
+    && printf '%s' "$err" | grep -qF "No backup of that move was found" || fail "an unfinished move with no backup: rc $rc $out $err"
+rm "$ROOT/usr/local/bin/k2"; ln -s k5 "$ROOT/usr/local/bin/k2"
+mv "$WORK/backups.away" "$ROOT/var/backups"
+ok "with no backup to compare with, 'Nothing to do' only when every part is K5's; else what isn't is said"
 WANT_PRODUCT=K5
 refused "--back-to-k2 on a folder others may reach" "not a backup folder this move made" --back-to-k2 "$WORK/rt"
 mkdir "$ROOT/var/not-a-backup"
@@ -862,6 +1108,13 @@ v="$(env -i PATH="$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" HOME="$H" k2 
 k5 daemon install --back-to-k2 "$B"
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "already runs K2 $K2V" || fail "back again: $rc $out $err"
 ok "going back again: already K2, every saved file as saved, exit 0"
+# A record left by a move back that was cut off at its very end goes.
+printf '{"v":1,"backup":"%s","k5Version":"%s","steps":[],"done":true}\n' "$B" "$VER" >"$ROOT/var/backups/k2-to-k5/.progress.json"
+k5 daemon install --back-to-k2 "$B" --dry-run
+[ "$rc" = 0 ] && [ -f "$ROOT/var/backups/k2-to-k5/.progress.json" ] || fail "the dry run took the record away"
+k5 daemon install --back-to-k2 "$B"
+[ "$rc" = 0 ] && [ ! -e "$ROOT/var/backups/k2-to-k5/.progress.json" ] || fail "a whole K2 keeps the record of a move: $rc $out $err"
+ok "going back again clears a leftover record of the move"
 
 echo "== each later K2 release moves and comes back =="
 for v in 0.46.19 0.46.20 "$BRIDGE"; do

@@ -136,8 +136,8 @@ impl Part {
     }
 }
 
-/// The needs grouped by filesystem. `home`: the daemon's home, whose disk
-/// keeps `keep_home` free.
+/// The needs grouped by filesystem. `home`: the daemon's own folder
+/// (`~/.k2`), whose disk keeps `keep_home` free.
 pub(super) fn group(needs: &[Need], home: &Path, keep_home: u64, disk: &dyn Fn(&Path) -> Result<Disk, String>) -> Result<Vec<Part>, String> {
     let home_disk = disk(home)?;
     let mut parts: Vec<Part> = Vec::new();

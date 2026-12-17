@@ -15,7 +15,7 @@
 //!   commit of the store. A copy with the daemon's writes halfway in it
 //!   doesn't match, and is taken again.
 
-use super::{as_user, as_user_into, plain_path, say, space, Ctx, Step, User};
+use super::{as_user, as_user_into, interrupt, plain_path, say, space, Ctx, Step, User, FROM_NAME};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::time::Duration;
@@ -114,6 +114,7 @@ pub(super) fn copy_all(ctx: &Ctx, user: &User, k2_home: &Path, dbdir: &Path, sto
     std::fs::DirBuilder::new().mode(0o700).create(dbdir).map_err(|e| vec![format!("make {}: {e}.", dbdir.display())])?;
     std::os::unix::fs::chown(dbdir, Some(user.uid), Some(user.gid)).map_err(|e| vec![format!("chown {}: {e}.", dbdir.display())])?;
     for s in stores.iter().filter(|s| s.kind == Kind::Sqlite) {
+        interrupt::check().map_err(|e| vec![format!("{e}.")])?;
         let src = k2_home.join(&s.rel).to_string_lossy().into_owned();
         let dst = dbdir.join(s.rel.replace('/', "%")).to_string_lossy().into_owned();
         space::room_for(ctx, dbdir, sqlite_bytes(Path::new(&src))).map_err(|e| vec![format!("copy {src}: {e}.")])?;
@@ -157,6 +158,7 @@ pub(super) fn copy_redb(ctx: &Ctx, user: &User, src: &Path, dst: &Path, pause: D
     // Tries that failed though nothing wrote to the store meanwhile.
     let mut quiet = 0;
     for i in 0..REDB_TRIES {
+        interrupt::check().map_err(|e| vec![format!("{e}.")])?;
         if i > 0 {
             std::thread::sleep(pause);
         }
@@ -188,7 +190,7 @@ pub(super) fn copy_redb(ctx: &Ctx, user: &User, src: &Path, dst: &Path, pause: D
             }
         }
     }
-    Err(vec![format!("K2 wrote to {shown} during each of {REDB_TRIES} tries to copy it (the last: {last}). Run the move again at a quieter moment.")])
+    Err(vec![format!("{FROM_NAME} wrote to {shown} during each of {REDB_TRIES} tries to copy it (the last: {last}). Run the move again at a quieter moment.")])
 }
 
 /// Opens the redb file at `p` (a copy of root's own, nothing else has it
@@ -312,7 +314,7 @@ mod tests {
                 copy_redb(&ctx, &user, &src, &dst, Duration::from_millis(30)).expect("a whole copy");
                 assert_eq!(std::fs::metadata(&dst).expect("copy").mode() & 0o777, 0o600);
                 let n = rows(&dst);
-                assert!(n >= 500 && n % 5 == 0, "a whole commit: {n} rows");
+                assert!(n >= 500 && n.is_multiple_of(5), "a whole commit: {n} rows");
             }
             stop.store(true, std::sync::atomic::Ordering::SeqCst);
             let written = writer.join().expect("writer");

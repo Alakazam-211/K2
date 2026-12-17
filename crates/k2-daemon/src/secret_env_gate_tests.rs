@@ -146,6 +146,9 @@ fn a_start_names_only_what_its_workspace_may_use() {
 fn an_admin_starts_a_saved_preset_from_every_app() {
     use crate::sidecar_routes::Caller;
     let home = crate::test_support::TempHome::short();
+    // A start serves its session's socket on the daemon's runtime.
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio");
+    let _rt = rt.enter();
     k2_core::db::init_for_tests();
     let _shim = k2_core::test_env::AgentShim::with_body("[ \"$1\" = \"--help\" ] && exit 0\nexec cat");
     let dir = home.path().join("gate-apps");

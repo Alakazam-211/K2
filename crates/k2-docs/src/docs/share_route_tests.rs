@@ -582,6 +582,7 @@ fn nothing_writes_into_a_nested_workspace_through_the_outer_one() {
 }
 
 /// GET /cli/docs/read as `who`, on `path` (in `workspace` when given).
+#[cfg(unix)]
 fn read_as(who: &DocCaller, workspace: Option<&str>, path: &str) -> (String, String) {
     let mut params: HashMap<String, String> = [("path".to_string(), path.to_string())].into();
     if let Some(w) = workspace {

@@ -253,7 +253,7 @@ async fn open_docs(rx: &mut broadcast::Receiver<SessionEvent>, ms: u64) -> Vec<S
 fn seed(home: &Path, handle: &str) -> (String, std::path::PathBuf, String) {
     let dir = home.join(handle);
     std::fs::create_dir_all(dir.join(".k2")).expect("ws");
-    let dir = dir.canonicalize().expect("canonical ws");
+    let dir = dunce::canonicalize(&dir).expect("canonical ws");
     let id = uuid::Uuid::new_v4().to_string();
     let conv = uuid::Uuid::new_v4().to_string();
     let db = k2_core::db::shared();
@@ -269,7 +269,7 @@ fn seed(home: &Path, handle: &str) -> (String, std::path::PathBuf, String) {
 async fn an_agent_builds_a_live_doc_its_person_watches() {
     let tmp = std::env::temp_dir().join(format!("k2-docs-agent-live-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
     std::fs::create_dir_all(tmp.join(".k2")).expect("home");
-    let tmp = tmp.canonicalize().expect("canonical home");
+    let tmp = dunce::canonicalize(&tmp).expect("canonical home");
     std::env::set_var("HOME", &tmp);
     for (k, _) in std::env::vars() {
         if k.starts_with("K2_") || k.starts_with("K2SO_") {

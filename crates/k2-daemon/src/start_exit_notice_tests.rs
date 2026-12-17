@@ -352,6 +352,7 @@ async fn the_v2_durable_argv_never_carries_the_pair() {
 /// under `/tmp` it was the machine's `/tmp` (2,414 rules on a busy compute
 /// node, 12-16). Either way, past what a session start can carry, and
 /// whether it was depended on the machine.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fenced_and_unfenced_spawns_both_carry_the_pair() {
     let home = crate::test_support::TempHome::in_checkout();

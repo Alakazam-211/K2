@@ -84,23 +84,23 @@ export function missingHelperAdvice(
     case 'windows':
       return {
         hint:
-          'Windows Security probably removed frpc.exe, the connection\'s helper. Open Windows Security → Virus & threat protection → Protection history, choose Allow on device (or Restore) for frpc.exe, then Check again.' +
+          'Windows Security probably removed frpc.exe, the helper program the connection needs. On the server, open Windows Security → Virus & threat protection → Protection history, choose Allow on device (or Restore) for frpc.exe, then choose Check again.' +
           (frpcExpected ? ` ${PRODUCT_NAME} looks for it at ${frpcExpected}.` : ''),
         link: null,
       }
     case 'macos':
       return {
-        hint: "The connection needs a helper program called frpc, and it isn't on this computer. Install it with Homebrew or from the frp releases page, then check again.",
+        hint: "The connection needs a helper program called frpc, and it isn't on this server. Install it with Homebrew or from the frp releases page, then choose Check again.",
         link: { href: FRP_RELEASES_URL, label: 'Open the frp releases page' },
       }
     case 'linux':
       return {
-        hint: `The connection needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or install frpc with the package manager, then check again.`,
+        hint: `The connection needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or install frpc with the package manager, then choose Check again.`,
         link: null,
       }
     default:
       return {
-        hint: `The connection needs a helper program called frpc, and it isn't on this computer. Reinstall ${PRODUCT_NAME} or get frpc from the frp releases page, then check again.`,
+        hint: `The connection needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or get frpc from the frp releases page, then choose Check again.`,
         link: { href: FRP_RELEASES_URL, label: 'Open the frp releases page' },
       }
   }

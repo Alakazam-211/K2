@@ -2,6 +2,7 @@
 // reached, where, and offers the one next step.
 import { describe, it, expect } from 'vitest'
 import { summarizeTunnel, type TunnelFacts } from './tunnel-status'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 const base: TunnelFacts = {
   loaded: true,
@@ -90,6 +91,22 @@ describe('summarizeTunnel', () => {
       expect(s.hint).toContain('frpc')
       expect(s.hint).toContain('frp releases page')
       expect(s.link?.href).toBe('https://github.com/fatedier/frp/releases')
+    })
+
+    // The hints describe the server, which may be another machine, and name the button as it reads.
+    it('guard: each hint, word for word: the server, never this computer, and the "Check again" button', () => {
+      const at = 'C:\\Users\\a\\AppData\\Local\\K5\\frpc.exe'
+      expect(missing('windows', at).hint).toBe(
+        `Windows Security probably removed frpc.exe, the helper program the connection needs. On the server, open Windows Security → Virus & threat protection → Protection history, choose Allow on device (or Restore) for frpc.exe, then choose Check again. ${PRODUCT_NAME} looks for it at ${at}.`,
+      )
+      expect(missing('macos').hint).toBe("The connection needs a helper program called frpc, and it isn't on this server. Install it with Homebrew or from the frp releases page, then choose Check again.")
+      expect(missing('linux').hint).toBe(`The connection needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or install frpc with the package manager, then choose Check again.`)
+      expect(missing(null).hint).toBe(`The connection needs a helper program called frpc, and it isn't on this server. Reinstall ${PRODUCT_NAME}, or get frpc from the frp releases page, then choose Check again.`)
+      for (const os of ['windows', 'macos', 'linux', null, 'freebsd']) {
+        const hint = missing(os).hint
+        expect([os, /this computer/i.test(hint)]).toEqual([os, false])
+        expect([os, hint.endsWith('then choose Check again.')]).toEqual([os, true])
+      }
     })
 
     it('never says Homebrew outside macOS', () => {

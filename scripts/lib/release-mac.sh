@@ -201,7 +201,7 @@ k2_dmg_plain_summary() {
     [ -f "$f" ] || return 0
     for name in "$@"; do
         if [ -n "$name" ] && grep -qxF "$name" "$f"; then
-            printf '\033[1;31m  ✗  THE MAC INSTALLER %s HAS NO PICTURE (plain disk image): it installs, but its window is bare. Why: the bundle_dmg.sh output at Step 6 (Intel: Step 7.2)\033[0m\n' "$name"
+            printf '\033[1;31m  ✗  THE MAC INSTALLER %s HAS NO PICTURE (plain disk image): it installs, but its window is bare. Why: the bundle_dmg.sh output above\033[0m\n' "$name"
         fi
     done
 }

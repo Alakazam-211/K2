@@ -105,6 +105,7 @@ import {
 } from './workspace-tabs'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 
 /**
  * Plan B cross-window sync: the old Tauri `projects_update` /
@@ -3702,7 +3703,8 @@ function DefaultAgentSelector({ projectId, currentDefaultAgent }: { projectId: s
 /** Dropdown value that opens the custom ID field; never stored. */
 const CUSTOM_MODEL = '__custom__'
 
-function DefaultModelControls({
+/** Exported for tests. */
+export function DefaultModelControls({
   project,
 }: {
   project: ProjectWithWorkspaces
@@ -3824,6 +3826,7 @@ function DefaultModelControls({
                 }}
                 placeholder="Custom ID"
                 aria-label="Custom model ID"
+                {...NO_AUTO_TEXT}
                 className={`${SETTING_FIELD_WIDTH} type-control`}
               />
             </div>
@@ -4867,6 +4870,7 @@ function ProjectSkillsPanel({ projectPath, onOpenEditor }: { projectPath: string
             ref={nameInputRef}
             placeholder="Skill name (e.g. backend-eng)"
             aria-label="Skill name"
+            {...NO_AUTO_TEXT}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             className="w-full type-control"

@@ -8,6 +8,7 @@
 // Layout: the Settings card group, one row per delivery; Replace (which
 // overwrites a secret already there) asks first.
 
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 import React, { useCallback, useEffect, useId, useState } from 'react'
 import { daemonErrorOf, daemonErrorText } from '@/lib/daemon-error'
 import { Button, Input, Tag, type TagTone } from '@/components/ui'
@@ -204,6 +205,7 @@ function IncomingRow({
               autoFocus
               onChange={(e) => setName(e.target.value)}
               placeholder={`${row.name}_2`}
+              {...NO_AUTO_TEXT}
             />
             <Button type="submit" disabled={busy || !nameOk} data-testid="vault-incoming-as-save">
               Accept as

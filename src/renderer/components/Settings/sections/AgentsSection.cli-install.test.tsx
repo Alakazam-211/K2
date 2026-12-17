@@ -168,6 +168,17 @@ describe('Settings → Language Models → Providers / Models page', () => {
     expect(fetchPresets).toHaveBeenCalled()
   })
 
+  it('the Command field keeps what is typed: spell check, autocorrect and auto-capitals off (no `--` to em dash)', () => {
+    render(<AgentsSection />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add preset' }))
+    const command = within(screen.getByTestId('preset-form')).getByLabelText('Command')
+    expect(command.getAttribute('spellcheck')).toBe('false')
+    expect(command.getAttribute('autocorrect')).toBe('off')
+    expect(command.getAttribute('autocapitalize')).toBe('off')
+    // The Name is words: it keeps the system's help.
+    expect(within(screen.getByTestId('preset-form')).getByLabelText('Name').getAttribute('autocorrect')).toBeNull()
+  })
+
   it('the add form needs a name and a command, and Esc closes it', async () => {
     render(<AgentsSection />)
     fireEvent.click(screen.getByRole('button', { name: 'Add preset' }))

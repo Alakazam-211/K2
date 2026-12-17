@@ -35,6 +35,7 @@
 // then what K2 sets up on a second, then the charter, folded, as formatted
 // text on an inset well.
 
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import remarkGfm from 'remark-gfm'
 import { Button, Callout, Checkbox, Input, Radio, RadioTile, Spinner, Surface, Tag, Textarea, TileIcon } from '@/components/ui'
@@ -710,7 +711,7 @@ function CreateAgentBody(): React.JSX.Element {
             className={DIALOG_FIELD}
             value={handle}
             autoComplete="off"
-            spellCheck={false}
+            {...NO_AUTO_TEXT}
             aria-invalid={shown(problems.handle) ? true : undefined}
             aria-describedby={ids.handleHint}
             onChange={(e) => {
@@ -736,7 +737,7 @@ function CreateAgentBody(): React.JSX.Element {
             value={folder}
             placeholder={root ? undefined : 'Chosen by the server'}
             autoComplete="off"
-            spellCheck={false}
+            {...NO_AUTO_TEXT}
             aria-invalid={shown(problems.folder) ? true : undefined}
             onChange={(e) => {
               setFolder(e.target.value)

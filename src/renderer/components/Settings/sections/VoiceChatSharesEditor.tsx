@@ -5,6 +5,7 @@
 // {username, agents, gardens}` replaces both lists; the daemon resolves
 // each agent address and Garden id and refuses an unknown one.
 
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 import { useEffect, useState } from 'react'
 import { SHARED_CONTEXT_NOTICE, splitShareList, type VoiceChatShares } from './connect-user-roles'
 
@@ -69,6 +70,7 @@ export function VoiceChatSharesEditor({ username, shares, onSave }: VoiceChatSha
           value={agents}
           placeholder="agent address, e.g. demo"
           aria-label={`${username} shared agents`}
+          {...NO_AUTO_TEXT}
           onChange={(e) => setAgents(e.target.value)}
         />
       </div>
@@ -79,6 +81,7 @@ export function VoiceChatSharesEditor({ username, shares, onSave }: VoiceChatSha
           value={gardens}
           placeholder="Garden id, e.g. g-1a2b3c4d"
           aria-label={`${username} shared Gardens`}
+          {...NO_AUTO_TEXT}
           onChange={(e) => setGardens(e.target.value)}
         />
         <Button className="flex-shrink-0" disabled={busy || !dirty} onClick={() => void save()}>

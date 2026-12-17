@@ -7,6 +7,7 @@ import AgentIcon from '@/components/AgentIcon/AgentIcon'
 import { useRoom } from '@/components/Room/RoomContext'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { useTip } from '@/lib/tip'
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 
 interface PresetsBarProps {
   cwd: string
@@ -422,6 +423,8 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
             value={form.command}
             onChange={(e) => setForm((s) => ({ ...s, command: e.target.value }))}
             placeholder="Command (e.g. aider --model gpt-4)"
+            aria-label="Command"
+            {...NO_AUTO_TEXT}
             style={{
               height: '26px',
               width: '220px',

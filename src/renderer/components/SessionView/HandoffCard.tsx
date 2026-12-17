@@ -8,6 +8,7 @@
 // so an agent can't accept its own card. A name clash (`name_taken`) offers
 // a new name or Replace (a new version of the current secret).
 
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { useState, type JSX } from 'react'
 import { daemonErrorOf, daemonErrorText } from '@/lib/daemon-error'
@@ -168,6 +169,7 @@ export function HandoffCard({ handoff, answeredBy, nowSec, onDecide, remoteHost 
             onChange={(e) => setNewName(e.target.value)}
             placeholder={`${handoff.name}_${agent.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`}
             aria-label="Accept as"
+            {...NO_AUTO_TEXT}
             className={`flex-1 min-w-0 bg-transparent ${text} outline-none border ${border} px-2 py-0.5 font-mono`}
           />
           <button

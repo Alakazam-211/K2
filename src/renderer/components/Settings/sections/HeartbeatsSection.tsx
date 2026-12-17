@@ -1,5 +1,6 @@
 // Settings is about the window's server: heartbeats open in the primary
 // room's tabs.
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 import { PrimaryRoom } from '@/components/Room/PrimaryRoom'
 import { floatMaterial } from '@/components/ui/float-material'
 import { useTabsStore } from '@/stores/tabs'
@@ -260,6 +261,8 @@ function ScheduleEditor({ initial, onCancel, onSave, isEdit }: ScheduleEditorPro
               value={name}
               onChange={(e) => setName(e.target.value.toLowerCase())}
               placeholder="daily-brief"
+              aria-label="Heartbeat name"
+              {...NO_AUTO_TEXT}
               className="w-full px-2 py-1.5 type-control bg-[var(--color-bg-elevated)] border border-[var(--color-border)] text-[var(--color-text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
             />
             <div className="type-hint text-[var(--color-text-muted)] mt-1">

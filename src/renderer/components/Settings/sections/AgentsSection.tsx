@@ -37,6 +37,7 @@ import { Button, Callout, Input, OverflowMenu, Surface, Tag, Toggle } from '@/co
 import { HALVES_MIN_WIDTH, ScrollEdge, halves, useCssWidth } from '../controls/halves'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
+import { NO_AUTO_TEXT } from '@/lib/no-auto-text'
 
 /** "Opens with ⇧⌘T …" with the chord this platform really uses. */
 export function defaultAgentLaunchCopy(os?: DesktopOs): string {
@@ -810,7 +811,7 @@ function PresetForm({
         <Input ref={nameRef} aria-label="Name" value={form.label} placeholder="e.g. Aider with GPT" onChange={(e) => patch({ label: e.target.value })} className="w-full type-control" />
       </SettingRow>
       <SettingRow label="Command" hint={`What ${PRODUCT_NAME} runs in a new terminal, with any options.`} field>
-        <Input aria-label="Command" value={form.command} placeholder="e.g. aider --model gpt-4o" onChange={(e) => patch({ command: e.target.value })} className="w-full type-control font-mono" spellCheck={false} />
+        <Input aria-label="Command" value={form.command} placeholder="e.g. aider --model gpt-4o" onChange={(e) => patch({ command: e.target.value })} className="w-full type-control font-mono" {...NO_AUTO_TEXT} />
       </SettingRow>
       <SettingRow label="Icon" hint="An emoji. Leave it empty to use the agent’s logo." field>
         <Input aria-label="Icon" value={form.icon} placeholder="Agent’s logo" onChange={(e) => patch({ icon: e.target.value })} className="w-full type-control" />

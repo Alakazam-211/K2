@@ -15,6 +15,9 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {}),
 }))
 
+const showContextMenu = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null))
+vi.mock('@/lib/context-menu', () => ({ showContextMenu: () => showContextMenu() }))
+
 vi.mock('@/lib/daemon-cli', () => ({
   daemonCliGet: vi.fn(async () => []),
   daemonCliGetText: vi.fn(async () => ''),
@@ -124,5 +127,35 @@ describe('PresetsBar add form', () => {
     fireEvent.click(screen.getByTitle('Add agent preset'))
     fireEvent.keyDown(screen.getByTestId('presets-bar-form'), { key: 'Escape' })
     expect(screen.queryByTestId('presets-bar-form')).toBeNull()
+  })
+})
+
+/** A typed field keeps exactly what was typed: macOS smart dashes, quotes,
+ *  autocorrect and auto-capitals stay off (`--model` must not become `—model`). */
+function expectNoAutoText(el: HTMLElement): void {
+  expect(el.getAttribute('spellcheck')).toBe('false')
+  expect(el.getAttribute('autocorrect')).toBe('off')
+  expect(el.getAttribute('autocapitalize')).toBe('off')
+}
+
+describe('PresetsBar form: the Command field keeps what is typed', () => {
+  it('the add form’s Command field has spell check, autocorrect and auto-capitals off', () => {
+    renderInClip(<PresetsBar cwd="/ws" />)
+    fireEvent.click(screen.getByTitle('Add agent preset'))
+    expectNoAutoText(screen.getByPlaceholderText(/Command/))
+    // The Label is words, not a command: it keeps the system's help.
+    expect(screen.getByPlaceholderText('Label').getAttribute('autocorrect')).toBeNull()
+  })
+
+  it('right-click > Edit on a preset: the same', async () => {
+    usePresetsStore.setState({
+      presets: [{ id: 'p1', label: 'Stand-in', command: 'standin --mode wild', icon: '', enabled: 1, sortOrder: 0, isBuiltIn: 0, createdAt: 1, inject_flow: null }] as never,
+    })
+    showContextMenu.mockResolvedValueOnce('edit')
+    renderInClip(<PresetsBar cwd="/ws" />)
+    fireEvent.contextMenu(screen.getByTitle('standin --mode wild'))
+    const command = (await screen.findByDisplayValue('standin --mode wild')) as HTMLInputElement
+    expect(command.getAttribute('aria-label')).toBe('Command')
+    expectNoAutoText(command)
   })
 })

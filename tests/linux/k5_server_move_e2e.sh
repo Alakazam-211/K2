@@ -243,6 +243,10 @@ k2cli "$K2V" >"$ROOT/usr/local/bin/k2"; chmod 0755 "$ROOT/usr/local/bin/k2"
 k2cli "$BELOW" >"$H/.local/bin/k2"; chmod 0755 "$H/.local/bin/k2"
 printf 'old root helper %s\n' "$K2V" >"$ROOT/usr/local/libexec/k2-root-helper"
 chmod 0755 "$ROOT/usr/local/libexec/k2-root-helper"
+# The App engine K2 installed (what runs Apps in containers): the move never
+# replaces it, K5's daemon does after its first start.
+printf 'the App engine of K2 %s\n' "$K2V" >"$ROOT/usr/local/libexec/k2-app-engine"
+chmod 0755 "$ROOT/usr/local/libexec/k2-app-engine"
 printf 'user = "k2"\nunit = "k2-daemon.service"\nscope = "system"\n' >"$ROOT/etc/k2-root-helper/daemon.toml"
 printf "K2 $K2V's file\n" >"$H/.k2/k2-was-here.txt"
 printf 'not a database\n' >"$H/.k2/fake.db"
@@ -340,6 +344,20 @@ release() { # release <dir>
 }
 JSON
 }
+# The release's App engine, with its signature (optional in the folder): an
+# ELF header for this arch, the engine's build marker and the brand's mark.
+engine() { # engine <dir> <version> <brand>
+    local e="$1/k2-app-engine-linux-$ARCH"
+    python3 - "$e" "$2" "$ARCH" "$3" <<'PY'
+import struct, sys
+path, version, arch, brand = sys.argv[1:]
+h = bytearray(64); h[0:4] = b"\x7fELF"; h[4] = 2; h[5] = 1
+h[18:20] = struct.pack("<H", {"x86_64": 62, "aarch64": 183}[arch])
+mark = ("K5_BRAND_MARK=" + brand).encode().ljust(32, b"\0")
+open(path, "wb").write(bytes(h) + b"\0pad\0" + ("K2_APP_ENGINE_BUILD v=%s proto=3 arch=%s;" % (version, arch)).encode() + b"\0" + mark + b"\0")
+PY
+    "$TESTSIGN" engine-sig "$e" "$2" 3 "$ARCH" >"$e.sig"
+}
 release "$REL"
 ok "release folder: K5 $VER for linux-$ARCH, every file signed with the TEST key (update-key and root-helper forms)"
 
@@ -427,6 +445,8 @@ printf '%s' "$out" | grep -qF "added as $ROOT/etc/systemd/system/$UNIT.d/k5-exit
 printf '%s' "$out" | grep -qF "databases:      2 under" || fail "dry run: two databases (fake.db is no database): $out"
 printf '%s' "$out" | grep -qF "commands:       $ROOT/usr/local/bin/k5: K5's k5 CLI (owner k2)" || fail "dry run: the k5 command line: $out"
 printf '%s' "$out" | grep -qF "$ROOT/usr/local/bin/k2 → k5" || fail "dry run: the k2 link line: $out"
+printf '%s' "$out" | grep "App engine: " | grep -qF "k2-app-engine-linux-$ARCH isn't in the release folder: K5 downloads it after its first start, and Apps run on the current one until then." \
+    || fail "dry run: no App engine line: $out"
 printf '%s' "$out" | grep -qF "$H/.local/bin/k2 → $ROOT/usr/local/bin/k5 (as k2)" || fail "dry run: the ~/.local/bin/k2 line: $out"
 [ "$(snapshot)" = "$before" ] || fail "the dry run changed something"
 ok "--dry-run: the plan (exit-77 drop-in, 2 databases), nothing changed; run from a folder no program of the move can enter"
@@ -481,6 +501,14 @@ BAD5="$WORK/rel-k2ver"; release "$BAD5"; sed -i "s/\"version\": \"$VER\"/\"versi
 refused "a K2 release folder" "says version $K2V: not a K5 release that keeps a server's home" --from-k2 "$BAD5"
 BAD6="$WORK/rel-missing"; release "$BAD6"; rm "$BAD6/k2-root-helper-linux-$ARCH.sig"
 refused "a missing root helper signature" "has no usable k2-root-helper-linux-$ARCH.sig" --from-k2 "$BAD6"
+BAD7="$WORK/rel-engine"; release "$BAD7"; engine "$BAD7" "$VER" k5; printf 'x' >>"$BAD7/k2-app-engine-linux-$ARCH"
+refused "an App engine changed after signing" "APP ENGINE NOT VERIFIED (k2-app-engine-linux-$ARCH): signature not valid" --from-k2 "$BAD7"
+engine "$BAD7" "$K2V" k5
+refused "an App engine of another version" "it is v$K2V, but the release is v$VER" --from-k2 "$BAD7"
+engine "$BAD7" "$VER" k2
+refused "K2's App engine" "it is another product's (brand mark: k2)" --from-k2 "$BAD7"
+engine "$BAD7" "$VER" k5; rm "$BAD7/k2-app-engine-linux-$ARCH.sig"
+refused "an App engine with no signature" "has no usable k2-app-engine-linux-$ARCH.sig" --from-k2 "$BAD7"
 mkdir -m 0777 "$WORK/open"
 refused "a backup folder under a folder anyone may write" "it must be a folder owned by root that no one else may write" --from-k2 "$REL" --backup-dir "$WORK/open/b"
 [ ! -e "$WORK/open/b" ] || fail "the refused backup folder was made"
@@ -687,6 +715,8 @@ ok "home kept: keep-k2-home.json written, ~/.k2 the same folder (K2's files as t
 cmp -s "$H/.local/bin/k2-daemon" "$DAEMON" || fail "ExecStart isn't K5's daemon"
 cmp -s "$H/.local/bin/k5-cli" "$K5CLI" || fail "k5-cli isn't K5's"
 cmp -s "$ROOT/usr/local/libexec/k2-root-helper" "$HELPER" || fail "the root helper isn't K5's"
+grep -qx "the App engine of K2 $K2V" "$ROOT/usr/local/libexec/k2-app-engine" || fail "the move replaced the App engine"
+[ ! -e "$H/.k2/update/engine" ] && printf '%s' "$out" | grep "^App engine: " | grep -qF "isn't in the release folder: K5 downloads it after its first start" || fail "the App engine, not in the folder: $out"
 cmp -s "$UNITF" "$WORK/unit.orig" || fail "the unit file changed"
 grep -qx "RestartPreventExitStatus=77" "$ROOT/etc/systemd/system/$UNIT.d/k5-exit-77.conf" || fail "no exit-77 drop-in"
 [ ! -e "$H/.config/systemd/user" ] || fail "a user unit was written"
@@ -868,11 +898,18 @@ echo "$K2V" >"$WORK/k2-version"
 systemctl restart "$UNIT" || fail "K2 $K2V didn't start again"
 [ "$(ready_as K2 30)" = K2 ] && [ "$(bs version)" = "$K2V" ] || fail "the fake K2 doesn't answer as $K2V again"
 
-echo "== the move again (the home's decision already made) =="
+echo "== the move again (the home's decision already made), the App engine in the release folder =="
+engine "$REL" "$VER" k5
 k5 daemon install --from-k2 "$REL" --wait 240
 [ "$rc" = 0 ] && [ "$(bs productName)" = K5 ] || { tail -20 "$SD/daemon.log" >&2; fail "second move: $rc $err"; }
 [ "$(ls -d "$ROOT/var/backups/k2-to-k5/"* | wc -l)" = 2 ] || fail "the second move made no backup of its own"
 ok "moved again on the kept home: K5 $VER, a second backup"
+for f in "k2-app-engine-linux-$ARCH" "k2-app-engine-linux-$ARCH.sig"; do
+    cmp -s "$H/.k2/update/engine/$VER/$f" "$REL/$f" || fail "the App engine's $f isn't staged for K5's first start"
+done
+printf '%s' "$out" | grep -qF "App engine: v$VER from the release folder: K5 installs it in the minutes after its first start" || fail "no App engine line: $out"
+grep -qx "the App engine of K2 $K2V" "$ROOT/usr/local/libexec/k2-app-engine" || fail "the move itself replaced the App engine"
+ok "the release folder's App engine is checked and staged where K5's first start installs it from"
 
 echo
 echo "k5 server move e2e: $pass passed"

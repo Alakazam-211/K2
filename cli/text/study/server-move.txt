@@ -22,6 +22,10 @@ BEFORE (K2 0.46.18 or newer, running; K5's files at hand)
        k2-daemon-linux-<arch>        + .sig2
        k5-cli-linux-<arch>           + .sig2 + .sha256
        k2-root-helper-linux-<arch>   + .sig  + .sha256
+       k2-app-engine-linux-<arch>    + .sig  (optional: the App engine)
+     Without the App engine, K5 downloads it after its first start and Apps
+     run on the current one until then; a server with no internet needs the
+     two files here (or later: k2 app engine install --from <folder>).
      All from the same K5 release (0.47.0 or newer). The move reads only this
      folder: it contacts no network. Run that folder's own k5-cli: the K5
      command it installs is the one it carries, and must be the release's.
@@ -57,7 +61,8 @@ THE MOVE
     root helper, daemon.toml, the commands, the tunnel certificate and key,
     a sqlite .backup of each database with integrity_check), adds the
     exit-77 drop-in if missing, swaps the root helper, the k2 command and
-    the daemon, then the commands, stops each skin gateway (a --skin
+    the daemon, then the commands, stages the App engine (K5 installs it in
+    the minutes after its first start), stops each skin gateway (a --skin
     site's helper, which outlives restarts), restarts the unit (never stops
     it), waits for K5 on /boot-status, checks each gateway runs again from
     K5's daemon and confirms the home was kept. Its last lines name the

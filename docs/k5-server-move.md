@@ -71,7 +71,8 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
    for f in daemon-latest.json \
             k2-daemon-linux-$A k2-daemon-linux-$A.sig2 \
             k5-cli-linux-$A k5-cli-linux-$A.sig2 k5-cli-linux-$A.sha256 \
-            k2-root-helper-linux-$A k2-root-helper-linux-$A.sig k2-root-helper-linux-$A.sha256; do
+            k2-root-helper-linux-$A k2-root-helper-linux-$A.sig k2-root-helper-linux-$A.sha256 \
+            k2-app-engine-linux-$A k2-app-engine-linux-$A.sig; do
        curl -fsSLO "$B/$f"
    done
    chmod 700 k5-cli-linux-$A
@@ -82,9 +83,16 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
    installs is the CLI that program carries, and it must be the release's
    version (another is refused).
 
+   The last two are the App engine, for a server that runs Apps in
+   containers. They are optional: without them the move says so, K5 downloads
+   the engine after its first start, and Apps keep running on the current one
+   until then. One without the other is refused.
+
    The same files are on K5's GitHub release. The move reads only this folder
    and contacts no network, so an air-gapped server works the same once the
-   folder is copied over.
+   whole folder is copied over, the App engine with it. (Left out there, K5
+   can't download it: `k5 app engine install --from <folder>` installs it
+   later from a folder with the two files.)
 4. **Free disk space.** The server keeps running on the disk the move writes
    to, so the move adds up what it needs before it writes anything: the copies
    of K2's programs and of every database (with its write-ahead log), K5's
@@ -112,8 +120,10 @@ In order, with nothing changed until every check passes:
    `daemon-latest.json`, the program's from its `.sha256`), and K5's brand
    mark in both. The root helper: signed by a root-helper key, its build
    marker equal to the signed comment and the release's version, protocol 3
-   or newer, not a test build, its sha256. The bytes checked are the bytes
-   installed.
+   or newer, not a test build, its sha256. The App engine, when the folder
+   holds it: signed by a root-helper key, its build marker equal to the signed
+   comment and the release's version, and K5's brand mark. The bytes checked
+   are the bytes installed.
 2. **The server.** The unit is loaded, runs as a normal user (`User=`), from
    `<dir>/k2-daemon`, and is running; K2 at or above 0.46.18 answers its
    `/boot-status`; no user unit for the daemon competes with the system unit:
@@ -165,6 +175,12 @@ In order, with nothing changed until every check passes:
      `/usr/local/bin`; another owner's copy is left, and said): a
      link to `/usr/local/bin/k5`, written as the daemon user, so a login
      shell (which puts `~/.local/bin` first) runs K5's CLI too.
+
+   Then the App engine, when the release folder holds it and one is installed
+   here: into `~/.k2/update/engine/<version>/`, as the daemon user. K5 installs
+   it from there in the minutes after its first start, through the root helper,
+   which checks the signature again (`k5 app engine status`); Apps run on the
+   current engine until then.
 
    The unit file itself is not edited, and no user unit is written.
 5. **Restart, never stop.** First each skin gateway is stopped (`k2-daemon
@@ -241,6 +257,10 @@ is, and the move back says so. K5 turns on the new `k5` command in
 K2's kept settings (`~/.k2`), and it stays on after going back: K2 may then
 link `~/.local/bin/k2` to its own `k5-cli`. `k2` still works and reports
 K2's version.
+The App engine goes back the way it came: K2's daemon installs its own
+version's at its next start, downloading it when it isn't staged; Apps run on
+the engine that is there until then. An air-gapped server needs K2's
+`k2-app-engine` and its `.sig` in a folder for `k2 app engine install --from`.
 The database copies stay in `<backup>/db/` (root's); restoring them (daemon
 stopped, then owned by the daemon user again) gives back the data as it was
 before the move, without what K5 wrote since.

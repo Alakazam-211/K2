@@ -147,6 +147,8 @@ mod backup;
 mod commands;
 /// A K2 run by a systemd user unit: refused, with the next step.
 mod user_units;
+/// The App engine of the release, staged for the new daemon.
+mod engine;
 /// `--back-to-k2`: the kernel checks unloaded before an older root helper.
 mod kernel_checks;
 /// The backup keeps the tunnel certificate and key from before the move.
@@ -215,13 +217,17 @@ pub fn help() -> String {
     k2-daemon-linux-<arch>       + .sig2
     k5-cli-linux-<arch>          + .sig2 + .sha256
     k2-root-helper-linux-<arch>  + .sig  + .sha256
-  The move reads only that folder: it contacts no network.
+    k2-app-engine-linux-<arch>   + .sig  (optional: the App engine, for a
+                                        server that runs Apps in containers)
+  The move reads only that folder: it contacts no network. Without the App
+  engine in it, {PRODUCT} downloads that after the move.
 
   What --from-k2 does, in order. Nothing changes until every check passes:
     1. Checks the files: the daemon and the {CLI} program signed by an update
        key for exactly that file and version, their sha256, and {PRODUCT}'s
        brand mark in both; the root helper signed by a root-helper key, its
-       build marker equal to the signed comment, its sha256.
+       build marker equal to the signed comment, its sha256; the App engine,
+       when it is there, the same way.
     2. Checks the server, and says which fact failed: the system unit runs
        K2's daemon as a normal user (User=), from <dir>/k2-daemon (a daemon
        run by a systemd user unit, install-daemon.sh's, is refused with what
@@ -252,6 +258,8 @@ pub fn help() -> String {
        /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI the daemon user owns
        at ~/.local/bin/k2 or ~/.local/bin/{CLI} a link to /usr/local/bin/{CLI}
        (as the daemon user). Each is saved in the backup first.
+       The App engine, where {PRODUCT} installs it from at its first start; Apps
+       run on the current one until then.
     5. Stops each skin gateway (k2-daemon --skin-gateway, a --skin site's
        helper that outlives restarts), restarts the unit (never stops it),
        waits for /boot-status: ready, {PRODUCT}, the release's version, and
@@ -1115,26 +1123,33 @@ fn whose(bytes: &Option<Vec<u8>>) -> AtTarget {
 fn put_binary(ctx: &Ctx, user: &User, w: Writer, stage_dir: &Path, bytes: &[u8], dst: &Path) -> Result<(), String> {
     match w {
         Writer::Root => root_replace(dst, bytes, 0o755),
-        Writer::User => {
-            let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let src = stage_dir.join(format!("{name}.for-user"));
+        Writer::User => put_as_user(ctx, user, stage_dir, bytes, dst, "0755"),
+    }
+}
+
+/// The daemon user puts `bytes` at `dst`, `mode`: copied from a root-owned
+/// file in `stage_dir` beside `dst`, then renamed over it.
+fn put_as_user(ctx: &Ctx, user: &User, stage_dir: &Path, bytes: &[u8], dst: &Path, mode: &str) -> Result<(), String> {
+    let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let src = stage_dir.join(format!("{name}.for-user"));
+    let _ = std::fs::remove_file(&src);
+    write_new(&src, bytes, 0o644).map_err(|e| {
+        let _ = std::fs::remove_file(&src);
+        format!("write {}: {e}", src.display())
+    })?;
+    let src_s = src.to_string_lossy().into_owned();
+    let dst_s = dst.to_string_lossy().into_owned();
+    let new = format!("{dst_s}.k5-move");
+    for (tool, args) in [("cp", vec!["--", src_s.as_str(), new.as_str()]), ("chmod", vec![mode, "--", new.as_str()]), ("mv", vec!["-f", "--", new.as_str(), dst_s.as_str()])] {
+        let r = as_user(ctx, user, tool, &args);
+        if !r.ok {
+            let _ = as_user(ctx, user, "rm", &["-f", "--", new.as_str()]);
             let _ = std::fs::remove_file(&src);
-            write_new(&src, bytes, 0o644).map_err(|e| format!("write {}: {e}", src.display()))?;
-            let src_s = src.to_string_lossy().into_owned();
-            let dst_s = dst.to_string_lossy().into_owned();
-            let new = format!("{dst_s}.k5-move");
-            for (tool, args) in [("cp", vec!["--", src_s.as_str(), new.as_str()]), ("chmod", vec!["0755", "--", new.as_str()]), ("mv", vec!["-f", "--", new.as_str(), dst_s.as_str()])] {
-                let r = as_user(ctx, user, tool, &args);
-                if !r.ok {
-                    let _ = as_user(ctx, user, "rm", &["-f", "--", new.as_str()]);
-                    let _ = std::fs::remove_file(&src);
-                    return Err(format!("{tool} {} as {}: {}", args.join(" "), user.name, r.why()));
-                }
-            }
-            let _ = std::fs::remove_file(&src);
-            Ok(())
+            return Err(format!("{tool} {} as {}: {}", args.join(" "), user.name, r.why()));
         }
     }
+    let _ = std::fs::remove_file(&src);
+    Ok(())
 }
 
 /// Removes the file at a binary's place, as `w` (the daemon user's through
@@ -1338,6 +1353,8 @@ struct Release {
     k5cli: Vec<u8>,
     helper: Vec<u8>,
     helper_protocol: u32,
+    /// The App engine, when the folder holds it.
+    engine: Option<engine::Engine>,
 }
 
 /// `<dir>/<name>`: a plain file (no link), read once.
@@ -1416,7 +1433,8 @@ fn check_release(ctx: &Ctx, dir: &str, arch: &str) -> Step<Release> {
     if want.is_empty() || got != want {
         return Err(vec![format!("SHA256 MISMATCH for {ha}: expected {want}, got {got}. Nothing was changed.")]);
     }
-    Ok(Release { version: mver, daemon, k5cli, helper, helper_protocol: vb.protocol })
+    let engine = engine::in_folder(ctx, d, arch, &mver)?;
+    Ok(Release { version: mver, daemon, k5cli, helper, helper_protocol: vb.protocol, engine })
 }
 
 /// The backup's record, as JSON text.
@@ -1559,7 +1577,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
 
     // 1. The release folder.
     say(&format!("Checking the release folder {} ...", o.dir));
-    let rel = check_release(&ctx, &o.dir, &arch)?;
+    let mut rel = check_release(&ctx, &o.dir, &arch)?;
     say(&format!("  {PRODUCT} {}: the daemon and the {CLI} program verified (update key, sha256, brand mark {BRAND_ID}); the root helper verified (root-helper key, marker, protocol {}, sha256)", rel.version, rel.helper_protocol));
 
     // 2. The server.
@@ -1707,6 +1725,8 @@ fn from_k2(o: &FromOpts) -> Step<()> {
 
     let dbs = if o.backup_done.is_some() { Vec::new() } else { stores::find(&ctx, &user, &k2_home)? };
     let db_bytes: u64 = dbs.iter().map(|d| d.bytes).sum();
+    let app_engine = engine::plan(engine::installed(&ctx), rel.engine.take());
+    let engine_line = app_engine.line(&arch, &rel.version);
 
     // Room on every disk the move writes to, before anything is written; the
     // dry run says the same.
@@ -1719,6 +1739,8 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         space::need(exec.parent().unwrap_or(&user.home), programs, &format!("for {PRODUCT}'s programs (K2's stay on disk until the restart)")),
         space::need(&helper_path, if old_helper.is_some() { rel.helper.len() as u64 } else { 0 }, "for the root helper"),
         space::need(&ctx.at(commands::SYS_BIN_REL), cmds.script.len() as u64, &format!("for the {CLI} command")),
+        space::need(&k2_home, app_engine.len(), "for the App engine, until it is installed"),
+        space::need(&ctx.at(engine::ENGINE_REL), app_engine.len(), "for the App engine"),
         space::need(&k2_home, db_bytes + space::FIRST_START, &format!("for {PRODUCT}'s first start")),
     ];
     let disks = space::group(&needs, &user.home, space::KEEP_HOME, &|p| space::disk_of(&ctx, p)).map_err(|e| vec![format!("Couldn't read the free disk space: {e}. Nothing was changed.")])?;
@@ -1741,6 +1763,9 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("  root helper:    {} v{} protocol {}: {helper_action}", helper_path.display(), rel.version, rel.helper_protocol));
         for (i, l) in cmds.lines(&user).iter().enumerate() {
             say(&format!("  {}{l}", if i == 0 { "commands:       " } else { "                " }));
+        }
+        if !engine_line.is_empty() {
+            say(&format!("  App engine:     {engine_line}"));
         }
         for g in &gws {
             say(&format!("  skin gateway:   App {} (pid {}, {}): stopped before the restart, started again by {PRODUCT} from its own binary", g.app, g.pid, g.listen));
@@ -1812,6 +1837,17 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     commands::apply(&ctx, &user, &cmds).map_err(failed)?;
     for l in cmds.lines(&user) {
         say(&format!("Commands: {l}"));
+    }
+
+    // The App engine, where the new daemon's first start finds it. Not
+    // worth stopping for: without it the new daemon downloads it.
+    if let engine::Plan::Stage(e) = &app_engine {
+        match engine::stage(&ctx, &user, &scratch.0, &k2_home, &rel.version, &arch, e) {
+            Ok(_) => say(&format!("App engine: {engine_line}.")),
+            Err(why) => say(&format!("App engine: couldn't put it where {PRODUCT} looks ({why}). {}.", engine::Plan::Download.line(&arch, &rel.version))),
+        }
+    } else if !engine_line.is_empty() {
+        say(&format!("App engine: {engine_line}."));
     }
 
     // Scanned again here: a gateway started (or one ended) while the

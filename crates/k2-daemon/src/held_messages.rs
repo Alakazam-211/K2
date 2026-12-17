@@ -28,7 +28,11 @@
 //!   never goes on disk; a Postal message, which goes to the inbox at
 //!   once; the compose box, which keeps the words) says so with
 //!   [`refusing`]: it is refused as before. Only a text already in the
-//!   input box is then held, in memory, for its Enter.
+//!   input box is then held, in memory, for its Enter. A Postal message's
+//!   stored file is its text meanwhile: its hold's id is the Postal
+//!   delivery id, and its Enter or its give-up ends the landing
+//!   ([`crate::postal_net::receive::typed_hold_ended`]); a restart leaves
+//!   the file for Postal to settle to the inbox, never typed again.
 //!
 //! One daemon thread looks at the waiting sessions every [`TICK`], only
 //! while there are some. It reads screens; it writes nothing to a terminal
@@ -262,6 +266,10 @@ struct Waiting {
     busy: HashSet<String>,
     clear_since: HashMap<String, Instant>,
     running: bool,
+    /// Postal messages whose typed hold ended (its Enter went in, or it was
+    /// given up) and whose landing is being finished: still theirs, so a
+    /// look at the stored file meanwhile leaves it alone.
+    postal_ending: HashSet<String>,
 }
 
 static WAITING: LazyLock<Mutex<Waiting>> = LazyLock::new(|| Mutex::new(Waiting::default()));
@@ -289,6 +297,32 @@ pub(crate) fn queue_behind(session: &SessionId) -> bool {
     }
     let sid = session.to_string();
     waiting().entries.iter().any(|e| e.item.session == sid && e.item.gave_up.is_none())
+}
+
+/// Is Postal message `delivery_id` typed at a prompt here, its Enter
+/// still owed (or its landing being finished)? False after a restart.
+pub(crate) fn postal_typed_waits(delivery_id: &str) -> bool {
+    let w = waiting();
+    w.postal_ending.contains(delivery_id) || w.entries.iter().any(|e| e.memory_only && e.id == delivery_id)
+}
+
+/// Postal finished the landing of `delivery_id` ([`postal_typed_waits`]).
+pub(crate) fn postal_ended(delivery_id: &str) {
+    waiting().postal_ending.remove(delivery_id);
+}
+
+/// A Postal message typed at a prompt and held in memory for its Enter:
+/// its id is its Postal delivery id, and its stored file is its text.
+fn postal_typed(e: &Entry) -> bool {
+    e.memory_only && k2_core::postal::files::has_inbound(&e.id)
+}
+
+/// Its hold ended (`gave_up`: why it was given up; `None`: its Enter went
+/// in): Postal finishes its landing on the message's lane. Marked first,
+/// so the stored file is never taken for one a restart left.
+fn end_postal(e: &Entry, gave_up: Option<&str>) {
+    waiting().postal_ending.insert(e.id.clone());
+    e.on_its_db(|| crate::postal_net::receive::typed_hold_ended(&e.id, gave_up));
 }
 
 /// One message to hold.
@@ -606,6 +640,11 @@ fn release(session: &str) {
                     }
                     Ok(())
                 });
+                // Before it stops waiting: its stored file is never taken
+                // for one a restart left.
+                if postal_typed(&e) {
+                    end_postal(&e, None);
+                }
                 forget(&e.id);
                 if let Some(t) = e.item.thread.as_ref() {
                     e.on_its_db(|| show_on_thread(t, None, None));
@@ -706,7 +745,13 @@ fn give_up(id: &str, now: i64) {
     let Some(e) = e else { return };
     let Some(owed) = e.item.gave_up.clone() else { return };
     if e.memory_only {
-        log_debug!("[held] {id}: given up ({}); its sender keeps its own copy", owed.why);
+        if postal_typed(&e) {
+            // Postal's stored file is its text: the inbox, once.
+            log_debug!("[held] {id}: given up ({}); Postal puts it in the inbox", owed.why);
+            end_postal(&e, Some(owed.why.as_str()));
+        } else {
+            log_debug!("[held] {id}: given up ({}); its sender keeps its own copy", owed.why);
+        }
         forget(id);
         return;
     }

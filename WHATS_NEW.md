@@ -22,6 +22,7 @@ This version contains security fixes for agents. Updating is recommended.
 - **Threads go on after a full disk** as soon as there's space again, without a restart.
 - **The agent's picture in a Thread is cleanly round on macOS 15.**
 - **Postal leaves a message alone** when it's on hold or in a state this version doesn't know.
+- **A friend's message is never lost when a question opens on your agent's screen.** It waits for the answer and is kept until it goes in. If K5 restarts first, or the agent never takes it, it goes to your agent's inbox once, saying it may already be typed in the terminal.
 - **A mail search looks in every folder** and says where each result is.
 
 ### Chat and voice

@@ -31,6 +31,16 @@ pub const MOVING_REASON: &str = "it didn't reach the agent; being moved to the r
 /// Why a message is held when a prompt is open in the agent's terminal.
 pub const HELD_AT_PROMPT: &str = "waiting for a permission prompt to be answered";
 
+/// A Postal message typed at a prompt, its Enter held, that a restart
+/// settled to the inbox: its agent's session may have lived through the
+/// restart with the text still typed at its prompt. The inbox item says
+/// this above the message.
+pub const MAY_ALREADY_BE_TYPED: &str = concat!(
+    "This message may already be typed into the agent's terminal: ",
+    crate::product_name!(),
+    " restarted while it waited there for a prompt to be answered, so it was put in the inbox too. Check the terminal before acting on it."
+);
+
 /// What its sender is told, after [`HELD_AT_PROMPT`].
 pub const HELD_AT_PROMPT_HINT: &str = concat!(
     "the agent has a question open on its screen (a permission prompt or a menu), so nothing was typed; ",

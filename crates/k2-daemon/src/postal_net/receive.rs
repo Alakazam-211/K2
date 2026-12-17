@@ -20,6 +20,11 @@
 //!    person's Thread), on the agent's delivery lane, and never types a
 //!    message twice: it marks the terminal try in the record first.
 //!
+//! A message typed at a prompt, its Enter held (`held_messages`), keeps
+//! its stored file as its text until the Enter (the landing goes on), a
+//! give-up (the inbox) or a restart (the inbox, saying it may be typed
+//! already): it is never typed again.
+//!
 //! A message whose record says it is held, or in a state this version
 //! doesn't know, is left alone: nothing is typed or put in the inbox, its
 //! record isn't touched, and its stored file is kept and looked at again
@@ -260,6 +265,11 @@ pub struct Landed {
     pub pointer_done: bool,
     #[serde(default)]
     pub held: bool,
+    /// Its text is typed at a prompt in its agent's terminal and its Enter
+    /// is held, in memory: the stored file stays until the Enter, a
+    /// give-up or a restart ([`typed_hold_ended`]).
+    #[serde(default)]
+    pub typed_held: bool,
 }
 
 /// The SDK's `deliver`, K2's side: durable, inside the storing transaction
@@ -343,8 +353,13 @@ pub fn land_now(delivery_id: &str) {
     land_on_lane(i);
 }
 
+/// The agent's Postal delivery lane.
+fn lane_of(i: &Inbound) -> String {
+    format!("postal:{}", i.workspace_id)
+}
+
 fn land_on_lane(i: Inbound) {
-    let key = format!("postal:{}", i.workspace_id);
+    let key = lane_of(&i);
     let id = i.delivery_id.clone();
     let r = crate::delivery_queue::run_in_order(&key, std::time::Duration::from_secs(120), move || notify(&i));
     if r.is_none() {
@@ -399,6 +414,8 @@ pub fn notify(i: &Inbound) -> Notified {
     let text = String::from_utf8_lossy(&body).to_string();
     let plan = l.plan.clone().unwrap_or_else(|| i.plan.clone());
     let mut pending_pointer = false;
+    // Typed at a prompt, its Enter held: the rest waits for its end.
+    let mut typed_waits = false;
     for t in &plan.targets {
         let name = t.as_string();
         if l.done.contains(&name) {
@@ -406,7 +423,19 @@ pub fn notify(i: &Inbound) -> Notified {
         }
         let ok = match t {
             Target::Terminal => {
-                if l.terminal_started {
+                if l.typed_held {
+                    if crate::held_messages::postal_typed_waits(&i.delivery_id) {
+                        typed_waits = true;
+                        break;
+                    }
+                    // Its hold is gone with a restart: never typed again.
+                    // The inbox, once, saying it may be typed already.
+                    let noted = format!("{}\n\n{text}", k2_core::msg_hold::MAY_ALREADY_BE_TYPED);
+                    settle_typed(i, &ws, &noted, &mut l) || {
+                        pending_pointer = true;
+                        false
+                    }
+                } else if l.terminal_started {
                     // A try already started: never type it again; keep it
                     // in the inbox instead.
                     inbox(i, &ws, &text, &mut l, false, plan.wake);
@@ -438,6 +467,15 @@ pub fn notify(i: &Inbound) -> Notified {
                             None,
                         )
                     });
+                    if r.success && r.held() {
+                        // Typed at a prompt, its Enter held in memory: the
+                        // stored file stays its text until the Enter, a
+                        // give-up or a restart.
+                        l.typed_held = true;
+                        save_landed(&i.delivery_id, &l, false);
+                        typed_waits = true;
+                        break;
+                    }
                     if !r.success {
                         // No agent, or it couldn't start: stored in the inbox.
                         inbox(i, &ws, &text, &mut l, false, plan.wake);
@@ -465,16 +503,63 @@ pub fn notify(i: &Inbound) -> Notified {
             save_landed(&i.delivery_id, &l, false);
         }
     }
-    if pending_pointer {
+    if pending_pointer || typed_waits {
         let mut later = i.clone();
-        later.tries += 1;
-        later.next_at = super::pairing::now() + 30;
+        later.tries = later.tries.saturating_add(1);
+        later.next_at = super::pairing::now() + if typed_waits { HELD_RETRY_SECS } else { 30 };
         let _ = files::save_inbound(&later);
         return Notified::Later;
     }
     save_landed(&i.delivery_id, &l, true);
     files::remove_inbound(&i.delivery_id);
     Notified::Done
+}
+
+/// A typed hold's end (`held_messages`): its Enter went in (`gave_up` is
+/// `None`), or it was given up (why). On the message's lane, after any
+/// landing already queued there: the terminal target is done (typed in, or
+/// in the inbox once), the rest of its plan lands, and the file goes.
+pub(crate) fn typed_hold_ended(delivery_id: &str, gave_up: Option<&str>) {
+    let Some(i) = files::inbound().into_iter().find(|i| i.delivery_id == delivery_id) else {
+        crate::held_messages::postal_ended(delivery_id);
+        return;
+    };
+    let gave_up = gave_up.map(str::to_string);
+    crate::delivery_queue::run_later(&lane_of(&i), move || {
+        let (mut l, delivered, _) = landed_of(&i.delivery_id);
+        if l.typed_held && !delivered {
+            let done = match gave_up.as_deref() {
+                None => {
+                    l.typed_held = false;
+                    true
+                }
+                Some(why) => {
+                    k2_core::log_debug!("[postal] {}: its typed hold was given up ({why}); the inbox", i.delivery_id);
+                    let text = String::from_utf8_lossy(&i.body()).to_string();
+                    crate::postal_routes::ws_of_id(&i.workspace_id).is_some_and(|ws| settle_typed(&i, &ws, &text, &mut l))
+                }
+            };
+            let terminal = Target::Terminal.as_string();
+            if done && !l.done.contains(&terminal) {
+                l.done.push(terminal);
+                save_landed(&i.delivery_id, &l, false);
+            }
+        }
+        crate::held_messages::postal_ended(&i.delivery_id);
+        notify(&i);
+    });
+}
+
+/// A typed hold that ended without its Enter: the inbox, once, with
+/// `text`. No pointer is typed for it: one would send what still waits in
+/// the input box.
+fn settle_typed(i: &Inbound, ws: &crate::postal_routes::Ws, text: &str, l: &mut Landed) -> bool {
+    if !inbox(i, ws, text, l, false, false) {
+        return false;
+    }
+    l.typed_held = false;
+    l.pointer_done = true;
+    true
 }
 
 /// Store in the inbox (once) with a Chatter line; with `pointer`, also

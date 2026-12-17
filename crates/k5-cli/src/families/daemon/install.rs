@@ -329,67 +329,59 @@ fn space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
-/// Where `"<name>"`, spaces, `:`, spaces and then `open` match at `at`:
-/// the index just past `open`.
-fn key_at(hay: &[u8], at: usize, name: &[u8], open: u8) -> Option<usize> {
-    let mut i = at;
-    if hay.get(i) != Some(&b'"') || !hay[i + 1..].starts_with(name) {
-        return None;
-    }
-    i += 1 + name.len();
-    if hay.get(i) != Some(&b'"') {
-        return None;
-    }
-    i += 1;
-    while hay.get(i).copied().is_some_and(space) {
+/// `_daemon_manifest_string`: one string of a daemon-latest.json, read by the
+/// same walk as the bash function's. `member` `None`: the string `name` at
+/// the top level. `Some`: the string `member` of the object `name` that sits
+/// right inside a top-level object (`artifacts.<platform>`). Anything deeper,
+/// in an array or inside a text is skipped: the successor note has its own
+/// `version` and `platforms`. Any key order, on one line or many.
+fn manifest_string(s: &[u8], name: &str, member: Option<&str>) -> String {
+    let mut keys: Vec<&[u8]> = Vec::new();
+    let mut i = 0;
+    while i < s.len() {
+        match s[i] {
+            b'"' => {
+                let mut j = i + 1;
+                while j < s.len() && s[j] != b'"' {
+                    j += if s[j] == b'\\' { 2 } else { 1 };
+                }
+                let Some(text) = s.get(i + 1..j).filter(|_| j < s.len()) else {
+                    return String::new();
+                };
+                let here = match member {
+                    None => keys[..] == [name.as_bytes()],
+                    Some(m) => keys.len() == 3 && keys[1..] == [name.as_bytes(), m.as_bytes()],
+                };
+                let is_key = s[j + 1..].iter().find(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n')) == Some(&b':');
+                if is_key {
+                    if let Some(k) = keys.last_mut() {
+                        *k = text;
+                    }
+                } else if here {
+                    return String::from_utf8_lossy(text).into_owned();
+                }
+                i = j;
+            }
+            b'{' | b'[' => keys.push(b""),
+            b'}' | b']' => {
+                keys.pop();
+            }
+            _ => {}
+        }
         i += 1;
     }
-    if hay.get(i) != Some(&b':') {
-        return None;
-    }
-    i += 1;
-    while hay.get(i).copied().is_some_and(space) {
-        i += 1;
-    }
-    (hay.get(i) == Some(&open)).then_some(i + 1)
+    String::new()
 }
 
-/// `sed -n 's/.*"<name>"[[:space:]]*:[[:space:]]*<open>\([^<close>]*\)<close>.*/\1/p'`
-/// on one line: the greedy `.*` makes it the last place that matches.
-fn last_match<'a>(hay: &'a [u8], name: &str, open: u8, close: u8) -> Option<&'a [u8]> {
-    (0..hay.len()).rev().find_map(|at| {
-        let start = key_at(hay, at, name.as_bytes(), open)?;
-        let len = hay[start..].iter().position(|b| *b == close)?;
-        Some(&hay[start..start + len])
-    })
-}
-
-/// `tr '\n' ' '`.
-fn one_line(text: &[u8]) -> Vec<u8> {
-    text.iter()
-        .map(|b| if *b == b'\n' { b' ' } else { *b })
-        .collect()
-}
-
-/// `_daemon_manifest_version`: the last `"version": "…"` anywhere.
+/// `_daemon_manifest_version`: the manifest's own version.
 pub fn top_version(manifest: &[u8]) -> String {
-    let line = one_line(manifest);
-    last_match(&line, "version", b'"', b'"')
-        .map(|v| String::from_utf8_lossy(v).into_owned())
-        .unwrap_or_default()
+    manifest_string(manifest, "version", None)
 }
 
-/// `_daemon_manifest_field <json> <platform> <field>`: the last
-/// `"<platform>": {…}` object (no `}` inside it), then the last
-/// `"<field>": "…"` in it. Empty when either is missing.
+/// `_daemon_manifest_field <json> <platform> <field>`. Empty when either is
+/// missing.
 pub fn field(manifest: &[u8], platform: &str, name: &str) -> String {
-    let line = one_line(manifest);
-    let Some(obj) = last_match(&line, platform, b'{', b'}').filter(|o| !o.is_empty()) else {
-        return String::new();
-    };
-    last_match(obj, name, b'"', b'"')
-        .map(|v| String::from_utf8_lossy(v).into_owned())
-        .unwrap_or_default()
+    manifest_string(manifest, platform, Some(name))
 }
 
 /// `_daemon_unit_exec_path`'s reading of `systemctl cat`'s output: the
@@ -1922,10 +1914,10 @@ mod tests {
     }
 
     #[test]
-    fn manifest_fields_are_the_last_match_as_sed_finds_it() {
+    fn manifest_fields_are_read_at_their_place() {
         let m = br#"{
   "version": "0.46.9",
-  "platforms": {
+  "artifacts": {
     "linux-x86_64": { "url": "https://a/x", "sha256": "ab", "sig2": "https://a/x.sig2" },
     "macos-aarch64": {"url":"m", "sha256" :	"cd"}
   }
@@ -1936,15 +1928,46 @@ mod tests {
         assert_eq!(field(m, "macos-aarch64", "sha256"), "cd");
         assert_eq!(field(m, "macos-aarch64", "sig2"), "");
         assert_eq!(field(m, "linux-aarch64", "url"), "");
-        // The last object of that name wins, and inside it the last field.
-        let twice = br#"{"p":{"url":"a","url":"b"},"p":{"url":"c"}}"#;
-        assert_eq!(field(twice, "p", "url"), "c");
-        assert_eq!(field(br#"{"p":{}}"#, "p", "url"), "");
-        // A "version" inside a platform object counts too.
-        assert_eq!(
-            top_version(br#"{"version":"1.0.0","p":{"version":"2.0.0"}}"#),
-            "2.0.0"
-        );
+        assert_eq!(field(br#"{"a":{"p":{}}}"#, "p", "url"), "");
+        for (text, want) in [
+            (r#"{"notes":"say \"version\": \"9.9.9\" }{","artifacts":{"version":"8.8.8"},"version" : "1.2.3"}"#, "1.2.3"),
+            (r#"{"x":"version","y":["version","7.7.7"],"version":"1.2.3"}"#, "1.2.3"),
+            (r#"{"successor":{"version":"2.0.0"}}"#, ""),
+            (r#"{"version":5,"successor":{"version":"2.0.0"}}"#, ""),
+            ("", ""),
+            ("{", ""),
+            ("}}\"", ""),
+            ("\"version\"", ""),
+            (r#"{"version":"1.0"#, ""),
+            ("{\"version\":\"1\\", ""),
+        ] {
+            assert_eq!(top_version(text.as_bytes()), want, "{text}");
+        }
+    }
+
+    /// The shape of K2's live feed: its successor note has a `version` and
+    /// `platforms` of its own, before or after the manifest's, on one line or
+    /// many. The bash readers get the same file in
+    /// tests/packaging/daemon-feed-version.sh.
+    #[test]
+    fn a_successor_note_is_never_read_as_the_manifest() {
+        let feed = include_str!("../../../../../tests/packaging/fixtures/daemon-latest-successor.json");
+        let (head, note) = feed.split_once("  \"successor\": ").expect("the note is last");
+        let note = note.trim_end().strip_suffix('}').expect("the file's end").trim_end();
+        let first = format!("{{\n  \"successor\": {note},{}\n}}", head.trim_start_matches('{').trim_end().trim_end_matches(','));
+        for text in [feed.to_string(), first] {
+            let packed: String = text.lines().map(str::trim).collect();
+            for text in [text.replace('\n', " "), text.replace('\n', "\r\n"), packed, text] {
+                let m = text.as_bytes();
+                assert_eq!(top_version(m), "0.46.21", "{text}");
+                for (platform, sha) in [("linux-x86_64", "aa"), ("linux-aarch64", "bb")] {
+                    assert_eq!(field(m, platform, "sha256"), sha.repeat(32), "{platform}");
+                    assert_eq!(field(m, platform, "url"), format!("https://feed.example.invalid/v0.46.21/k2-daemon-{platform}"));
+                    assert_eq!(field(m, platform, "sig2"), format!("https://feed.example.invalid/v0.46.21/k2-daemon-{platform}.sig2"));
+                }
+                assert_eq!(field(m, "darwin-aarch64", "url"), "", "the note's own platform");
+            }
+        }
     }
 
     #[test]

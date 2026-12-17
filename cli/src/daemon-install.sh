@@ -61,27 +61,45 @@ _daemon_platform_key() {
     return 0
 }
 
-# Extract one field for a platform key from a daemon-latest.json blob.
-# Args: <json> <platform-key> <field>  (field ∈ url|sig|sha256)
-# Pure sed/grep — no python. Isolates the platform object first so a
-# field from a sibling platform can't bleed in.
-_daemon_manifest_field() {
-    local json="$1" key="$2" field="$3"
-    # Collapse newlines so the object lives on a single logical line,
-    # then carve out from "<key>": { ... } up to the closing brace.
-    local obj
-    obj=$(printf '%s' "$json" | tr '\n' ' ' \
-        | sed -n "s/.*\"${key}\"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p")
-    [ -n "$obj" ] || return 1
-    printf '%s' "$obj" \
-        | sed -n "s/.*\"${field}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+# _daemon_manifest_string <json> <name> [<member>]: one string of a daemon-latest.json.
+#   <name>           the string <name> at the top level ("version")
+#   <name> <member>  the string <member> of the object <name>, which sits
+#                    right inside a top-level object (artifacts.<platform>)
+# Anything deeper, in an array or inside a text is skipped: the successor
+# note has its own "version" and "platforms". Any key order, on one line or
+# many. Prints nothing when there is none. awk only (no jq, no python3).
+# install-daemon.sh, provision-k2-server.sh and cli/src/daemon-install.sh each
+# carry this function; tests/packaging/daemon-feed-version.sh holds them equal.
+_daemon_manifest_string() {
+    printf '%s' "$1" | LC_ALL=C awk -v name="$2" -v member="${3:-}" '
+        { s = s $0 " " }
+        END {
+            n = length(s); d = 0
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (c == "\"") {
+                    for (j = i + 1; j <= n; j++) {
+                        ch = substr(s, j, 1)
+                        if (ch == "\\") j++
+                        else if (ch == "\"") break
+                    }
+                    if (j > n) exit
+                    str = substr(s, i + 1, j - i - 1)
+                    if (substr(s, j + 1) ~ /^[ \t\r]*:/) key[d] = str
+                    else if (member == "" ? d == 1 && key[1] == name : d == 3 && key[2] == name && key[3] == member) {
+                        print str
+                        exit
+                    }
+                    i = j
+                } else if (c == "{" || c == "[") key[++d] = ""
+                else if (c == "}" || c == "]") { if (d > 0) d-- }
+            }
+        }'
 }
 
-# Top-level "version" field from the manifest (informational).
-_daemon_manifest_version() {
-    printf '%s' "$1" | tr '\n' ' ' \
-        | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
-}
+# _daemon_manifest_field <json> <platform> <field> (url|sig|sig2|sha256)
+_daemon_manifest_field() { _daemon_manifest_string "$1" "$2" "$3"; }
+_daemon_manifest_version() { _daemon_manifest_string "$1" version; }
 
 # _daemon_version_lt <a> <b>: a is an older x.y.z than b (unparsable = older).
 _daemon_version_lt() {

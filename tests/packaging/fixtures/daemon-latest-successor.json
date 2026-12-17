@@ -1,0 +1,51 @@
+{
+  "version": "0.46.21",
+  "pub_date": "2026-01-01T00:00:00Z",
+  "artifacts": {
+    "macos-aarch64": {
+      "url": "https://feed.example.invalid/v0.46.21/k2-daemon-macos-aarch64",
+      "sig": "https://feed.example.invalid/v0.46.21/k2-daemon-macos-aarch64.sig",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "sig2": "https://feed.example.invalid/v0.46.21/k2-daemon-macos-aarch64.sig2"
+    },
+    "linux-x86_64": {
+      "url": "https://feed.example.invalid/v0.46.21/k2-daemon-linux-x86_64",
+      "sig": "https://feed.example.invalid/v0.46.21/k2-daemon-linux-x86_64.sig",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sig2": "https://feed.example.invalid/v0.46.21/k2-daemon-linux-x86_64.sig2"
+    },
+    "linux-aarch64": {
+      "url": "https://feed.example.invalid/v0.46.21/k2-daemon-linux-aarch64",
+      "sig": "https://feed.example.invalid/v0.46.21/k2-daemon-linux-aarch64.sig",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "sig2": "https://feed.example.invalid/v0.46.21/k2-daemon-linux-aarch64.sig2"
+    },
+    "k2-app-engine-linux-x86_64": {
+      "url": "https://feed.example.invalid/v0.46.21/k2-app-engine-linux-x86_64",
+      "sig": "https://feed.example.invalid/v0.46.21/k2-app-engine-linux-x86_64.sig",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  },
+  "notes": "## 0.46.21\n\n- A note that says \"version\": \"9.9.9\" and {\"linux-x86_64\": {\"url\": \"no\"}} in its text.",
+  "successor": {
+    "bundleId": "app.example.invalid",
+    "minFrom": "0.46.21",
+    "minReceiver": "0.47.5",
+    "name": "Next",
+    "notBefore": 1700000000,
+    "platforms": {
+      "darwin-aarch64": {
+        "signature": "bm90IGEgc2lnbmF0dXJl",
+        "url": "https://next.example.invalid/Next_0.47.5_aarch64.dmg"
+      },
+      "linux-x86_64": {
+        "signature": "bm90IGEgc2lnbmF0dXJl",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "sig2": "https://next.example.invalid/next-linux-x86_64.sig2",
+        "url": "https://next.example.invalid/next-linux-x86_64"
+      }
+    },
+    "version": "0.47.5",
+    "whyUrl": "https://next.example.invalid/why"
+  }
+}

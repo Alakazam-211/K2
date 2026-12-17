@@ -117,9 +117,9 @@ sha_of() { python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv
 
 # The parsers in the field: this tree's install-daemon.sh, the 0.46.3 copy
 # (frozen), and the k2 CLI's twin.
-sed -n '/^manifest_field() {/,/^}/p' "$ROOT/scripts/install-daemon.sh" > "$tmp/parser-current.sh"
+sed -n '/^manifest_string() {/,/^manifest_field() /p' "$ROOT/scripts/install-daemon.sh" > "$tmp/parser-current.sh"
 cp "$SCRIPT_DIR/fixtures/install-daemon-0.46.3-manifest_field.sh" "$tmp/parser-0463.sh"
-sed -n '/^_daemon_manifest_field() {/,/^}/p' "$ROOT/cli/k2" | sed 's/^_daemon_manifest_field()/manifest_field()/' > "$tmp/parser-cli.sh"
+sed -n '/^_daemon_manifest_string() {/,/^_daemon_manifest_field() /p' "$ROOT/cli/k2" | sed 's/_daemon_manifest_/manifest_/g' > "$tmp/parser-cli.sh"
 for p in current 0463 cli; do
     if ! grep -q '^manifest_field()' "$tmp/parser-$p.sh"; then
         fail "parser $p" "could not extract the function"

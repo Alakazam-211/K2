@@ -561,12 +561,14 @@ stmt() {
 RH_DIE="$(sed -n '/^root_helper_die() {/,/^}/p' "$PROVISION")"
 SITE_FRP="$(stmt 'provision_github_fetch "https://github.com/fatedier/frp/')"
 SITE_MANIFEST="$(sed -n '/^[[:space:]]*_MANIFEST_TMP="\$(mktemp)"/,/^[[:space:]]*rm -f "\$_MANIFEST_TMP"$/p' "$PROVISION")"
+# What that site reads the version with.
+MANIFEST_FN="$(sed -n '/^manifest_string() {/,/^}/p' "$PROVISION")"
 # (The locator stops before the path so the CLI gate doesn't read it as building cli/k2.)
 SITE_CLI="$(stmt 'provision_github_fetch "https://raw.githubusercontent.com/AlakazamLabs/K5/v')"
 SITE_LEGACY="$(stmt 'provision_github_fetch "$LEGACY_URL"')"
 SITE_PG="$(stmt 'provision_github_fetch "$RAW_BASE/scripts/k2-pg-helper"')"
 LEGACY_URL_LINE="$(grep -m1 '^[[:space:]]*LEGACY_URL=' "$PROVISION")"
-for v in RH_DIE SITE_FRP SITE_MANIFEST SITE_CLI SITE_LEGACY SITE_PG LEGACY_URL_LINE; do
+for v in RH_DIE SITE_FRP SITE_MANIFEST MANIFEST_FN SITE_CLI SITE_LEGACY SITE_PG LEGACY_URL_LINE; do
     eval "x=\$$v"
     [ -n "$x" ] && ok "provision: found $v" || bad "provision: $v not found"
 done
@@ -579,7 +581,7 @@ site_run() {
     rm -rf "$WORK/site-out"; mkdir -p "$WORK/site-out"
     {
         echo 'set -euo pipefail'
-        printf '%s\n' "$DIE" "$RH_DIE" "$RAW_BASE_LINE" "$FETCH_BLOCK"
+        printf '%s\n' "$DIE" "$RH_DIE" "$RAW_BASE_LINE" "$FETCH_BLOCK" "$MANIFEST_FN"
         echo 'O="$1"'
         printf '%s\n' "$4" "$3"
     } >"$WORK/site.sh"

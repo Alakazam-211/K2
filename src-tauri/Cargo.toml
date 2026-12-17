@@ -146,10 +146,13 @@ parking_lot = "0.12"
 # and sew-mls-crypto sign with ed25519-dalek 3 (keys and signatures unchanged). The
 # contract's device_quota_exceeded cause also names tauri-plugin-sew-app's revoke_device,
 # so native_voice is unchanged (the renderer's copy of the contract moves with it).
+# Sew 0.11.11 (0.9.11, with sew-call-client 0.9.11 and the other Sew crates 0.11.11; needs
+# kessel-audio 0.2.5 and kessel-video 0.1.9, K2's in-tree crates): only versions and docs
+# change in all eight crates, and the contract is the same file, so native_voice is unchanged.
 # K2 doesn't use tauri-plugin-sew-app (0.6.4 was a breaking change for its hosts; 0.6.5,
-# 0.6.7 and 0.6.9, mirror-only, aren't added either; 0.6.9 is Sew's mirror commit
-# 512ca31dd2203c3351c2e2dd92eaa8b2dd303dae, the one an App host would pin by rev).
-tauri-plugin-sew-voice = { version = "=0.9.9", optional = true, features = ["video", "dfn3"] }
+# 0.6.7, 0.6.9 and 0.6.11, mirror-only, aren't added either; 0.6.11 is Sew's mirror commit
+# fe209ba5ce5aee18660ca24915afe40a27fd8f90, the one an App host would pin by rev).
+tauri-plugin-sew-voice = { version = "=0.9.11", optional = true, features = ["video", "dfn3"] }
 zeroize = { version = "1", optional = true }
 
 # 0.46.4: removed direct deps no src-tauri source used (they came over

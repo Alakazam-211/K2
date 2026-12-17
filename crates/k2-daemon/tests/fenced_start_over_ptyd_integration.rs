@@ -84,9 +84,9 @@ async fn a_fenced_session_gets_its_environment_and_nothing_of_the_helpers() {
     for k in env.keys() {
         assert!(!k.starts_with(k2_core::agent_fence::ENV_SPEC), "{k} is left in the program's environment");
     }
-    assert!(env.get("PATH").is_some_and(|p| !p.is_empty()) && env.get("TERM").is_some(), "{env:?}");
+    assert!(env.get("PATH").is_some_and(|p| !p.is_empty()) && env.contains_key("TERM"), "{env:?}");
     assert_eq!(env.get("EMPTY").map(String::as_str), Some(""), "an empty value stays one");
-    assert!(env.get("SSH_AUTH_SOCK").is_none() && env.get("TMPDIR").is_some_and(|t| t.contains("/agents/fenced-ws/tmp")), "the fence's own names win: {env:?}");
+    assert!(!env.contains_key("SSH_AUTH_SOCK") && env.get("TMPDIR").is_some_and(|t| t.contains("/agents/fenced-ws/tmp")), "the fence's own names win: {env:?}");
     // The session's variables reach the program only.
     let pid = s.child_pid().expect("pid");
     let script = std::fs::read_to_string(project.join("pid.txt")).unwrap().trim().to_string();

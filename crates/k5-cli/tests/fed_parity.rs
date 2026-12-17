@@ -29,6 +29,10 @@ const VERB: &str = "fed";
 
 const PEERS: &str = r#"{"peers":[{"label":"zeta","subdomain":"z","fingerprint":"0123456789abcdefXYZ","trust":"pinned"},{"subdomain":"Alpha","base_url":"https://a.example/x","repair_recommended":true,"address_notice":{"status":"pending","target":{"subdomain":"new"},"attempts":2,"last_error":"down é"}},{"fingerprint":"ffff","address_notice":{"status":"failed","target":{"base_url":"http://b"}}},{"label":"  ","subdomain":"host.ts.net","trust":"seen"},{"label":"Straße","subdomain":"10.0.0.1:4100"}]}"#;
 
+/// Bare names with the host the daemon dials for each, a full name, a URL,
+/// and an empty host.
+const PEERS_WITH_HOSTS: &str = r#"{"peers":[{"label":"a","subdomain":"atlas","host":"atlas.k2.dev","fingerprint":"aa"},{"label":"b","subdomain":"bora","host":"bora.k5.dev","fingerprint":"bb"},{"label":"c","subdomain":"cleo.k2.dev","host":"cleo.k2.dev","fingerprint":"cc"},{"label":"d","subdomain":"dune","base_url":"https://dune.example","host":"dune.example","fingerprint":"dd"},{"label":"e","subdomain":"ella","host":"","fingerprint":"ee"}]}"#;
+
 const OUTBOX: &str = r#"{"peers":[{"label":"acme","queued":2,"oldest_age_secs":30,"head":{"msg_uuid":"5678efgh-0001","to":"sam","tries":7,"refusals":7,"last_error":"2xx but undelivered: spawn_failed é"},"dead":1,"dead_letters":[{"msg_uuid":"0123456789","reason":"gone"},{"msg_uuid":"x"},{},{},{},{"msg_uuid":"sixth"}]},{"fingerprint":"abcdefabcdefabcdef","oldest_age_secs":null,"head":{"msg_uuid":"z","tries":0},"dead_letters":[{"msg_uuid":"dead-two","to":"Sam","dead_at":"2026-12-07T09:00:00+00:00","reason":"not delivered: workspace_not_found"}]}],"total_queued":2}"#;
 /// `outbox drop`'s answer.
 const DROPPED: &str = r#"{"ok":true,"dropped":"5678efgh-0001","peer":"ab","to":"sam","queued":1,"hint":"dropped; the 1 message(s) behind it to that server go now é"}"#;
@@ -233,6 +237,17 @@ fn fed_answers_as_the_shell_does() {
             &["peers"],
             &[],
             vec![reply(PEERS)],
+            fed_owner,
+            0,
+            1,
+        ),
+        // A bare name's host is the one the daemon dials: under k2.dev or
+        // k5.dev, whichever build prints it; with none sent, the build's.
+        case(
+            "peers: the daemon's host",
+            &["peers"],
+            &[],
+            vec![reply(PEERS_WITH_HOSTS)],
             fed_owner,
             0,
             1,

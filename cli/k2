@@ -92406,7 +92406,7 @@ for p in peers:
     elif sub.startswith('http://') or sub.startswith('https://') or ':' in sub or sub.endswith('.ts.net'):
         host = sub
     elif sub and not sub.endswith(('.k2.dev', '.k5.dev')):
-        host = sub + '.k2.dev'
+        host = (p.get('host') or '').strip() or sub + '.k2.dev'  # a bare name's zone is the daemon's to say (the host it dials)
     else:
         host = sub or '—'
     label = p.get('label') or ''

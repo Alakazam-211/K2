@@ -304,6 +304,20 @@ fn peers_in_order() {
     );
 }
 
+/// A peer saved by a bare name is shown under the zone the daemon dials it
+/// under, not this build's own.
+#[test]
+fn a_bare_peer_is_shown_under_the_zone_it_has() {
+    let raw = br#"{"peers":[{"label":"a","subdomain":"atlas","host":"atlas.k2.dev","fingerprint":"aa"},{"label":"b","subdomain":"bora","host":"bora.k5.dev","fingerprint":"bb"},{"label":"e","subdomain":"ella","fingerprint":"ee"}]}"#;
+    let r = peers_reader(raw);
+    assert_eq!(r.exit, Exit::Ok);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert!(lines[1].starts_with("  atlas.k2.dev  "), "{}", r.stdout);
+    assert!(lines[2].starts_with("  bora.k5.dev  "), "{}", r.stdout);
+    let own = format!("  ella{}  ", k2_client::hosts::ZONE_SUFFIX);
+    assert!(lines[3].starts_with(&own), "a daemon that sends no host: {}", r.stdout);
+}
+
 #[test]
 fn the_outbox() {
     let raw = br#"{"peers":[{"label":"acme","queued":2,"oldest_age_secs":30,"dead":1,"dead_letters":[{"msg_uuid":"0123456789","reason":"gone"}]},{"fingerprint":"abcdefabcdefabcdef"}],"total_queued":2}"#;

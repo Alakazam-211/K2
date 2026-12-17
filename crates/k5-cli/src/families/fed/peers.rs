@@ -291,7 +291,14 @@ pub fn peers_reader(raw: &[u8]) -> Shown {
             {
                 sub
             } else if !sub.is_empty() && !k2_client::hosts::BOX_NAME_ZONE_SUFFIXES.iter().any(|z| sub.ends_with(*z)) {
-                format!("{sub}{ZONE_SUFFIX}")
+                // A bare name: the zone is the daemon's to say (the host it
+                // dials). A daemon that doesn't send it: the build's own.
+                let said = strip(&or_empty(get(pairs, "host")), &|e| Raise::at(41, e))?;
+                if said.is_empty() {
+                    format!("{sub}{ZONE_SUFFIX}")
+                } else {
+                    said
+                }
             } else if sub.is_empty() {
                 "\u{2014}".to_string()
             } else {

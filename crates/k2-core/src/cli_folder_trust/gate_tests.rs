@@ -1320,3 +1320,50 @@ fn a5_child_tracked_with_a_failing_git() {
     let found = scan_with_index(&ws);
     assert!(flags_local_approvals(&found), "{found:?}");
 }
+
+// ── The boot note: what the previous daemon trusted ───────────────────
+
+/// K2's grants on or a decision that grants; never a denied or an
+/// undecided folder. The note grants nothing, and the owner's decision or
+/// reset replaces it.
+#[test]
+fn the_boot_note_names_what_the_previous_daemon_trusted() {
+    let e = env();
+    let clean = folder(&e.home, "boot-clean");
+    assert!(matches!(ensure(&s(&clean), Door::Sweep, &Actor::by("sweep"), None), Outcome::Granted { clean: true, .. }));
+    let once = folder(&e.home, "boot-once");
+    put(&once, ".claude/settings.json", HOOK);
+    decide(&s(&once), Decision::Once, "owner", None).unwrap();
+    let denied = folder(&e.home, "boot-denied");
+    put(&denied, ".claude/settings.json", HOOK);
+    decide(&s(&denied), Decision::Deny, "owner", None).unwrap();
+    let never = folder(&e.home, "boot-never");
+    put(&never, ".claude/settings.json", HOOK);
+    assert!(matches!(ensure(&s(&never), Door::Sweep, &Actor::by("sweep"), None), Outcome::Held(_)));
+
+    assert!(remember_trust_at_boot() >= 2);
+    assert!(trusted_at_boot(&s(&clean)), "grants on, no decision");
+    assert!(trusted_at_boot(&s(&once)), "a decision that grants");
+    assert!(!trusted_at_boot(&s(&denied)), "Don't trust");
+    assert!(!trusted_at_boot(&s(&never)), "never trusted");
+
+    // A stricter view of the folder holds it all the same.
+    put(&clean, ".claude/settings.json", HOOK);
+    assert!(matches!(ensure(&s(&clean), Door::Sweep, &Actor::by("sweep"), None), Outcome::Held(_)), "the note grants nothing");
+    assert_eq!(load_row(&crate::db::shared().lock(), &s(&clean)).unwrap().expect("row").decision, None, "nothing decided");
+    reset(&s(&clean), "owner").unwrap();
+    assert!(!trusted_at_boot(&s(&clean)), "the owner's reset replaces the note");
+    decide(&s(&once), Decision::Always, "owner", None).unwrap();
+    assert!(!trusted_at_boot(&s(&once)), "the owner's decision replaces the note");
+}
+
+/// The log's reason names the file and the rule, never the value.
+#[test]
+fn findings_kind_names_file_and_rule_only() {
+    let f = |file: &str, what: &str| Finding { tool: "claude", file: file.into(), what: what.into(), detail: "secret-value".into() };
+    assert_eq!(findings_kind(&[], 0), "no risky settings");
+    assert_eq!(findings_kind(&[f(".claude/settings.local.json", "enabledMcpjsonServers")], 0), ".claude/settings.local.json (enabledMcpjsonServers)");
+    let two = findings_kind(&[f("a/.claude/settings.json", "hooks"), f("b", "env")], 3);
+    assert_eq!(two, "a/.claude/settings.json (hooks), and 4 more");
+    assert!(!two.contains("secret-value"));
+}

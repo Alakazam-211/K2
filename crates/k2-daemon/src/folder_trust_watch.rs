@@ -25,6 +25,14 @@
 //!   changed (the walk's cut moved); the gate's capped-walk rule keeps a
 //!   folder trusted `once` granted then (no card, no stop) unless a risky
 //!   file it walked, or a nested repo its decision knew, changed.
+//! - the first look after this daemon started is not a change it saw: a
+//!   folder the previous daemon had trusted (its grants on, or a decision
+//!   that grants) that a stricter rule now holds is held as above (grants
+//!   off, the card, no new start, resume, heartbeat or wake), but the
+//!   sessions that were already running there (adopted from k2-ptyd at
+//!   boot) keep running until the owner decides. "Don't trust" stops them;
+//!   so does any risky change seen while they run. Every other session
+//!   there stops as before.
 //!
 //! What it can't do: Claude may load a new hook before K2 sees the change
 //! (both watch the same files). For the watched config folders K2 notices
@@ -135,21 +143,43 @@ pub(crate) fn recheck(live: &Live, last: Option<&Option<String>>) -> Option<Stri
         return now;
     }
     let changed_live = last.is_some();
+    // First look since this daemon started: sessions that were already
+    // running here (they survived the restart in k2-ptyd) in a folder the
+    // previous daemon had trusted keep running if the folder is held now
+    // (a stricter rule than the one that trusted it); the card says so.
+    let kept_running = if changed_live { 0 } else { crate::folder_trust::running_before_boot_in(&eval.scope) };
     let actor = Actor {
         project_id: live.project_id.clone(),
         by: "watch".into(),
         changed_live,
         tool: live.program.clone(),
+        kept_running,
         ..Default::default()
     };
     match gate::ensure(&live.cwd, Door::Spawn, &actor, None) {
+        gate::Outcome::Held(r) if !changed_live => {
+            // Held at the first look. Sessions this daemon started (or ones
+            // in a folder that wasn't trusted before) stop as below; the
+            // ones running since before this daemon started, in a folder
+            // trusted then, keep running until the owner decides. The
+            // folder is held all the same: no new start there.
+            let why = gate::findings_kind(&r.findings, r.more);
+            let (stopped, kept) = crate::folder_trust::stop_sessions_in_keeping_running(&r.scope, &why);
+            log_debug!(
+                "[folder-trust-watch] {} {} ({why}): stopped {stopped} session(s), kept {kept} running until the owner decides (card {:?})",
+                live.cwd,
+                r.error,
+                r.card
+            );
+        }
         gate::Outcome::Held(r) | gate::Outcome::Denied(r) => {
             // Held again (a live change on a `once` folder, a clean folder
             // that became risky) or denied: K2's sessions in that scope stop
             // (review A-M1), so a running Claude doesn't keep working under
             // settings nobody has trusted. The card says so.
-            let n = crate::folder_trust::stop_sessions_in(&r.scope);
-            log_debug!("[folder-trust-watch] {} {}: stopped {n} session(s) (card {:?})", live.cwd, r.error, r.card);
+            let why = gate::findings_kind(&r.findings, r.more);
+            let n = crate::folder_trust::stop_sessions_in_for(&r.scope, &format!("{} ({why})", r.error));
+            log_debug!("[folder-trust-watch] {} {} ({why}): stopped {n} session(s) (card {:?})", live.cwd, r.error, r.card);
         }
         _ => {}
     }

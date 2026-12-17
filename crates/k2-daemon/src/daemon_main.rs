@@ -1023,6 +1023,14 @@ async fn async_main() {
     // Folder trust (prd-security-sweep-0464-v1 SS10): the card presenter,
     // before anything can spawn a harness.
     crate::folder_trust::install();
+    // What the previous daemon had trusted, read before the boot sweep or
+    // any spawn can hold a folder and take its grants off: the watcher
+    // leaves sessions that survived the restart in such a folder running
+    // until the owner decides (it never grants anything).
+    let trusted_before = k2_core::cli_folder_trust::gate::remember_trust_at_boot();
+    if trusted_before > 0 {
+        log_debug!("[folder-trust] {trusted_before} folder(s) were trusted when {PRODUCT_NAME} started");
+    }
     // 0.46.3 box usage (prd-app-resources-disk-guard-v1 A1/A4/A5): the
     // scanner, the 60 s disk watch with its notices, and the daily Seed
     // sweep. Own threads (never the ticker), headless, every platform;

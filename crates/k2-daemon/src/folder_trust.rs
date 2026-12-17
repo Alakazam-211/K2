@@ -282,6 +282,17 @@ pub fn card_prompt_for(caller: &str, for_workspace: Option<&str>, eval: &gate::E
              This folder has {n} setting{} that run commands or send your logins elsewhere when programs start here:\n",
             if n == 1 { "" } else { "s" }
         )
+    } else if actor.kept_running > 0 && !actor.changed_live {
+        let k = actor.kept_running;
+        format!(
+            "**{PRODUCT_NAME} now asks before it trusts {folder}.** {k} session{} that {} running there before {PRODUCT_NAME} started keep{} running until you decide; Don't trust stops {}. \
+             Until then {PRODUCT_NAME} starts nothing new there. {n} setting{} run commands or send your logins elsewhere when programs start here:\n",
+            if k == 1 { "" } else { "s" },
+            if k == 1 { "was" } else { "were" },
+            if k == 1 { "s" } else { "" },
+            if k == 1 { "it" } else { "them" },
+            if n == 1 { "" } else { "s" }
+        )
     } else if actor.changed_live {
         format!(
             "**The settings in {folder} changed while {caller} was running.** {PRODUCT_NAME} stopped its sessions there until you decide. \
@@ -718,21 +729,129 @@ pub fn after_decision(scope: &str, decision: Decision, granted: bool) -> usize {
 /// B#5: never a nested workspace with its own scope). A plain shell is a
 /// person's terminal and stays.
 pub fn stop_sessions_in(scope: &str) -> usize {
+    stop_sessions_in_for(scope, "folder not trusted")
+}
+
+/// [`stop_sessions_in`], the log line saying why (`why`: the finding's
+/// file and rule, never its value).
+pub fn stop_sessions_in_for(scope: &str, why: &str) -> usize {
     let mut n = 0;
-    for (key, s) in crate::v2_session_map::snapshot() {
-        if !session_is_gated(&key, s.program.as_deref(), &s.args) {
-            continue;
-        }
-        let Some(cwd) = s.cwd.as_ref() else { continue };
-        if gate::scope_for(&cwd.to_string_lossy()).as_deref() != Some(scope) {
-            continue;
-        }
+    for (key, s) in gated_sessions_in(scope) {
         if crate::v2_session_map::unregister(&key).is_some() {
-            log_debug!("[folder-trust] stopped {key} ({}): folder not trusted", cwd.display());
+            log_debug!("[folder-trust] stopped {key} ({}): {why}", s.cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default());
             n += 1;
         }
     }
     n
+}
+
+/// The live gated sessions whose own folder's scope is `scope`.
+fn gated_sessions_in(scope: &str) -> Vec<(String, std::sync::Arc<k2_core::terminal::DaemonPtySession>)> {
+    crate::v2_session_map::snapshot()
+        .into_iter()
+        .filter(|(key, s)| session_is_gated(key, s.program.as_deref(), &s.args))
+        .filter(|(_, s)| s.cwd.as_ref().is_some_and(|cwd| gate::scope_for(&cwd.to_string_lossy()).as_deref() == Some(scope)))
+        .collect()
+}
+
+// ── Sessions that were running before this daemon started ───────────
+//
+// A product update, a server move or a Mac switch can bring a stricter
+// scan rule: a folder the previous daemon trusted is held at this boot,
+// with agents still running there (they survived the restart in
+// k2-ptyd). Those sessions keep running until the owner decides, where
+// the previous daemon had the folder trusted; the folder is held all the
+// same (K2's grants off, the card, no new start, resume, heartbeat or
+// wake). "Don't trust" stops them, and so does a risky change the
+// watcher sees while they run. Nothing is granted or decided for them.
+
+/// Was this session already running when this daemon started (adopted
+/// from k2-ptyd at boot)?
+fn running_before_boot(key: &str, s: &k2_core::terminal::DaemonPtySession) -> bool {
+    s.is_ptyd_adopted() || adopted_in_tests(key)
+}
+
+#[cfg(test)]
+static ADOPTED_FOR_TESTS: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+/// Tests: treat the session under `key` as adopted from k2-ptyd at boot
+/// (a test can't restart the daemon around a live session).
+#[cfg(test)]
+pub(crate) fn mark_adopted_for_tests(key: &str) {
+    ADOPTED_FOR_TESTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(key.to_string());
+}
+
+#[cfg(test)]
+fn adopted_in_tests(key: &str) -> bool {
+    ADOPTED_FOR_TESTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(key))
+}
+
+#[cfg(not(test))]
+fn adopted_in_tests(_key: &str) -> bool {
+    false
+}
+
+/// Sessions kept running in a held scope until the owner decides (scope →
+/// session-map keys), for the status.
+static KEPT: Mutex<Option<HashMap<String, std::collections::BTreeSet<String>>>> = Mutex::new(None);
+
+/// How many live sessions in `scope` the watcher would keep on its first
+/// look: gated, running since before this daemon started, in a folder the
+/// previous daemon had trusted. 0 everywhere else.
+pub fn running_before_boot_in(scope: &str) -> usize {
+    if !gate::trusted_at_boot(scope) {
+        return 0;
+    }
+    gated_sessions_in(scope).iter().filter(|(key, s)| running_before_boot(key, s)).count()
+}
+
+/// The watcher's first look at a folder that is held (not denied): stop
+/// K2's sessions there, except the ones [`running_before_boot_in`]
+/// counts, which keep running until the owner decides. Returns (stopped,
+/// kept). `why`: the finding's file and rule, for the log.
+pub fn stop_sessions_in_keeping_running(scope: &str, why: &str) -> (usize, usize) {
+    let keep_any = gate::trusted_at_boot(scope);
+    let (mut stopped, mut kept) = (0, 0);
+    let mut kept_keys = std::collections::BTreeSet::new();
+    for (key, s) in gated_sessions_in(scope) {
+        let cwd = s.cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        if keep_any && running_before_boot(&key, &s) {
+            log_debug!(
+                "[folder-trust] kept {key} ({cwd}) running until the owner decides: it was running before {PRODUCT_NAME} started, in a folder that was trusted then; the folder is held ({why})"
+            );
+            kept_keys.insert(key);
+            kept += 1;
+            continue;
+        }
+        if crate::v2_session_map::unregister(&key).is_some() {
+            log_debug!("[folder-trust] stopped {key} ({cwd}): folder held ({why})");
+            stopped += 1;
+        }
+    }
+    let mut g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let map = g.get_or_insert_with(HashMap::new);
+    if kept_keys.is_empty() {
+        map.remove(scope);
+    } else {
+        map.entry(scope.to_string()).or_default().extend(kept_keys);
+    }
+    (stopped, kept)
+}
+
+/// How many sessions in `scope` are still running that the watcher kept
+/// running until the owner decides (0 once the owner has decided).
+pub fn kept_running_in(scope: &str) -> usize {
+    if !gate::trusted_at_boot(scope) {
+        return 0;
+    }
+    let keys = {
+        let g = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_ref().and_then(|m| m.get(scope)) {
+            Some(k) => k.clone(),
+            None => return 0,
+        }
+    };
+    gated_sessions_in(scope).iter().filter(|(key, s)| keys.contains(key) && s.is_child_alive()).count()
 }
 
 // ── 409 (spawn routes only, review B#6) ──────────────────────────────
@@ -1123,6 +1242,16 @@ pub fn dispatch(is_post: bool, path: &str, params: &HashMap<String, String>, bod
 fn status_json(id: &str, s: &gate::StatusView) -> J {
     let mut v = serde_json::to_value(s).unwrap_or(J::Null);
     v["projectId"] = json!(id);
+    // Sessions that were running before this daemon started and keep
+    // running while the folder waits for the owner.
+    let kept = kept_running_in(&s.scope);
+    if kept > 0 {
+        v["kept_running"] = json!(kept);
+        v["kept_running_note"] = json!(format!(
+            "{kept} session{} that were running before {PRODUCT_NAME} started keep running here until you decide; Don't trust stops them.",
+            if kept == 1 { "" } else { "s" }
+        ));
+    }
     v
 }
 
@@ -1424,3 +1553,7 @@ fn file_upgrade_summary(folders: &[gate::UpgradedFolder]) {
 #[cfg(test)]
 #[path = "folder_trust_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "folder_trust_keep_running_tests.rs"]
+mod keep_running_tests;

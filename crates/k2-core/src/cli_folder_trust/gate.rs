@@ -190,6 +190,10 @@ pub struct Actor {
     /// whose passport made the request, a login, `the owner`, or "<agent>'s
     /// heartbeat". `None`: the presenter works it out.
     pub caller: Option<String>,
+    /// The watcher's first look after this daemon started: how many
+    /// sessions that were already running in this folder keep running
+    /// while it waits for the owner (the card says so).
+    pub kept_running: usize,
 }
 
 impl Actor {
@@ -1215,7 +1219,7 @@ fn pending_covers(p: &Pending, eval: &Evaluation) -> bool {
 
 /// Remove the grants K2 wrote for this scope from `home` (only the process
 /// HOME is tracked). Returns removal errors (never silent).
-fn revoke_k2(conn: &Connection, scope: &str, home: &Path) -> Vec<String> {
+fn revoke_k2(conn: &Connection, scope: &str, home: &Path, why: &str) -> Vec<String> {
     if !is_process_home(home) {
         return Vec::new();
     }
@@ -1235,11 +1239,83 @@ fn revoke_k2(conn: &Connection, scope: &str, home: &Path) -> Vec<String> {
         ) {
             return vec![format!("folder_trust write: {e}")];
         }
-        log_debug!("[folder-trust] removed {PRODUCT_NAME}'s grants for {scope}");
+        log_debug!("[folder-trust] removed {PRODUCT_NAME}'s grants for {scope} ({why})");
     } else {
-        log_debug!("[folder-trust] removing {PRODUCT_NAME}'s grants for {scope}: {errors:?}");
+        log_debug!("[folder-trust] removing {PRODUCT_NAME}'s grants for {scope} ({why}): {errors:?}");
     }
     errors
+}
+
+/// What a log line says about why a folder is held: the first finding's
+/// file and rule (never its value), and how many more there are.
+pub fn findings_kind(findings: &[Finding], more: usize) -> String {
+    match findings.first() {
+        None => "no risky settings".to_string(),
+        Some(f) => {
+            let rest = findings.len() - 1 + more;
+            if rest == 0 {
+                format!("{} ({})", f.file, f.what)
+            } else {
+                format!("{} ({}), and {rest} more", f.file, f.what)
+            }
+        }
+    }
+}
+
+// ── Trust the previous daemon left (boot) ─────────────────────────────
+
+/// Scopes the previous daemon had trusted when this one started: K2's
+/// grants on (`k2_granted`) or a decision that grants (`once`, `always`).
+/// Read once at boot, before any door can hold a folder and take its
+/// grants off. Never a decision: it only lets the watcher leave the
+/// sessions that were already running there alone until the owner
+/// decides.
+static TRUSTED_AT_BOOT: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
+
+fn trusted_at_boot_set() -> std::sync::MutexGuard<'static, Option<BTreeSet<String>>> {
+    TRUSTED_AT_BOOT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Note what the previous daemon trusted (call at boot, right after the
+/// database opens, before the boot sweep or any spawn). Returns how many
+/// scopes it trusted.
+pub fn remember_trust_at_boot() -> usize {
+    let scopes = {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        match scopes_trusted(&conn) {
+            Ok(s) => s,
+            Err(e) => {
+                log_debug!("[folder-trust] trust at boot: {e}");
+                return 0;
+            }
+        }
+    };
+    let n = scopes.len();
+    trusted_at_boot_set().get_or_insert_with(BTreeSet::new).extend(scopes);
+    n
+}
+
+/// Scopes with K2's grants on or a decision that grants.
+fn scopes_trusted(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut st = conn.prepare(
+        "SELECT scope FROM folder_trust WHERE (k2_granted = 1 AND (decision IS NULL OR decision != 'deny')) OR decision IN ('once', 'always')",
+    )?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+    rows.collect()
+}
+
+/// Did the previous daemon have `scope` trusted when this one started
+/// (and the owner hasn't decided on it since)?
+pub fn trusted_at_boot(scope: &str) -> bool {
+    trusted_at_boot_set().as_ref().is_some_and(|s| s.contains(scope))
+}
+
+/// The owner decided (or reset): the boot note no longer speaks for it.
+fn forget_trust_at_boot(scope: &str) {
+    if let Some(s) = trusted_at_boot_set().as_mut() {
+        s.remove(scope);
+    }
 }
 
 /// Is a recorded ask still waiting? An ask that reached nobody (no card,
@@ -1428,7 +1504,7 @@ fn ensure_inner(path: &str, door: Door, actor: &Actor, home: Option<&Path>, writ
     if decision == Some(Decision::Deny) {
         if write {
             let conn = db.lock();
-            revoke_k2(&conn, &eval.scope, &home);
+            revoke_k2(&conn, &eval.scope, &home, "the owner chose Don't trust");
             drop(conn);
             revoke_slots(&eval, &home);
         }
@@ -1471,7 +1547,7 @@ fn ensure_inner(path: &str, door: Door, actor: &Actor, home: Option<&Path>, writ
     // risky) come off, so the CLIs' own prompt applies outside K2 too.
     if write {
         let conn = db.lock();
-        revoke_k2(&conn, &eval.scope, &home);
+        revoke_k2(&conn, &eval.scope, &home, &format!("held: {}", findings_kind(&eval.findings, 0)));
         drop(conn);
         revoke_slots(&eval, &home);
     }
@@ -1629,12 +1705,13 @@ pub fn decide(path: &str, decision: Decision, by: &str, card_fingerprint: Option
         let conn = db.lock();
         set_decision(&conn, &eval.scope, Some(decision), fingerprint.as_deref(), Some(by), parts.as_ref())?;
     }
+    forget_trust_at_boot(&eval.scope);
     log_debug!("[folder-trust] {} decided {} for {}", by, decision.as_str(), eval.scope);
     match decision {
         Decision::Deny => {
             let mut errors = {
                 let conn = db.lock();
-                revoke_k2(&conn, &eval.scope, &home)
+                revoke_k2(&conn, &eval.scope, &home, "the owner chose Don't trust")
             };
             if is_process_home(&home) {
                 errors.extend(revoke_slot_homes(&eval.keys));
@@ -1683,9 +1760,10 @@ pub fn reset(path: &str, by: &str) -> Result<StatusView, String> {
         let conn = db.lock();
         set_decision(&conn, &eval.scope, None, None, None, None)?;
         if !eval.is_clean() {
-            revoke_k2(&conn, &eval.scope, &home);
+            revoke_k2(&conn, &eval.scope, &home, &format!("reset: {}", findings_kind(&eval.findings, 0)));
         }
     }
+    forget_trust_at_boot(&eval.scope);
     if !eval.is_clean() {
         revoke_slots(&eval, &home);
     }
@@ -1718,7 +1796,7 @@ pub fn forget(path: &str, by: &str) -> Result<Forgotten, String> {
     let mut errors = {
         let db = crate::db::shared();
         let conn = db.lock();
-        revoke_k2(&conn, &eval.scope, &home)
+        revoke_k2(&conn, &eval.scope, &home, "the owner asked to forget every trust entry")
     };
     let (removed, more) = super::forget_grants(&home, &eval.keys);
     errors.extend(more);

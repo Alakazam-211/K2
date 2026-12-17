@@ -60,8 +60,9 @@ sandbox-microvm = ["k2-core/sandbox-microvm", "dep:nix", "dep:seccompiler"]
 airgap = ["k2-core/airgap", "k2-desktop/airgap"]
 
 # 0.47.2 agent live docs: the CAD core's `doc new` / `doc view` hooks
-# (`docs/core_hooks/cad.rs`) against K2 Cores' `k2_mpc_dxf::hooks`. Off until
-# the vendored CAD pack carries them (k2-mpc-cad v0.5.0); then on by default.
+# (`docs/core_hooks/cad.rs`) against K2 Cores' `k2_mpc_dxf::hooks`. On by
+# default since 0.47.6, as a default feature of k2-docs (so no build of the
+# daemon can leave them out); this name stays as an alias.
 cad-hooks = ["k2-docs/cad-hooks"]
 
 # TEST ONLY (Sew S29 cycle in a throwaway VM): pin Sew's test builds

@@ -11,7 +11,12 @@ description = "Multiplayer live docs and board files subsystem for k2-daemon: do
 # Exposes test-only core-mirror helpers (`docs::cores::test_helpers`) for
 # k2-daemon unit tests. Never enabled in release builds.
 test-util = []
-# Compile CAD pack hooks (`docs/core_hooks/cad.rs`) against `k2_mpc_dxf::hooks`.
+# On in every build (0.47.6): `k5 doc new x.dxf` makes the CAD pack's empty
+# drawing and `k5 doc view` draws it. k2-daemon depends on this crate with
+# its defaults, so every daemon build (release.sh's included) has them.
+default = ["cad-hooks"]
+# Compile CAD pack hooks (`docs/core_hooks/cad.rs`) against `k2_mpc_dxf::hooks`
+# (MIT OR Apache-2.0, std-only; the crate is already a dependency).
 cad-hooks = []
 
 [dependencies]

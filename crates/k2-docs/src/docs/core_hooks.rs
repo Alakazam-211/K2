@@ -152,8 +152,9 @@ pub const RENDER_BUDGET: u64 = super::BLOB_MAX_BYTES;
 pub const VIEWPORT_BOX: &str = "box:";
 
 /// The CAD core's hooks (`.dxf`): K2 Cores' `k2_mpc_dxf::hooks`, with the
-/// `cad-hooks` feature (on once the vendored pack has them); under test,
-/// against a stand-in with the same functions.
+/// `cad-hooks` feature (a default feature of this crate since 0.47.6, so
+/// every build has them); a test build without it uses a stand-in with the
+/// same functions.
 #[cfg(any(test, feature = "cad-hooks"))]
 pub mod cad;
 

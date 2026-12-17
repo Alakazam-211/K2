@@ -56,6 +56,8 @@ mod blob_flow_tests;
 #[cfg(test)]
 mod cad_batch_tests;
 #[cfg(test)]
+mod cad_new_doc_tests;
+#[cfg(test)]
 mod demote_tests;
 pub mod blob_packs;
 pub mod blend_read_only;

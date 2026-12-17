@@ -19,9 +19,11 @@
 //! `Unsupported` for a format it doesn't draw, else `Unreadable` with its
 //! message (a binary DXF).
 //!
-//! With the `cad-hooks` feature this compiles against the vendored pack and
-//! is listed in `BUILT_IN`. Without it (until the vendor bump), tests build
-//! it against [`pack`], a stand-in with the pack's exact names and shapes.
+//! With the `cad-hooks` feature (on by default since 0.47.6) this compiles
+//! against the vendored pack and is listed in `BUILT_IN`, and the tests
+//! below run against the pack itself. A test build without the feature
+//! (`--no-default-features`) builds it against `pack`, a stand-in with the
+//! pack's exact names and shapes.
 
 use super::{CoreHooks, EmptyDocOpts, HookError, RenderFormat, RenderOpts, Rendered, MAX_RENDER_BYTES};
 

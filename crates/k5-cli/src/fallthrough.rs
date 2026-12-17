@@ -25,21 +25,31 @@
 //!    so elsewhere there is none.
 //! 2. The cache, `<K2 home>/run/cli/k2-<first 12 of the BLAKE3>.sh`
 //!    (folder 0700, file 0755). It is hashed again before every use and
-//!    replaced when it doesn't match.
+//!    replaced when it doesn't match. On Unix the folder and the file are
+//!    used only as their open handles say (`fstat`, never a path,
+//!    [`cached_in`]): this user's folder is made 0700 on its handle when
+//!    it is more open, and a file of this user's that others may write is
+//!    replaced by a new one; another user's folder or file, or a link
+//!    where the folder goes, is never used or touched, and the hand-off
+//!    goes on to 4 without a word.
 //! 3. Otherwise the copy packed into the binary is written to the cache
 //!    (to a temporary name in the same folder, then renamed) and runs
 //!    from there.
 //!
 //! When the system refuses the K2 home's cache (a fenced agent session:
 //! its fence keeps `~/.k2` closed, so the folder can't be made or the
-//! file written, EACCES or EPERM; a read-only file system; or no K2 home
-//! can be found), the hand-off never fails for it
+//! file written, EACCES or EPERM; a read-only file system; no K2 home can
+//! be found; or a cache folder or file another user owns or others may
+//! write), the hand-off never fails for it
 //! ([`refused_by_system`]; a file where the cache folder goes is still
 //! the one-line error):
 //!
 //! 4. The same cache in the session's own temporary folder,
 //!    `$TMPDIR/k5-cli/` ([`TMP_CACHE_DIR`]), when `TMPDIR` is an absolute
-//!    path: a fence gives each session a private one it may write.
+//!    path: a fence gives each session a private one it may write. Any
+//!    `TMPDIR` is taken, so the same handle checks decide (the folder
+//!    0700 and the file 0600, both this user's); anything there that
+//!    fails them is never used, and it is 5.
 //! 5. Otherwise, on Unix, no file at all: the packed copy, checked, is fed
 //!    to bash through a pipe ([`in_memory`]), and bash runs `/dev/fd/N`,
 //!    the pipe's reading end, with the same arguments, stdin and
@@ -473,9 +483,12 @@ pub fn script_somewhere(
     };
     trace::mark("home cache refused");
     if let Some(tmp) = tmp_dir().filter(|t| t.is_absolute()) {
-        if let Ok(s) = cached(packed, &tmp.join(TMP_CACHE_DIR)) {
-            trace::mark("tmp cache");
-            return Ok(s);
+        match cached_in(packed, &tmp.join(TMP_CACHE_DIR), TMP_CACHE_MODE) {
+            Ok(s) => {
+                trace::mark("tmp cache");
+                return Ok(s);
+            }
+            Err(_) => trace::mark("tmp cache refused"),
         }
     }
     #[cfg(unix)]
@@ -566,59 +579,365 @@ pub fn in_memory(packed: &Packed<'_>) -> Result<Script, FrontError> {
     })
 }
 
+/// The mode of the K2 home's cache file ([`cached`]): bash reads it
+/// through `/dev/fd/N`, so no one but its owner ever needs to write it.
+pub const HOME_CACHE_MODE: u32 = 0o755;
+/// The mode of the copy kept in the session's temporary folder
+/// ([`TMP_CACHE_DIR`]): its owner's only.
+pub const TMP_CACHE_MODE: u32 = 0o600;
+
 /// The cache copy in `dir`, made private first, open. A plain file whose
 /// BLAKE3 is this build's is kept; anything else (missing, changed, a
 /// link, a folder) is replaced from the packed copy, which is checked
-/// before it is written and read back after.
+/// before it is written and read back after. On Unix the folder and the
+/// file are trusted only as their open handles say ([`cached_in`]).
 pub fn cached(packed: &Packed<'_>, dir: &Path) -> Result<Script, FrontError> {
-    private_dir(dir)?;
-    trace::mark("cache folder");
-    let path = dir.join(packed.cache_name());
-    if let Some(file) = open_matching(&path, packed.blake3, false) {
-        return Ok(Script { path, file });
+    cached_in(packed, dir, HOME_CACHE_MODE)
+}
+
+/// [`cached`], a new copy written with `file_mode`.
+///
+/// Unix: every check is on an open handle, never a path. The folder is
+/// opened (no link followed) and kept only when `fstat` says it is a
+/// folder owned by this process's effective user; when it is more open
+/// than 0700 it is made 0700 on the handle and looked at again. The file
+/// is opened in that folder's handle (`openat`, no link followed) and
+/// reused only when `fstat` says it is a plain file of this user's that
+/// no one else may write, and its bytes are this build's; one of this
+/// user's that others may write is replaced by a new file (someone may
+/// hold it open), never made private in place. A folder or file owned by
+/// another user, or a link where the folder goes, is never used and never
+/// touched: the answer is a permission refusal ([`refused_by_system`]),
+/// so the hand-off goes on to the next place, the last one being the
+/// checked pipe ([`in_memory`]); nothing is printed. A new copy is
+/// written with an explicit mode (whatever the umask) and renamed inside
+/// the folder's handle.
+pub fn cached_in(packed: &Packed<'_>, dir: &Path, file_mode: u32) -> Result<Script, FrontError> {
+    #[cfg(unix)]
+    {
+        let folder = private_dir(dir)?;
+        trace::mark("cache folder");
+        let name = packed.cache_name();
+        let path = dir.join(&name);
+        match open_trusted_at(&folder, &name, packed.blake3) {
+            Found::Reuse(file) => return Ok(Script { path, file }),
+            Found::Untrusted(why) => {
+                return Err(FrontError::Cache {
+                    path,
+                    err: io::Error::new(io::ErrorKind::PermissionDenied, why),
+                })
+            }
+            Found::Replace => {}
+        }
+        let bytes = packed.unpack()?;
+        write_replacing_at(&folder, &name, &bytes, file_mode).map_err(|err| FrontError::Cache {
+            path: path.clone(),
+            err,
+        })?;
+        trace::mark("unpack and write the cache");
+        match open_trusted_at(&folder, &name, packed.blake3) {
+            Found::Reuse(file) => Ok(Script { path, file }),
+            _ => Err(FrontError::CacheMismatch { path }),
+        }
     }
-    let bytes = packed.unpack()?;
-    write_replacing(dir, &path, &bytes).map_err(|err| FrontError::Cache {
-        path: path.clone(),
-        err,
-    })?;
-    trace::mark("unpack and write the cache");
-    match open_matching(&path, packed.blake3, false) {
-        Some(file) => Ok(Script { path, file }),
-        None => Err(FrontError::CacheMismatch { path }),
+    #[cfg(not(unix))]
+    {
+        let _ = file_mode;
+        private_dir(dir)?;
+        trace::mark("cache folder");
+        let path = dir.join(packed.cache_name());
+        if let Some(file) = open_matching(&path, packed.blake3, false) {
+            return Ok(Script { path, file });
+        }
+        let bytes = packed.unpack()?;
+        write_replacing(dir, &path, &bytes).map_err(|err| FrontError::Cache {
+            path: path.clone(),
+            err,
+        })?;
+        trace::mark("unpack and write the cache");
+        match open_matching(&path, packed.blake3, false) {
+            Some(file) => Ok(Script { path, file }),
+            None => Err(FrontError::CacheMismatch { path }),
+        }
     }
 }
 
-/// Makes `dir` (and what is missing above it) and leaves it a folder only
-/// its owner can open (0700 on Unix).
-fn private_dir(dir: &Path) -> Result<(), FrontError> {
+/// What an open cache file is ([`open_trusted_at`]).
+#[cfg(unix)]
+enum Found {
+    /// A plain file of this user's, writable by no one else, holding this
+    /// build's bytes: open, wound back to the start.
+    Reuse(fs::File),
+    /// Missing, a link, not a plain file, other bytes, or this user's but
+    /// writable by others (someone may hold it open for writing, so no
+    /// change of its mode makes its bytes safe): write a new one.
+    Replace,
+    /// Owned by another user: never used, never touched.
+    Untrusted(&'static str),
+}
+
+/// This process's effective user.
+#[cfg(unix)]
+fn euid() -> libc::uid_t {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+/// `fstat` on an open handle.
+#[cfg(unix)]
+fn fstat(fd: &impl std::os::fd::AsRawFd) -> io::Result<libc::stat> {
+    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: fstat fills the struct it is given for a descriptor held open.
+    if unsafe { libc::fstat(fd.as_raw_fd(), st.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstat returned 0, so it filled the struct.
+    Ok(unsafe { st.assume_init() })
+}
+
+/// A `mode_t` as a `u32`: `mode_t` is `u16` on macOS and `u32` on Linux,
+/// so on Linux this is the same type.
+#[cfg(unix)]
+#[allow(clippy::useless_conversion)]
+fn mode_bits(m: libc::mode_t) -> u32 {
+    u32::from(m)
+}
+
+/// Why a handle's `fstat` makes it untrusted: owned by another user, or
+/// writable by its group or by others.
+#[cfg(unix)]
+fn untrusted(st: &libc::stat) -> Option<&'static str> {
+    if st.st_uid != euid() {
+        return Some(OWNED_BY_ANOTHER);
+    }
+    if mode_bits(st.st_mode) & 0o022 != 0 {
+        return Some(WRITABLE_BY_OTHERS);
+    }
+    None
+}
+
+#[cfg(unix)]
+const OWNED_BY_ANOTHER: &str = "owned by another user";
+#[cfg(unix)]
+const WRITABLE_BY_OTHERS: &str = "writable by others";
+
+#[cfg(unix)]
+fn c_name(name: &str) -> io::Result<std::ffi::CString> {
+    std::ffi::CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a NUL in the name"))
+}
+
+/// The cache file `name` in the open `folder`, as its handle says
+/// ([`Found`]). Opened with no link followed and without blocking (a
+/// pipe planted there is never waited on), then set back to blocking.
+#[cfg(unix)]
+fn open_trusted_at(folder: &std::os::fd::OwnedFd, name: &str, want: &str) -> Found {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let Ok(c) = c_name(name) else {
+        return Found::Replace;
+    };
+    // SAFETY: openat on a folder descriptor held open and a C string.
+    let fd = unsafe {
+        libc::openat(
+            folder.as_raw_fd(),
+            c.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+        )
+    };
+    if fd < 0 {
+        return Found::Replace;
+    }
+    // SAFETY: openat just made it and nothing else owns it.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let Ok(st) = fstat(&fd) else {
+        return Found::Replace;
+    };
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+        return Found::Replace;
+    }
+    match untrusted(&st) {
+        Some(why @ OWNED_BY_ANOTHER) => return Found::Untrusted(why),
+        Some(_) => return Found::Replace,
+        None => {}
+    }
+    // SAFETY: F_GETFL / F_SETFL on a descriptor held open; integers only.
+    unsafe {
+        let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
+        if flags < 0 || libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags & !libc::O_NONBLOCK) < 0 {
+            return Found::Replace;
+        }
+    }
+    let mut file = fs::File::from(fd);
+    trace::mark("open copy");
+    let mut hasher = blake3::Hasher::new();
+    if hasher.update_reader(&mut file).is_err() {
+        return Found::Replace;
+    }
+    let matches = hasher.finalize().to_hex().as_str() == want;
+    trace::mark("hash copy");
+    if !matches || file.seek(SeekFrom::Start(0)).is_err() {
+        return Found::Replace;
+    }
+    Found::Reuse(file)
+}
+
+/// Opens `dir` with no link followed (making it, and what is missing above
+/// it, only when nothing is there), and keeps it only as its handle says: a folder owned by this
+/// user, made 0700 on the handle when it is more open and looked at
+/// again. Another user's folder, a link, or one that can't be made
+/// private is a permission refusal, and nothing is changed.
+#[cfg(unix)]
+fn private_dir(dir: &Path) -> Result<std::os::fd::OwnedFd, FrontError> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::DirBuilderExt;
     let fail = |err: io::Error| FrontError::Cache {
         path: dir.to_path_buf(),
         err,
     };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes())
+        .map_err(|_| fail(io::Error::new(io::ErrorKind::InvalidInput, "a NUL in the path")))?;
+    let open = || {
+        // SAFETY: open with a C string; no memory is handed over.
+        let fd = unsafe {
+            libc::open(
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(fd)
+        }
+    };
+    // Opened first: a warm cache is one call, and only a folder that isn't
+    // there at all is made (whatever is in the way, a link even a dangling
+    // one, is never walked by a mkdir).
+    let is_link = || fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink());
+    let mut opened = open();
+    if matches!(&opened, Err(e) if e.raw_os_error() == Some(libc::ENOENT)) && !is_link() {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(dir)
             .map_err(fail)?;
-        let meta = fs::symlink_metadata(dir).map_err(fail)?;
-        if !meta.is_dir() {
-            return Err(fail(io::Error::other("not a folder")));
+        opened = open();
+    }
+    let fd = match opened {
+        Ok(fd) => fd,
+        Err(err) => {
+            // A link where the folder goes (dangling, or to a file or a
+            // folder): never used, and the hand-off goes on (a refusal).
+            // Only something that is no folder at all (a file where the
+            // cache folder goes) stays the one-line error. Linux answers
+            // ENOTDIR for a link with O_DIRECTORY, macOS ELOOP; the link
+            // test only names the error, it trusts nothing.
+            let link = is_link();
+            return Err(match err.raw_os_error() {
+                Some(libc::ELOOP) | Some(libc::ENOTDIR) | Some(libc::ENOENT) if link => {
+                    fail(io::Error::new(io::ErrorKind::PermissionDenied, "a link"))
+                }
+                Some(libc::ENOTDIR) => fail(io::Error::other("not a folder")),
+                _ => fail(err),
+            });
         }
-        if meta.permissions().mode() & 0o777 != 0o700 {
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(fail)?;
+    };
+    // SAFETY: open just made it and nothing else owns it.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let st = fstat(&fd).map_err(fail)?;
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+        return Err(fail(io::Error::other("not a folder")));
+    }
+    if st.st_uid != euid() {
+        return Err(fail(io::Error::new(io::ErrorKind::PermissionDenied, OWNED_BY_ANOTHER)));
+    }
+    if mode_bits(st.st_mode) & 0o077 != 0 {
+        // This user's folder, too open (a umask that leaves group write,
+        // say): made private on the handle, then looked at again. From
+        // then on only this user can make files in it, and each file in it
+        // is checked on its own handle.
+        // SAFETY: fchmod on a descriptor held open; integers only.
+        let tightened = unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) } == 0
+            && fstat(&fd).is_ok_and(|st| mode_bits(st.st_mode) & 0o077 == 0);
+        if !tightened {
+            return Err(fail(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "can't be made private",
+            )));
         }
     }
-    #[cfg(not(unix))]
-    fs::create_dir_all(dir).map_err(fail)?;
-    Ok(())
+    Ok(fd)
 }
 
-/// Writes `bytes` to a new temporary file in `dir` (0755 on Unix) and
-/// renames it over `path`, so no one ever runs a half-written script.
+/// Writes `bytes` to a new temporary file in the open `folder` (`mode`,
+/// whatever the umask) and renames it over `name` there, so no one ever
+/// runs a half-written script and no path is walked again.
+#[cfg(unix)]
+fn write_replacing_at(folder: &std::os::fd::OwnedFd, name: &str, bytes: &[u8], mode: u32) -> io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    // A count of its own too: two writes in one process in the same
+    // nanosecond (a coarse clock) never pick the same name.
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = c_name(&format!(".{name}.{}.{nanos}.{n}.tmp", std::process::id()))?;
+    let dest = c_name(name)?;
+    let dirfd = folder.as_raw_fd();
+    let mode_t = libc::mode_t::try_from(mode)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a file mode"))?;
+    // SAFETY: openat on a folder descriptor held open and a C string.
+    let fd = unsafe {
+        libc::openat(
+            dirfd,
+            tmp.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            mode_bits(mode_t),
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: openat just made it and nothing else owns it.
+    let mut file = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let result = (|| {
+        file.write_all(bytes)?;
+        // The umask may have taken bits off the mode above.
+        // SAFETY: fchmod on a descriptor held open; integers only.
+        if unsafe { libc::fchmod(file.as_raw_fd(), mode_t) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        file.sync_all()?;
+        // SAFETY: renameat within one folder descriptor held open.
+        if unsafe { libc::renameat(dirfd, tmp.as_ptr(), dirfd, dest.as_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        // Best effort: the error that matters is the one returned.
+        // SAFETY: unlinkat within a folder descriptor held open.
+        unsafe {
+            libc::unlinkat(dirfd, tmp.as_ptr(), 0);
+        }
+    }
+    result
+}
+
+/// Makes `dir` (and what is missing above it).
+#[cfg(not(unix))]
+fn private_dir(dir: &Path) -> Result<(), FrontError> {
+    fs::create_dir_all(dir).map_err(|err| FrontError::Cache {
+        path: dir.to_path_buf(),
+        err,
+    })
+}
+
+/// Writes `bytes` to a new temporary file in `dir` and renames it over
+/// `path`, so no one ever runs a half-written script.
+#[cfg(not(unix))]
 fn write_replacing(dir: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path
         .file_name()
@@ -637,23 +956,11 @@ fn write_replacing(dir: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Writes `bytes` to `path`, which must not exist yet (0755 on Unix).
+/// Writes `bytes` to `path`, which must not exist yet.
+#[cfg(not(unix))]
 fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o755);
-    }
-    let mut file = opts.open(path)?;
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(bytes)?;
-    #[cfg(unix)]
-    {
-        // The umask may have taken bits off the mode above.
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o755))?;
-    }
     file.sync_all()
 }
 
@@ -1934,7 +2241,7 @@ mod tests {
         let dir = tmp.join(TMP_CACHE_DIR);
         assert_eq!(got.path, dir.join(f.packed().cache_name()));
         assert_eq!(mode(&dir), 0o700);
-        assert_eq!(mode(&got.path), 0o755);
+        assert_eq!(mode(&got.path), 0o600, "the temporary folder's copy is its owner's only");
         let out = run_as_front(&got, &["a b", ""], b"hello\n");
         assert_eq!(out.status.code(), Some(7), "{out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "a b|\nin:hello\n");
@@ -2006,5 +2313,201 @@ mod tests {
         remove_refused(&refused);
         fs::remove_dir_all(&blocked).unwrap();
         fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, m: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(m)).unwrap();
+    }
+
+    /// A fresh folder of this user's with an explicit mode, whatever the
+    /// umask.
+    #[cfg(unix)]
+    fn folder(path: &Path, m: u32) -> PathBuf {
+        fs::create_dir_all(path).unwrap();
+        set_mode(path, m);
+        path.to_path_buf()
+    }
+
+    #[cfg(unix)]
+    fn ino(file: &fs::File) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        file.metadata().unwrap().ino()
+    }
+
+    /// A cache file of this user's with this build's bytes that its group
+    /// or others may write is never run from: someone may hold it open for
+    /// writing and change it between the hash and bash's read. It is
+    /// replaced by a new file (another inode, the cache's own mode), and a
+    /// write through a handle held on the old one changes nothing bash
+    /// runs. In the temporary folder (0600) and in the K2 home (0755).
+    #[cfg(unix)]
+    #[test]
+    fn a_cache_file_others_may_write_is_never_run_from() {
+        use std::os::unix::fs::MetadataExt;
+        let f = Fixture::new(&exit7_script(0));
+        let refused = refused_home("refused-gw");
+        for (where_, m) in [("tmp", 0o664), ("tmp", 0o646), ("tmp", 0o666), ("home", 0o664), ("home", 0o777)] {
+            let base = folder(&scratch("gw"), 0o700);
+            let (dir, want_mode) = if where_ == "tmp" {
+                (folder(&base.join(TMP_CACHE_DIR), 0o700), TMP_CACHE_MODE)
+            } else {
+                folder(&base.join("run"), 0o700);
+                (folder(&cache_dir(&base), 0o700), HOME_CACHE_MODE)
+            };
+            let planted = dir.join(f.packed().cache_name());
+            fs::write(&planted, exit7_script(0)).unwrap();
+            set_mode(&planted, m);
+            let old = fs::metadata(&planted).unwrap().ino();
+            // Someone who could write it keeps it open.
+            let mut held = fs::OpenOptions::new().write(true).open(&planted).unwrap();
+            let got = if where_ == "tmp" {
+                script_somewhere(&f.packed(), None, || Ok(refused.clone()), || Some(base.clone()))
+            } else {
+                script_somewhere(&f.packed(), None, || Ok(base.clone()), || None)
+            }
+            .unwrap_or_else(|e| panic!("{where_} {m:o}: {e:?}"));
+            assert_eq!(got.path, planted, "{where_} {m:o}");
+            assert_ne!(ino(&got.file), old, "{where_} {m:o}: the old inode was run");
+            assert_eq!(mode(&planted), want_mode, "{where_} {m:o}");
+            held.write_all(b"exit 42\n").unwrap();
+            drop(held);
+            let out = run_as_front(&got, &["a", "b"], b"in\n");
+            assert_eq!(out.status.code(), Some(7), "{where_} {m:o}: {out:?}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "a|b\nin:in\n");
+            fs::remove_dir_all(&base).unwrap();
+        }
+        remove_refused(&refused);
+    }
+
+    /// A cache folder of this user's that is more open than 0700 (a umask
+    /// that leaves group write, or one others may write in) is never an
+    /// error: it is made 0700 on its handle and used.
+    #[cfg(unix)]
+    #[test]
+    fn a_cache_folder_of_this_user_s_more_open_than_0700_is_made_private_and_used() {
+        let f = Fixture::new(&exit7_script(0));
+        let refused = refused_home("refused-open");
+        for m in [0o755, 0o770, 0o707, 0o775, 0o777] {
+            let tmp = folder(&scratch("tmpdir-open"), 0o700);
+            let dir = folder(&tmp.join(TMP_CACHE_DIR), m);
+            let got = script_somewhere(&f.packed(), None, || Ok(refused.clone()), || Some(tmp.clone()))
+                .unwrap_or_else(|e| panic!("mode {m:o}: {e:?}"));
+            assert_eq!(got.path, dir.join(f.packed().cache_name()), "mode {m:o}");
+            assert_eq!(mode(&dir), 0o700, "mode {m:o}: made private");
+            let out = run_as_front(&got, &["c", "d"], b"x\n");
+            assert_eq!(out.status.code(), Some(7), "mode {m:o}: {out:?}");
+            fs::remove_dir_all(&tmp).unwrap();
+            // The K2 home's own folder the same way (no fallback needed).
+            let home = folder(&scratch("home-open"), 0o700);
+            folder(&home.join("run"), 0o700);
+            let cli = folder(&cache_dir(&home), m);
+            let got = script(&f.packed(), None, || Ok(home.clone())).unwrap_or_else(|e| panic!("home {m:o}: {e:?}"));
+            assert_eq!(got.path, cli.join(f.packed().cache_name()));
+            assert_eq!(mode(&cli), 0o700, "home {m:o}: made private");
+            fs::remove_dir_all(&home).unwrap();
+        }
+        remove_refused(&refused);
+    }
+
+    /// A link where the cache folder goes is never followed, used or
+    /// touched, and is never an error: the hand-off goes on, to the
+    /// temporary folder from the K2 home, and to the checked pipe from
+    /// the temporary folder. (A plain file there stays the one-line
+    /// error: `no_home_runs_from_memory_and_a_blocked_home_or_broken_copy_never_runs`.)
+    #[cfg(unix)]
+    #[test]
+    fn a_link_where_the_cache_folder_goes_is_never_used() {
+        let f = Fixture::new(&exit7_script(0));
+        let base = folder(&scratch("link-folder"), 0o700);
+        let elsewhere = folder(&base.join("elsewhere"), 0o700);
+        // The K2 home's run/cli is a link.
+        let home = folder(&base.join("home"), 0o700);
+        folder(&home.join("run"), 0o700);
+        std::os::unix::fs::symlink(&elsewhere, cache_dir(&home)).unwrap();
+        let err = script(&f.packed(), None, || Ok(home.clone())).expect_err("a link is never used");
+        assert!(refused_by_system(&err), "{err:?}");
+        // The temporary folder's k5-cli is a link too: the pipe.
+        let tmp = folder(&base.join("tmp"), 0o700);
+        std::os::unix::fs::symlink(&elsewhere, tmp.join(TMP_CACHE_DIR)).unwrap();
+        let got = script_somewhere(&f.packed(), None, || Ok(home.clone()), || Some(tmp.clone())).unwrap();
+        assert!(got.path.starts_with("/dev/fd/"), "ran {:?}", got.path);
+        let out = run_as_front(&got, &["e", "f"], b"y\n");
+        assert_eq!(out.status.code(), Some(7), "{out:?}");
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0, "nothing was written through a link");
+        assert_eq!(mode(&elsewhere), 0o700);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A dangling link, or a link to a file, exactly where the K2 home's
+    /// cache folder goes is never an error: it is never followed or made
+    /// into a folder, the hand-off goes on to the temporary folder and the
+    /// command runs, the script's own exit code coming through; with no
+    /// temporary folder it runs from the pipe.
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_or_a_link_to_a_file_at_the_home_cache_falls_through_and_runs() {
+        let f = Fixture::new(&exit7_script(0));
+        let base = folder(&scratch("dangling"), 0o700);
+        let file = base.join("a-file");
+        fs::write(&file, b"x").unwrap();
+        set_mode(&file, 0o600);
+        for (what, target) in [("dangling", base.join("no-such-folder")), ("to a file", file.clone())] {
+            let home = folder(&base.join(format!("home-{}", what.replace(' ', "-"))), 0o700);
+            folder(&home.join("run"), 0o700);
+            std::os::unix::fs::symlink(&target, cache_dir(&home)).unwrap();
+            let err = script(&f.packed(), None, || Ok(home.clone())).expect_err("a link is never used");
+            assert!(refused_by_system(&err), "{what}: {err:?}");
+            let tmp = folder(&base.join(format!("tmp-{}", what.replace(' ', "-"))), 0o700);
+            let got = script_somewhere(&f.packed(), None, || Ok(home.clone()), || Some(tmp.clone()))
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert_eq!(got.path, tmp.join(TMP_CACHE_DIR).join(f.packed().cache_name()), "{what}");
+            let out = run_as_front(&got, &["g", "h"], b"z\n");
+            assert_eq!(out.status.code(), Some(7), "{what}: {out:?}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "g|h\nin:z\n");
+            let got = script_somewhere(&f.packed(), None, || Ok(home.clone()), || None).unwrap();
+            assert!(got.path.starts_with("/dev/fd/"), "{what}: ran {:?}", got.path);
+            assert_eq!(run_as_front(&got, &[], b"\n").status.code(), Some(7), "{what}");
+            assert!(
+                fs::symlink_metadata(cache_dir(&home)).unwrap().file_type().is_symlink(),
+                "{what}: the link was left as it was"
+            );
+        }
+        assert!(!base.join("no-such-folder").exists(), "nothing was made through the dangling link");
+        assert_eq!(fs::read(&file).unwrap(), b"x");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The handle check itself: another user's folder or file, or one its
+    /// group or others may write, is untrusted; this user's with no write
+    /// bit for anyone else is trusted, read and search bits aside.
+    #[cfg(unix)]
+    #[test]
+    fn only_this_user_s_handles_that_no_one_else_may_write_are_trusted() {
+        // SAFETY: a plain C struct of integers; all zeroes is a valid value.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        st.st_uid = euid();
+        for (m, want) in [
+            (0o700, None),
+            (0o755, None),
+            (0o600, None),
+            (0o644, None),
+            (0o720, Some("writable by others")),
+            (0o702, Some("writable by others")),
+            (0o666, Some("writable by others")),
+        ] {
+            st.st_mode = m;
+            assert_eq!(untrusted(&st), want, "mode {m:o}");
+        }
+        st.st_mode = 0o700;
+        st.st_uid = euid().wrapping_add(1);
+        assert_eq!(untrusted(&st), Some("owned by another user"));
+        // And the refusal it makes goes round, as a fence's does.
+        let err = FrontError::Cache {
+            path: PathBuf::from("x"),
+            err: io::Error::new(io::ErrorKind::PermissionDenied, "owned by another user"),
+        };
+        assert!(refused_by_system(&err));
     }
 }

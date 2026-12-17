@@ -58,7 +58,7 @@ const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 256 * 1024;
 
 /// Env names that mark a K2 session (passport sockets and tokens).
-const K2_SESSION_MARKERS: &[&str] = &["K2_HOOK_SOCK=", "K2_HOOK_TOKEN=", "K2SO_HOOK_SOCK=", "K2SO_HOOK_TOKEN=", "K2_CELL="];
+const K2_SESSION_MARKERS: &[&str] = &["K2_HOOK_SOCK=", "K2_HOOK_TOKEN=", "K2SO_HOOK_SOCK=", "K2SO_HOOK_TOKEN=", "K2_CELL=", k2_core::agent_fence::ENV_SPEC];
 
 /// The one answer every refused peer gets, whatever the reason.
 pub const REFUSED_STATUS: &str = "403 Forbidden";

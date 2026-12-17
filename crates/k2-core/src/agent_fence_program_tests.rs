@@ -56,7 +56,7 @@ fn a_fenced_session_builds_into_its_own_caches() {
     }
     let cache = fence_cache_dir(&tmp);
     assert!(writes(&v, &cache.join("cargo/registry")), "its own caches are read-write: {:?}", v.rw);
-    let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+    let mut spec = ExecSpec { v: 1, env: None, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
     fence_env(&mut spec, &tmp);
     for (var, sub) in FENCE_CACHE_ENV {
         assert_eq!(spec.set.get(*var), Some(&s(&cache.join(sub))), "{var}");
@@ -289,7 +289,7 @@ fn a_fenced_build_uses_its_own_caches_on_a_real_kernel() {
     // The job's toolchain, wherever the box keeps it.
     view.ro.push(s(&canon(&rustup)));
     view.ro.push(s(&canon(cargo.parent().unwrap())));
-    let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+    let mut spec = ExecSpec { v: 1, env: None, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
     fence_env(&mut spec, &tmp);
     let before: Vec<Vec<String>> = shared.iter().map(|d| tree_state(d)).collect();
     let script = format!(

@@ -1294,6 +1294,11 @@ impl DaemonPtySession {
         // (k2-ptyd lost, left from before this start) are emptied first, so
         // this one can't get a number such a scope may still open.
         crate::agent_pty_hold::settle_before_spawn().map_err(io::Error::other)?;
+        let path_entries = login_path::env_path_entry(&child_env)
+            .map(|(_, v)| crate::terminal::path_env::entry_count(v))
+            .unwrap_or(0);
+        // The helper's plan, for an isolated start.
+        let mut helper_spec: Option<String> = None;
         let shell = match cfg.isolation.as_ref() {
             Some(iso) if matches!(cfg.sandbox, crate::terminal::SandboxSpec::Passthrough) => {
                 let (program, args) = match shell {
@@ -1311,17 +1316,27 @@ impl DaemonPtySession {
                         }
                     }
                 };
-                let (helper, argv, spec) = crate::agent_cgroup::wrap_with(iso, program, args, &child_env, device_ok).map_err(|e| {
+                // The program's complete environment, the same on both
+                // backends; the helper itself starts with its own.
+                #[cfg(unix)]
+                let program_env = {
+                    use crate::terminal::ptyd::env as penv;
+                    penv::child_env(std::env::vars_os(), &penv::ShellUser::from_env()?, &child_env).into_iter().collect()
+                };
+                #[cfg(not(unix))]
+                let program_env = child_env.clone();
+                let wrapped = crate::agent_cgroup::wrap_with(iso, program, args, &program_env, device_ok).map_err(|e| {
                     log_debug!("[agents] session={} not started: isolation refused: {e}", cfg.session_id);
                     io::Error::new(io::ErrorKind::PermissionDenied, format!("{} agent isolation: {e}", crate::brand::PRODUCT_NAME))
                 })?;
-                pty_hold = crate::agent_pty_hold::hold_key(iso, &spec);
+                pty_hold = crate::agent_pty_hold::hold_key(iso, &wrapped.spec);
                 // On disk until released after a confirmed empty: a crash
                 // before then is swept at the next start (MUST 3).
                 if let Some(k) = &pty_hold {
                     crate::agent_pty_hold::record(k);
                 }
-                child_env.insert(crate::agent_fence::ENV_SPEC.to_string(), spec);
+                child_env = wrapped.env.into_iter().collect();
+                helper_spec = Some(wrapped.spec);
                 log_debug!(
                     "[agents] session={} agent={} identity={} fence={}",
                     cfg.session_id,
@@ -1329,7 +1344,7 @@ impl DaemonPtySession {
                     iso.identity,
                     iso.fence
                 );
-                Some(ShellSpec { program: helper, args: argv })
+                Some(ShellSpec { program: wrapped.program, args: wrapped.args })
             }
             _ => shell,
         };
@@ -1340,7 +1355,7 @@ impl DaemonPtySession {
             // Protocol 23: the kernel checks are added only where the device
             // rule and the enforcing Unix-socket block both apply; they
             // change neither (`agent_kernel_checks::wants_badge`).
-            let badge = child_env.get(crate::agent_fence::ENV_SPEC).is_some_and(|s| crate::agent_kernel_checks::wants_badge_now(s));
+            let badge = helper_spec.as_deref().is_some_and(crate::agent_kernel_checks::wants_badge_now);
             if let Some(p) = cfg.isolation.as_mut().and_then(|i| i.scope.as_mut()) {
                 p.devices = true;
                 p.badge = if badge { crate::agent_scope::BadgeMode::Enforce } else { crate::agent_scope::BadgeMode::Off };
@@ -1353,9 +1368,7 @@ impl DaemonPtySession {
             .as_ref()
             .map(|s| s.program.clone())
             .unwrap_or_else(|| "(login-shell)".to_string());
-        let spawn_path_entries = login_path::env_path_entry(&child_env)
-            .map(|(_, v)| crate::terminal::path_env::entry_count(v))
-            .unwrap_or(0);
+        let spawn_path_entries = path_entries;
 
         // Sandbox P1 seam: the single backend-specific step — build
         // `tty::Options`, open the PTY, capture the child PID — now lives
@@ -1367,6 +1380,7 @@ impl DaemonPtySession {
             shell,
             cwd: cfg.cwd.clone(),
             env: child_env,
+            env_is_whole: helper_spec.is_some(),
             window_size,
             drain_on_exit: cfg.drain_on_exit,
             cell_socket: cfg.env.get("K2_HOOK_SOCK").map(PathBuf::from),
@@ -1660,7 +1674,8 @@ impl DaemonPtySession {
             None => penv::default_shell_argv(&user),
         };
         // P15: the same env set alacritty's Command would give the child.
-        let child_env = penv::child_env(std::env::vars_os(), &user, &req.env);
+        // An isolated start's helper gets exactly its own environment.
+        let child_env = penv::start_env(std::env::vars_os(), &user, &req.env, req.env_is_whole);
         // alacritty ignores an invalid working directory; so do we.
         let cwd = req.cwd.as_ref().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned());
         let sid = cfg.session_id.to_string();

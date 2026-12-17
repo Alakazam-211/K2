@@ -7,6 +7,7 @@ use crate::agent_terminals::{Mode as TMode, TerminalsSpec};
 fn spec(degrade: Option<&str>) -> ExecSpec {
     ExecSpec {
         v: 1,
+        env: None,
         degrade: degrade.map(str::to_string),
         cgroup: None,
         wait_cgroup: Some("/sys/fs/cgroup/k2agents.slice/k2agents-open.slice/k2-agent-ws:0123456789abcdef.scope".into()),

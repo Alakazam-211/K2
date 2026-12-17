@@ -331,6 +331,9 @@ pub struct Applied {
     pub secrets_dir: Option<PathBuf>,
     /// Clean mode set `PATH` itself: the spawner must not enrich it.
     pub fixed_path: bool,
+    /// The environment was cleared first: the command's own variables are all
+    /// of it (else the service also inherits the daemon's).
+    pub cleared: bool,
 }
 
 /// Prepare the child's environment. Returns the secrets dir to remove
@@ -362,7 +365,7 @@ pub fn apply_service(cmd: &mut Command, service_id: &str, name: &str, workspace_
         cmd.env_remove(crate::apps::origins::ORIGINS_ENV);
         cmd.envs(origins);
         let secrets_dir = apply_granted(cmd, service_id, workspace_id, cwd);
-        return Applied { secrets_dir, fixed_path: false };
+        return Applied { secrets_dir, fixed_path: false, cleared: false };
     }
     cmd.env_clear();
     cmd.envs(base_env());
@@ -377,7 +380,7 @@ pub fn apply_service(cmd: &mut Command, service_id: &str, name: &str, workspace_
     cmd.envs(identity);
     cmd.envs(origins);
     let secrets_dir = apply_granted(cmd, service_id, workspace_id, cwd);
-    Applied { secrets_dir, fixed_path: se.clean_mode }
+    Applied { secrets_dir, fixed_path: se.clean_mode, cleared: true }
 }
 
 /// The names a service's process gets from K2 itself in clean mode (and,

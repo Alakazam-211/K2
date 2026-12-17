@@ -340,10 +340,10 @@ fn spawn(
     let (prog, args) = match crate::agent_isolation::for_job(&live.session_id, &job.workspace_id, &root, &mut env) {
         Ok(None) => (prog, args),
         Ok(Some(iso)) => match k2_core::agent_cgroup::wrap(&iso, prog, args, &env) {
-            Ok((helper, argv, spec)) => {
-                env.insert(k2_core::agent_fence::ENV_SPEC.into(), spec);
+            Ok(w) => {
+                env = w.env.into_iter().collect();
                 placed = Some(iso);
-                (helper, argv)
+                (w.program, w.args)
             }
             Err(e) => {
                 crate::session_token::revoke_job_passport(&live.session_id);
@@ -596,7 +596,7 @@ fn leader_is_run(pid: i64, run_id: &str) -> bool {
     {
         let want = format!("K2_JOB_RUN={run_id}");
         std::fs::read(format!("/proc/{pid}/environ"))
-            .map(|env| env.split(|b| *b == 0).any(|kv| kv == want.as_bytes()))
+            .map(|env| env.split(|b| *b == 0).any(|kv| k2_core::agent_fence::plain_env_entry(kv) == want.as_bytes()))
             .unwrap_or(false)
     }
     #[cfg(target_os = "macos")]

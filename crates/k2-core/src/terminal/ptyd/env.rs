@@ -105,6 +105,20 @@ pub fn child_env(
     env.into_iter().collect()
 }
 
+/// What a k2-ptyd start hands its child: [`child_env`], or `env` alone when
+/// it is `whole` (an isolated start's helper: its environment is complete).
+pub fn start_env(
+    daemon_env: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    user: &ShellUser,
+    env: &HashMap<String, String>,
+    whole: bool,
+) -> Vec<(String, String)> {
+    if whole {
+        return env.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<BTreeMap<_, _>>().into_iter().collect();
+    }
+    child_env(daemon_env, user, env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +148,15 @@ mod tests {
         assert_eq!(env["WINDOWID"], "0");
         assert!(!env.contains_key("XDG_ACTIVATION_TOKEN"));
         assert!(!env.contains_key("DESKTOP_STARTUP_ID"), "removed even when the caller set it (removal runs last)");
+    }
+
+    /// A whole environment is handed on as it is: nothing of the daemon's.
+    #[test]
+    fn a_whole_environment_gets_nothing_added() {
+        let daemon = || vec![(OsString::from("LANG"), OsString::from("C")), (OsString::from("PATH"), OsString::from("/daemon"))];
+        let env: HashMap<String, String> = [("A".to_string(), "1".to_string())].into();
+        assert_eq!(start_env(daemon(), &user(), &env, true), vec![("A".to_string(), "1".to_string())]);
+        assert_eq!(start_env(daemon(), &user(), &env, false), child_env(daemon(), &user(), &env));
     }
 
     #[test]

@@ -208,7 +208,7 @@ bite "core wiring: a lost ptyd unsettles nothing" crates/k2-core/src/terminal/pt
     "                crate::agent_pty_hold::ptyd_gone();" "" \
     "the_spawn_path_and_ptyd_loss_are_wired" k2-core
 bite "core wiring: the device decision doesn't reach the wrap" crates/k2-core/src/terminal/daemon_pty.rs \
-    "crate::agent_cgroup::wrap_with(iso, program, args, &child_env, device_ok)" "crate::agent_cgroup::wrap_with(iso, program, args, &child_env, true)" \
+    "crate::agent_cgroup::wrap_with(iso, program, args, &program_env, device_ok)" "crate::agent_cgroup::wrap_with(iso, program, args, &program_env, true)" \
     "the_spawn_path_and_ptyd_loss_are_wired" k2-core
 
 bite "daemon NEW-1: the boot sweep claims no exited session that still holds its terminal" "$D" \

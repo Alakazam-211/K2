@@ -625,10 +625,23 @@ pub fn intent(ws: &str, passthrough: bool, fence_on: bool, workspace: Option<&Pa
     })
 }
 
-/// The program a session runs once isolated: the exec helper in front of
-/// it (`<helper> --agent-exec -- <program> <args…>`) and the helper's plan
-/// for [`crate::agent_fence::ENV_SPEC`]. `env` is the session's final
-/// environment (the harness home variables name its login slot).
+/// What an isolated start runs: the exec helper in front of the program
+/// (`<helper> --agent-exec -- <program> <args…>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wrapped {
+    pub program: String,
+    pub args: Vec<String>,
+    /// The helper's whole environment ([`crate::agent_fence::helper_env`]):
+    /// the start uses this and adds nothing of the session's to it.
+    pub env: std::collections::BTreeMap<String, String>,
+    /// The plan in it ([`crate::agent_fence::ENV_SPEC`]).
+    pub spec: String,
+}
+
+/// The program a session runs once isolated. `env` is the program's
+/// complete environment (the harness home variables name its login slot):
+/// the plan carries it, and only the program gets it, after the cgroup and
+/// the fence.
 /// Refuses (the spawn fails) rather than start a session without what it
 /// was promised.
 pub fn wrap(
@@ -636,7 +649,7 @@ pub fn wrap(
     program: String,
     args: Vec<String>,
     env: &std::collections::HashMap<String, String>,
-) -> Result<(String, Vec<String>, String), String> {
+) -> Result<Wrapped, String> {
     // Jobs and services: no terminal of their own to hold, and root puts
     // the device program only on a scope the daemon asks it for (a fenced
     // terminal session): the shared mode.
@@ -653,10 +666,11 @@ pub fn wrap_with(
     args: Vec<String>,
     env: &std::collections::HashMap<String, String>,
     device_ok: bool,
-) -> Result<(String, Vec<String>, String), String> {
+) -> Result<Wrapped, String> {
     use crate::agent_fence::{default_view, fence_env, landlock_abi, ExecSpec, ViewInputs, ARG};
     let helper = exec_helper().ok_or("the daemon has no exec helper for isolated sessions")?;
-    let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
+    let env: std::collections::BTreeMap<String, String> = env.iter().filter(|(k, _)| !k.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut spec = ExecSpec { v: 1, env: Some(env.len()), degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
     if iso.identity && crate::agent_scope::scope_placement() {
         // B4: the helper makes the scope around the waiting exec helper.
         let plan = iso.scope.as_ref().ok_or("agent isolation: no scope id for this session")?;
@@ -690,7 +704,6 @@ pub fn wrap_with(
         // all name the same folder.
         let tmp = tmp_dir(&iso.ws)?;
         let tmp = std::fs::canonicalize(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        let env: std::collections::BTreeMap<String, String> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         // The harness this session runs, found on its PATH as the exec will
         // find it: a launcher linking into its own install under $HOME gets
         // that install read-only (`agent_fence::launcher_roots`).
@@ -724,9 +737,10 @@ pub fn wrap_with(
         fence_env(&mut spec, &tmp);
         // M2: the Unix-socket block (enforce where supported, `K2_AGENT_SOCKBLOCK`).
         // The session names its hook socket and temp folder as the rule does.
-        if let Some(b) = crate::agent_sockblock::spec_for(tmp.parent().unwrap_or(&tmp), &tmp, env.get("K2_HOOK_SOCK").map(String::as_str)) {
+        let hook = k2_client::env_names::hand_off_name("K2_HOOK_SOCK", k2_client::env_names::BRAND_PREFIX).unwrap_or_else(|| "K2_HOOK_SOCK".into());
+        if let Some(b) = crate::agent_sockblock::spec_for(tmp.parent().unwrap_or(&tmp), &tmp, env.get(&hook).map(String::as_str)) {
             if let Some(h) = &b.hook_sock {
-                spec.set.insert("K2_HOOK_SOCK".into(), h.clone());
+                spec.set.insert(hook, h.clone());
             }
             spec.set.insert("TMPDIR".into(), b.tmp_dir.clone());
             spec.sockblock = Some(b);
@@ -735,7 +749,8 @@ pub fn wrap_with(
     let json = crate::agent_fence::spec_json(&spec)?;
     let mut argv = vec![ARG.to_string(), "--".to_string(), program];
     argv.extend(args);
-    Ok((helper.to_string_lossy().into_owned(), argv, json))
+    let env = crate::agent_fence::helper_env(&json, &env, |k| std::env::var(k).ok());
+    Ok(Wrapped { program: helper.to_string_lossy().into_owned(), args: argv, env, spec: json })
 }
 
 // ── a peer's cgroup ───────────────────────────────────────────────────

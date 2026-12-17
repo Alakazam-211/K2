@@ -17,7 +17,12 @@
 //!    covers `/sys/fs/cgroup` for writing or `~/.k2` (only its CLI, the
 //!    daemon's port file and its own login slot), so the agent can't leave
 //!    its cgroup, read the owner token or open a sibling's folder;
-//! 3. drops [`ENV_SPEC`] and `exec`s the program.
+//! 3. drops its own environment and `exec`s the program with the session's.
+//!
+//! The helper itself runs with a fixed environment ([`helper_env`]): the
+//! plan, a few names of the daemon's own ([`helper_own_names`]), and the program's
+//! environment carried as data ([`ENV_ENTRY`]), which applies only to the
+//! program, after the cgroup and the fence.
 //!
 //! Every failure ends the spawn with one line on the terminal and exit
 //! 126: an isolated session never runs outside its cgroup or unfenced
@@ -38,6 +43,11 @@ use serde::{Deserialize, Serialize};
 pub const ARG: &str = "--agent-exec";
 /// The helper's plan, as JSON (removed before the program runs).
 pub const ENV_SPEC: &str = "K2_AGENT_EXEC";
+/// The program's environment as the helper is handed it: one variable per
+/// entry, `<ENV_ENTRY><n>` = `NAME=value`, numbered from 0
+/// ([`ExecSpec::env`] says how many). One string each, so the whole may be
+/// as large as any environment.
+pub const ENV_ENTRY: &str = "K2_AGENT_EXEC_ENV_";
 /// The helper's exit status when it refuses to start the program.
 pub const EXIT_REFUSED: i32 = 126;
 
@@ -48,6 +58,11 @@ pub const EXIT_REFUSED: i32 = 126;
 pub struct ExecSpec {
     /// Format version (1).
     pub v: u32,
+    /// How many [`ENV_ENTRY`] variables hold the program's environment; the
+    /// program gets those and nothing else of the helper's own. `None`: the
+    /// plan carries none, and the program gets this process's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<usize>,
     /// The agent cgroup's directory (`/sys/fs/cgroup/<unit>/agents/a-<ws>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cgroup: Option<String>,
@@ -1350,6 +1365,60 @@ pub fn fence_env(spec: &mut ExecSpec, tmp_dir: &Path) {
     }
 }
 
+/// The daemon's own variables the exec helper also gets, with the daemon's
+/// values: where K2's home is. Beside them only the plan and the program's
+/// environment as data.
+pub fn helper_own_names() -> Vec<&'static str> {
+    let mut v = vec!["HOME", "USER"];
+    v.extend(k2_client::env_names::names_under(k2_client::env_names::HOME_OVERRIDE, k2_client::env_names::BRAND_PREFIX));
+    v
+}
+
+/// The exec helper's whole environment: the daemon's own
+/// [`helper_own_names`] (`own` looks them up), the plan, and each variable of
+/// the program's environment as data ([`ENV_ENTRY`]). No variable of the
+/// session has an effect on the helper.
+pub fn helper_env(spec_json: &str, program: &BTreeMap<String, String>, own: impl Fn(&str) -> Option<String>) -> BTreeMap<String, String> {
+    let mut env: BTreeMap<String, String> = helper_own_names().into_iter().filter_map(|k| Some((k.to_string(), own(k)?))).collect();
+    env.insert(ENV_SPEC.into(), spec_json.into());
+    for (n, (k, v)) in program.iter().enumerate() {
+        env.insert(format!("{ENV_ENTRY}{n}"), format!("{k}={v}"));
+    }
+    env
+}
+
+/// The program's environment from the helper's own ([`helper_env`]): all `n`
+/// entries, or why the plan can't be carried out.
+fn program_env(n: usize, get: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>, String> {
+    let mut out = Vec::new();
+    for i in 0..n {
+        let name = format!("{ENV_ENTRY}{i}");
+        let raw = get(&name).ok_or_else(|| format!("{name} is missing"))?;
+        let bytes = raw.as_encoded_bytes();
+        let eq = bytes.iter().position(|b| *b == b'=').filter(|p| *p > 0).ok_or_else(|| format!("{name} isn't NAME=value"))?;
+        // SAFETY: both halves come from `as_encoded_bytes`, split at an ASCII
+        // byte.
+        unsafe {
+            out.push((
+                std::ffi::OsString::from_encoded_bytes_unchecked(bytes[..eq].to_vec()),
+                std::ffi::OsString::from_encoded_bytes_unchecked(bytes[eq + 1..].to_vec()),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// `kv` (one string of a process's environment) without the [`ENV_ENTRY`]
+/// wrapping: what a reader of a session's `/proc/<pid>/environ` compares,
+/// the same before and after the helper runs the program.
+pub fn plain_env_entry(kv: &[u8]) -> &[u8] {
+    let Some(rest) = kv.strip_prefix(ENV_ENTRY.as_bytes()) else { return kv };
+    match rest.iter().position(|b| *b == b'=') {
+        Some(p) if p > 0 && rest[..p].iter().all(u8::is_ascii_digit) => &rest[p + 1..],
+        _ => kv,
+    }
+}
+
 // ── Landlock (raw syscalls; ABI 1–5) ──────────────────────────────────
 
 /// Landlock filesystem rights (`include/uapi/linux/landlock.h`).
@@ -1773,6 +1842,10 @@ pub fn run_from_args(args: &[std::ffi::OsString]) -> i32 {
     if spec.v != 1 {
         return refuse(format!("{ENV_SPEC} version {} (this build reads 1)", spec.v));
     }
+    let program_env = match spec.env.map(|n| program_env(n, |k| std::env::var_os(k))).transpose() {
+        Ok(e) => e,
+        Err(e) => return refuse(e),
+    };
     if let Some(t) = spec.terminals {
         if t.v != 1 {
             return refuse(format!("{ENV_SPEC}: terminals version {} (this build reads 1)", t.v));
@@ -1839,15 +1912,20 @@ pub fn run_from_args(args: &[std::ffi::OsString]) -> i32 {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // The program's environment: this one minus the plan and the
-        // fence's drops, plus its settings (this process's own stays put).
+        // The program's environment: the one the plan carries, minus the
+        // fence's drops, plus its settings (this process's own stays put,
+        // and reaches the program in no part).
         // Under the block the program is the supervisor's child, in this
         // session (never one of its own: it keeps the terminal).
         #[cfg(target_os = "linux")]
         let mut c = if block.is_some() { crate::bg_proc::command_keeping_session(argv[0]) } else { crate::bg_proc::command(argv[0]) };
         #[cfg(not(target_os = "linux"))]
         let mut c = crate::bg_proc::command(argv[0]);
-        c.args(&argv[1..]).env_remove(ENV_SPEC);
+        c.args(&argv[1..]);
+        match program_env {
+            Some(env) => c.env_clear().envs(env),
+            None => c.env_remove(ENV_SPEC),
+        };
         for k in &spec.unset {
             c.env_remove(k);
         }
@@ -1864,6 +1942,7 @@ pub fn run_from_args(args: &[std::ffi::OsString]) -> i32 {
     }
     #[cfg(not(unix))]
     {
+        let _ = program_env;
         refuse("Unix only".into())
     }
 }
@@ -2104,10 +2183,10 @@ mod tests {
     #[test]
     fn a_view_too_large_to_hand_over_is_refused() {
         let view = FenceView { rw: vec![], ro: (0..5000).map(|n| format!("/tmp/an-entry-with-a-fairly-long-name-{n:05}")).collect(), required: vec![] };
-        let spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(view), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let spec = ExecSpec { v: 1, env: None, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(view), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         let e = spec_json(&spec).expect_err("refused");
         assert!(e.contains("5000 rules") && e.contains("doesn't start"), "{e}");
-        let small = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(FenceView::default()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let small = ExecSpec { v: 1, env: None, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(FenceView::default()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         assert!(spec_json(&small).is_ok());
     }
 
@@ -2368,7 +2447,7 @@ mod tests {
 
     #[test]
     fn the_fence_env_drops_the_owners_agents_and_sets_tmpdir() {
-        let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let mut spec = ExecSpec { v: 1, env: None, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         fence_env(&mut spec, Path::new("/home/k2/.k2/agents/a/tmp"));
         assert!(spec.unset.iter().any(|k| k == "SSH_AUTH_SOCK"));
         assert_eq!(spec.set["TMPDIR"], "/home/k2/.k2/agents/a/tmp");
@@ -2377,7 +2456,7 @@ mod tests {
 
     #[test]
     fn the_spec_round_trips() {
-        let spec = ExecSpec { v: 1, degrade: None, cgroup: Some("/sys/fs/cgroup/x/agents/a-1".into()), wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let spec = ExecSpec { v: 1, env: None, degrade: None, cgroup: Some("/sys/fs/cgroup/x/agents/a-1".into()), wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         let j = serde_json::to_string(&spec).unwrap();
         assert_eq!(serde_json::from_str::<ExecSpec>(&j).unwrap(), spec);
         assert!(!j.contains("fence") && !j.contains("unset"), "no fence keys when off: {j}");
@@ -2407,6 +2486,10 @@ mod run_tests;
 #[cfg(all(test, unix))]
 #[path = "agent_fence_sudo_tests.rs"]
 mod sudo_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_env_tests.rs"]
+mod env_tests;
 
 #[cfg(all(test, unix))]
 #[path = "agent_fence_codex_tests.rs"]

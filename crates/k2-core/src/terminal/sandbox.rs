@@ -163,6 +163,11 @@ pub struct SpawnRequest {
     /// The fully-enriched child environment (PATH augmentation + TERM /
     /// COLORTERM / TERM_PROGRAM already applied upstream).
     pub env: HashMap<String, String>,
+    /// `env` is the child's whole environment (the exec helper's, for an
+    /// isolated start): a k2-ptyd start adds nothing to it. An in-process
+    /// start ([`Passthrough`]) still inherits the daemon's own variables,
+    /// never the session's.
+    pub env_is_whole: bool,
     /// Initial PTY window size. `Copy`.
     pub window_size: WindowSize,
     /// Drain pending child output before teardown on child exit.
@@ -678,6 +683,7 @@ mod tests {
             shell: Some(shell),
             cwd: Some(dir.clone()),
             env,
+            env_is_whole: false,
             window_size: WindowSize {
                 num_cols: 80,
                 num_lines: 24,
@@ -747,6 +753,7 @@ mod tests {
             }),
             cwd: Some(PathBuf::from("/sentinel/cwd")),
             env,
+            env_is_whole: false,
             window_size: win(111, 222),
             drain_on_exit: true,
             cell_socket: Some(PathBuf::from("/sentinel/host/cell.sock")),
@@ -764,6 +771,7 @@ mod tests {
             shell: Some(ShellSpec { program: "bash".to_string(), args: vec![] }),
             cwd: None,
             env,
+            env_is_whole: false,
             window_size: win(80, 24),
             drain_on_exit: false,
             cell_socket: None,

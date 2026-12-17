@@ -594,6 +594,25 @@ fn apply_dev_env(c: &mut Command, name: &str, port: u16, dev: bool) {
     c.envs(crate::publish_dev::env_pairs(port, host.as_deref()));
 }
 
+/// The environment `c`'s child gets: its own variables over the daemon's,
+/// or alone once the environment was `cleared`.
+#[cfg(unix)]
+fn whole_env(c: &Command, cleared: bool) -> std::collections::HashMap<String, String> {
+    let mut env: std::collections::HashMap<String, String> = if cleared {
+        Default::default()
+    } else {
+        std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
+    };
+    for (k, v) in c.get_envs() {
+        let k = k.to_string_lossy().into_owned();
+        match v {
+            Some(v) => env.insert(k, v.to_string_lossy().into_owned()),
+            None => env.remove(&k),
+        };
+    }
+    env
+}
+
 fn spawn_child(
     cmd: &str,
     cwd: &Path,
@@ -613,18 +632,12 @@ fn spawn_child(
         if let (Some(i), Some((mem, cpus))) = (iso.as_mut(), dev) {
             i.scope = i.scope.take().map(|p| p.with_caps(mem, cpus)).transpose()?;
         }
-        let mut spec_env: Option<String> = None;
         let (mut c, scoped) = match &iso {
             Some(iso) => {
                 if dev.is_some() && iso.scope.is_none() {
                     log_debug!("[publish] {name}: dev server caps not applied: the agent's cgroup holds it");
                 }
-                let (helper, argv, spec) = k2_core::agent_cgroup::wrap(iso, "sh".into(), vec!["-c".into(), cmd.to_string()], &Default::default())
-                    .map_err(|e| format!("agent isolation: {e}"))?;
-                let mut c = k2_core::bg_proc::command(helper);
-                c.args(argv);
-                spec_env = Some(spec);
-                (c, false)
+                shell_command(cmd, name, None)
             }
             None => shell_command(cmd, name, dev),
         };
@@ -632,9 +645,11 @@ fn spawn_child(
         // K2 vault (§10.5, Q16): clean env + granted secrets for new
         // services; services from before the vault keep inheriting.
         let mut enrich = true;
+        let mut cleared = false;
         if let Some((service_id, port)) = service {
             let applied = crate::vault::publish_env::apply_service(&mut c, service_id, name, project_id, cwd, port);
             enrich = !applied.fixed_path;
+            cleared = applied.cleared;
             // 0.46.18: listen on this server only, unless the owner said public.
             crate::publish_expose::apply(&mut c, service_id, port);
         }
@@ -642,9 +657,17 @@ fn spawn_child(
         if scoped {
             c.envs(crate::publish_dev::user_manager_env());
         }
-        // Last: the vault's clean mode clears the environment above.
-        if let Some(spec) = spec_env {
-            c.env(k2_core::agent_fence::ENV_SPEC, spec);
+        // Last, once the service's environment is complete: the helper
+        // carries it to the program and starts with its own.
+        if let Some(iso) = &iso {
+            if enrich {
+                enrich_path(&mut c);
+                enrich = false;
+            }
+            let w = k2_core::agent_cgroup::wrap(iso, "sh".into(), vec!["-c".into(), cmd.to_string()], &whole_env(&c, cleared))
+                .map_err(|e| format!("agent isolation: {e}"))?;
+            c = k2_core::bg_proc::command(w.program);
+            c.args(w.args).current_dir(cwd).env_clear().envs(w.env);
         }
         let (mut child, pgid, slot) = spawn_prepared(c, project_id, name, enrich)?;
         // M1b: the root helper moves the waiting exec helper into the

@@ -94,7 +94,7 @@ pub use watch::{
 use super::awareness::{self, ActivityEntry, ActivityKind, Aware, ClaimPolicy, Notes};
 use super::carry::RevertIndex;
 use super::config::Config;
-use super::disk::{self, DiskCheck, DiskState, FlushOutcome, Probe, ReadFile};
+use super::disk::{self, DiskCheck, DiskState, FlushOutcome, NotWritten, Probe, ReadFile};
 use super::error::{DroppedBy, EditWithError, Result, SessionError};
 use super::handles::Handles;
 use super::host::{Action, AuditEvent, Host, LeaveReason, Need, PurgedScope, Rights};
@@ -8684,7 +8684,10 @@ impl Session {
 
     /// Write the doc to its file if the file doesn't hold it. Merges an outside edit first,
     /// so the file is never overwritten with content the kit hasn't seen (except for one
-    /// written between that read and the rename). Atomic; keeps the file's mode.
+    /// written between that read and the rename). Atomic; keeps the file's mode. Never makes
+    /// the file again: deleted before the rename, it stays deleted (`Missing`, as a delete
+    /// found before the write-back); another file put in its place since the look below is
+    /// left as it is, and the next write-back takes it in first (`disk::Place::Replace`).
     fn write_back(&self, st: &mut State, now: u64) -> Result<bool> {
         if st.disk.is_none() || st.declined.is_some() {
             return Ok(false);
@@ -8719,9 +8722,12 @@ impl Session {
         // state that doesn't decode fails the write-back here, before anything is written,
         // with the error opening the doc gave before v0.9.8 (a native doc's is its texts)
         d.replica.ensure()?;
-        let (path, root) = (d.path.clone(), d.root.clone());
-        let real = match disk::probe(&path, &root) {
-            Ok(Probe::File { real, .. }) => real,
+        // the file this write-back replaces: the one the check above read (its stat, taken
+        // in this call), else the one the look below finds. The write never makes it again,
+        // and replaces it only while it is still that file (`disk::Place::Replace`)
+        let (path, root, read) = (d.path.clone(), d.root.clone(), d.stat.map(|s| s.stat));
+        let (real, looked) = match disk::probe(&path, &root) {
+            Ok(Probe::File { real, stat, .. }) => (real, stat),
             Ok(_) => {
                 self.set_missing(st);
                 return Ok(false);
@@ -8731,6 +8737,7 @@ impl Session {
                 return Err(self.disk_error(st, &p, e));
             }
         };
+        let seen = read.unwrap_or(looked);
         let encoded = {
             prof!("wb.encode_state");
             self.replica_state(st)
@@ -8756,8 +8763,10 @@ impl Session {
             prof!("wb.atomic_write");
             timed!(WriteBackFile);
             // beneath the root, through the folder's handle: a link put on the path since the
-            // look above refuses it (gone), and nothing is written
-            disk::atomic_write(&path, &root, &bytes)
+            // look above refuses it (gone), and nothing is written; a file deleted since is
+            // never made again, and another file put in its place is never written over
+            let place = disk::Place::Replace { seen };
+            disk::atomic_write(&path, &root, place, &bytes)
         };
         let stat = match written {
             Ok(Ok((stat, dir_sync))) => {
@@ -8766,9 +8775,17 @@ impl Session {
                 }
                 stat
             }
-            Ok(Err(_)) => {
+            // gone (deleted, or a link or a folder put there, since the look or before the
+            // rename): as a delete found before the write-back (the doc and its history kept)
+            Ok(Err(NotWritten::Refused(_))) => {
                 let _ = store.clear_pending_sync(self.doc_id);
                 self.set_missing(st);
+                return Ok(false);
+            }
+            // another program's file took its place: left as it is, the doc still unwritten;
+            // the next write-back's check takes that file in as an outside save first
+            Ok(Err(NotWritten::Replaced)) => {
+                let _ = store.clear_pending_sync(self.doc_id);
                 return Ok(false);
             }
             Err(e) => {

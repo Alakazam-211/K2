@@ -6102,7 +6102,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-base"
-version = "0.28.3"
+version = "0.28.4"
 dependencies = [
  "libc",
  "redb",

@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::beneath::{self, Beneath, Refusal};
 use super::config::Config;
-use super::disk::{self, DiskCheck, DiskState, FileStat, FlushOutcome, Probe};
+use super::disk::{self, DiskCheck, DiskState, FileStat, FlushOutcome, NotWritten, Probe};
 use super::error::{Result, SessionError};
 use super::host::{Action, AuditEvent, Host, LeaseEnd, LeaveReason, Need, PurgedScope};
 use super::live::{probe_error, probe_problem, Joined, NotReached, PurgeOutcome};
@@ -1065,11 +1065,16 @@ pub(super) fn place_conflict_copy(
             "not UTF-8: not written".into(),
         ));
     };
-    match disk::atomic_write_at(&target, fill) {
+    match disk::atomic_write_at(&target, disk::Place::Create, fill) {
         Ok(Ok(_)) => Ok(Some(rec)),
-        Ok(Err(p)) => Err((
+        Ok(Err(NotWritten::Refused(p))) => Err((
             "writing the conflict copy".into(),
             probe_problem(&target.path(), &p),
+        )),
+        // a write meant to create never gives up this way (only a write-back does)
+        Ok(Err(NotWritten::Replaced)) => Err((
+            "writing the conflict copy".into(),
+            "another file took its place: not written".into(),
         )),
         Err(e) => Err(("writing the conflict copy".into(), e.to_string())),
     }
@@ -4473,6 +4478,9 @@ impl BlobSession {
     /// (by stat; an outside save is recorded before anything is written), then writes
     /// atomically from the blob store (verified; a damaged blob is never written), recording
     /// the write in flight before the rename so a crash is recognised on the next open.
+    /// Never makes the file again: deleted before the rename, it stays deleted (`Missing`, as
+    /// a delete found first); another file put in its place since the check above is left as
+    /// it is, and the next write-back takes it in first (`disk::Place::Replace`).
     fn write_back(&self, st: &mut BState, now: u64) -> Result<bool> {
         if st.disk.as_ref().map_or(true, |d| d.declined.is_some()) {
             return Ok(false);
@@ -4496,9 +4504,12 @@ impl BlobSession {
             d.dirty_since = None;
             return Ok(false);
         }
-        let (path, root) = (d.path.clone(), d.root.clone());
-        let real = match disk::probe(&path, &root) {
-            Ok(Probe::File { real, .. }) => real,
+        // the file this write-back replaces: the one the check above read (its stat, taken
+        // in this call), else the one the look below finds. The write never makes it again,
+        // and replaces it only while it is still that file (`disk::Place::Replace`)
+        let (path, root, read) = (d.path.clone(), d.root.clone(), d.stat.map(|s| s.stat));
+        let (real, looked) = match disk::probe(&path, &root) {
+            Ok(Probe::File { real, stat, .. }) => (real, stat),
             Ok(_) => {
                 self.set_missing(st);
                 return Ok(false);
@@ -4508,13 +4519,16 @@ impl BlobSession {
                 return Err(self.disk_error(st, &p, e));
             }
         };
+        let seen = read.unwrap_or(looked);
         let store = Self::store(st)?;
         let blob = st.cur.blob;
         store.set_blob_pending(self.doc_id, &BlobSync { blob, stat: None })?;
         let space = st.key.space.clone();
         // beneath the root, through the folder's handle: a link put on the path since the look
-        // above refuses it (gone), and nothing is written
-        let written = disk::atomic_write_with(&path, &root, |f| {
+        // above refuses it (gone), and nothing is written; a file deleted since is never made
+        // again, and another file put in its place is never written over
+        let place = disk::Place::Replace { seen };
+        let written = disk::atomic_write_with(&path, &root, place, |f| {
             self.blobs
                 .copy_to_of(&space, self.doc_id, &blob, f)
                 .map_err(blob_io)?;
@@ -4527,9 +4541,17 @@ impl BlobSession {
                 }
                 stat
             }
-            Ok(Err(_)) => {
+            // gone (deleted, or a link or a folder put there, since the look or before the
+            // rename): as a delete found before the write-back (the versions kept)
+            Ok(Err(NotWritten::Refused(_))) => {
                 let _ = store.clear_blob_pending(self.doc_id);
                 self.set_missing(st);
+                return Ok(false);
+            }
+            // another program's file took its place: left as it is, the version still
+            // unwritten; the next write-back's check takes that file in first
+            Ok(Err(NotWritten::Replaced)) => {
+                let _ = store.clear_blob_pending(self.doc_id);
                 return Ok(false);
             }
             Err(e) => {

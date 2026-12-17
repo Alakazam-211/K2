@@ -192,6 +192,8 @@ mod undo_atomic_tests;
 mod undo_budget_tests;
 #[cfg(test)]
 mod writeback_diff_tests;
+#[cfg(all(test, unix))]
+mod writeback_missing_tests;
 
 // Compile-time check: sessions and the manager are shared across threads.
 const _: fn() = || {

@@ -651,6 +651,25 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/session::open_beneath_tests::unrelated_links_in_the_root_refuse_no_document' \
             crates/base/src/session/open_beneath_tests.rs 'refused by a link elsewhere in the root' MPC_BETA_PLANT=beneath-refuses-folder-links \
             -- tests -p k2-mpc-base --lib session::open_beneath_tests::unrelated_links_in_the_root_refuse_no_document
+          # a write-back never makes the file and never writes over another program's file put
+          # in its place (session/beneath.rs, v0.28.4): the write letting a missing file be made
+          # again brings back a file deleted in the save's gap, caught at the delete rows'
+          # assert; the check of the file swapped out skipped writes over an app's rename-save,
+          # caught at the app rows' assert
+          timed control_writeback_missing control writeback-missing -- tests -p k2-mpc-base --lib session::writeback_missing_tests session::beneath::tests
+          timed plant_writeback_creates_missing plant writeback-creates-missing \
+            'k2-mpc-base/session::writeback_missing_tests::a_delete_in_the_save_gap_stays_deleted
+             k2-mpc-base/session::writeback_missing_tests::a_blob_delete_in_the_save_gap_stays_deleted
+             k2-mpc-base/session::writeback_missing_tests::a_given_up_save_reports_as_a_delete_before_it
+             k2-mpc-base/session::beneath::tests::a_write_back_replaces_only_the_file_it_looked_at | crates/base/src/session/beneath/tests.rs | a deleted file came back' \
+            crates/base/src/session/writeback_missing_tests.rs 'a deleted file came back' MPC_BETA_PLANT=writeback-creates-missing \
+            -- tests -p k2-mpc-base --lib session::writeback_missing_tests session::beneath::tests
+          timed plant_writeback_skips_identity plant writeback-skips-identity \
+            'k2-mpc-base/session::writeback_missing_tests::an_app_rename_in_the_save_gap_is_kept
+             k2-mpc-base/session::writeback_missing_tests::a_blob_app_rename_in_the_save_gap_is_kept
+             k2-mpc-base/session::beneath::tests::a_write_back_replaces_only_the_file_it_looked_at | crates/base/src/session/beneath/tests.rs | the app'"'"'s file was lost' \
+            crates/base/src/session/writeback_missing_tests.rs 'the app'"'"'s file was lost' MPC_BETA_PLANT=writeback-skips-identity \
+            -- tests -p k2-mpc-base --lib session::writeback_missing_tests session::beneath::tests
           # grouped commits with the native engine: a native cut's barrier skipped
           timed control_grouped_native control grouped-native -- tests -p k2-mpc-base --features native --lib session::grouped_commit_tests
           timed plant_g_barrier_skipped_cut plant barrier-skipped-cut \

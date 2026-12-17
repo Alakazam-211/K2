@@ -1754,7 +1754,7 @@ impl BlobSession {
             .is_ok()
         {
             // beneath the root, as every write of the kit
-            let _ = disk::atomic_write(&path, &root, &bytes);
+            let _ = disk::atomic_write(&path, &root, disk::Place::Create, &bytes);
         }
     }
 

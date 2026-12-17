@@ -4,7 +4,7 @@
 //! path it took (`BENEATH-PATH`).
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -15,6 +15,7 @@ impl Drop for Tmp {
     fn drop(&mut self) {
         // the premise: which path this row's calls took
         eprintln!("{}", taken::line());
+        eprintln!("{}", swapped::line());
         let _ = fs::remove_dir_all(&self.0);
     }
 }
@@ -124,7 +125,7 @@ fn a_link_at_the_last_component_is_refused_by_every_call() {
                 Ok(Kind::Link),
                 "{way}: stat {name}"
             );
-            let w = write_atomic(&l, &temp_name, |f| f.write_all(b"x")).unwrap();
+            let w = write_atomic(&l, Write::Create, &temp_name, |f| f.write_all(b"x")).unwrap();
             assert_eq!(w.err(), Some(Refusal::Link), "{way}: write {name}");
             assert_eq!(
                 remove_file(&l, None).unwrap(),
@@ -161,7 +162,7 @@ fn a_link_at_a_middle_component_is_refused_by_every_call() {
                 Some(Refusal::Link),
                 "{way}: stat {name}"
             );
-            let w = write_atomic(&l, &temp_name, |f| f.write_all(b"x")).unwrap();
+            let w = write_atomic(&l, Write::Create, &temp_name, |f| f.write_all(b"x")).unwrap();
             assert_eq!(w.err(), Some(Refusal::Link), "{way}: write {name}");
             assert_eq!(
                 remove_file(&l, None).unwrap(),
@@ -236,9 +237,9 @@ fn a_write_is_atomic_within_its_folder_and_keeps_the_permissions() {
         let (_t, root) = tmp(&format!("write-{way}"));
         let f = at(&root, "a/b.txt");
         fs::set_permissions(f.path(), fs::Permissions::from_mode(0o640)).unwrap();
-        let (st, _dir_sync) = write_atomic(&f, &temp_name, |w| w.write_all(b"new"))
-            .unwrap()
-            .unwrap();
+        let st = landed(write_atomic(&f, Write::Create, &temp_name, |w| {
+            w.write_all(b"new")
+        }));
         assert_eq!(fs::read(f.path()).unwrap(), b"new", "{way}");
         assert_eq!(st.len, 3);
         assert_eq!(
@@ -250,20 +251,23 @@ fn a_write_is_atomic_within_its_folder_and_keeps_the_permissions() {
         assert_eq!(mode, 0o640, "{way}: permissions kept");
         // a new file
         let n = at(&root, "a/n.txt");
-        write_atomic(&n, &temp_name, |w| w.write_all(b"n"))
-            .unwrap()
-            .unwrap();
+        landed(write_atomic(&n, Write::Create, &temp_name, |w| {
+            w.write_all(b"n")
+        }));
         assert_eq!(fs::read(n.path()).unwrap(), b"n");
         // a failed fill leaves the file and no temp file
-        let e = write_atomic(&f, &temp_name, |_| Err(io::Error::other("no")));
+        let e = write_atomic(&f, Write::Create, &temp_name, |_| {
+            Err(io::Error::other("no"))
+        });
         assert!(e.is_err());
         assert_eq!(fs::read(f.path()).unwrap(), b"new");
         assert_eq!(fs::read_dir(root.join("a")).unwrap().count(), 2, "{way}");
         // a folder at the file's place is never replaced
         assert_eq!(
-            write_atomic(&at(&root, "a"), &temp_name, |w| w.write_all(b"x"))
-                .unwrap()
-                .err(),
+            write_atomic(&at(&root, "a"), Write::Create, &temp_name, |w| w
+                .write_all(b"x"))
+            .unwrap()
+            .err(),
             Some(Refusal::NotFile)
         );
     });
@@ -352,4 +356,149 @@ fn a_file_swapped_for_a_folder_before_the_unlink_is_refused() {
         "a folder met at the unlink is the typed refusal, never a raw error"
     );
     assert!(f.path().is_dir(), "the folder is left");
+}
+
+/// The stat of a write that landed (anything else fails the row).
+fn landed(w: io::Result<Found<Wrote>>) -> Stat {
+    match w.unwrap().unwrap() {
+        Wrote::Landed(st, _) => st,
+        Wrote::Replaced => panic!("the write gave up: another file at its place"),
+    }
+}
+
+/// The two ways a write-back takes the file's place: the swap where the file system has one
+/// (Linux, macOS), then the look again and a plain rename (forced).
+fn both_renames(f: impl Fn(&str)) {
+    f("swap");
+    force_recheck::with(|| f("look-again"));
+}
+
+/// The names in the folder `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut n: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    n.sort();
+    n
+}
+
+/// The device and inode of the file at `p`.
+fn id(p: &Path) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(p).unwrap();
+    (m.dev(), m.ino())
+}
+
+/// A write-back ([`Write::Replace`]) never makes the file, and never writes over a file that
+/// isn't the one it looked at: missing at its look or at its rename, it gives up as missing
+/// (nothing made, no temp file left); another file at its place (at its caller's look, or an
+/// app's rename-save just before the rename) is left as it is ([`Wrote::Replaced`]); a folder
+/// put there is the typed refusal; the file it looked at is replaced, its permissions kept.
+/// Through the swap and through the look again, each counted. The plants:
+/// `writeback-creates-missing` fails it at "a deleted file came back",
+/// `writeback-skips-identity` at "the app's file was lost".
+#[test]
+fn a_write_back_replaces_only_the_file_it_looked_at() {
+    use std::os::unix::fs::PermissionsExt;
+    both_renames(|way| {
+        let (_t, root) = tmp(&format!("replace-{way}"));
+        let dir = root.join("a");
+        let f = at(&root, "a/b.txt");
+        let replace = |seen| Write::Replace { seen };
+        let new = |w: &mut File| w.write_all(b"new");
+        let ours = |w: &mut File| w.write_all(b"ours");
+        // missing at the look: nothing made
+        let n = at(&root, "a/none.txt");
+        let w = write_atomic(&n, replace(None), &temp_name, new).unwrap();
+        assert!(
+            !n.path().exists(),
+            "{way}: a deleted file came back (missing at the look)"
+        );
+        assert_eq!(
+            w.err(),
+            Some(Refusal::Missing),
+            "{way}: missing at the look"
+        );
+        // missing at the rename: nothing made, no temp file left
+        let p = f.path();
+        hook::before(hook::Step::Rename, move || fs::remove_file(&p).unwrap());
+        let w = write_atomic(&f, replace(Some(id(&f.path()))), &temp_name, new).unwrap();
+        assert!(
+            !f.path().exists(),
+            "{way}: a deleted file came back (missing at the rename)"
+        );
+        assert_eq!(
+            w.err(),
+            Some(Refusal::Missing),
+            "{way}: missing at the rename"
+        );
+        assert!(names(&dir).is_empty(), "{way}: no temp file left");
+        // the file it looked at: replaced, its permissions kept
+        fs::write(f.path(), b"old").unwrap();
+        fs::set_permissions(f.path(), fs::Permissions::from_mode(0o640)).unwrap();
+        let st = landed(write_atomic(
+            &f,
+            replace(Some(id(&f.path()))),
+            &temp_name,
+            new,
+        ));
+        assert_eq!(fs::read(f.path()).unwrap(), b"new", "{way}: replaced");
+        assert_eq!(
+            stat(&f).unwrap().unwrap(),
+            st,
+            "{way}: the stat is the file's"
+        );
+        let mode = fs::metadata(f.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640, "{way}: permissions kept");
+        assert_eq!(names(&dir), ["b.txt"], "{way}: no temp file left");
+        // another file at its caller's look: left as it is
+        let elsewhere = id(&root.parent().unwrap().join("out/b.txt"));
+        let w = write_atomic(&f, replace(Some(elsewhere)), &temp_name, ours).unwrap();
+        assert_eq!(
+            fs::read(f.path()).unwrap(),
+            b"new",
+            "{way}: the app's file was lost (another file at the caller's look)"
+        );
+        assert!(matches!(w, Ok(Wrote::Replaced)), "{way}: {w:?}");
+        // an app's rename-save just before the rename: its file left as it is
+        let (app, p) = (dir.join(".app-save"), f.path());
+        fs::write(&app, b"app").unwrap();
+        let app_id = id(&app);
+        hook::before(hook::Step::Rename, move || fs::rename(&app, &p).unwrap());
+        let w = write_atomic(&f, replace(Some(id(&f.path()))), &temp_name, ours).unwrap();
+        assert_eq!(
+            fs::read(f.path()).unwrap(),
+            b"app",
+            "{way}: the app's file was lost (an app's rename-save before the rename)"
+        );
+        assert_eq!(id(&f.path()), app_id, "{way}: the app's file was lost");
+        assert!(matches!(w, Ok(Wrote::Replaced)), "{way}: {w:?}");
+        assert_eq!(names(&dir), ["b.txt"], "{way}: no temp file left");
+        // a folder put at its place just before the rename: the typed refusal, the folder left
+        let p = f.path();
+        hook::before(hook::Step::Rename, move || {
+            fs::remove_file(&p).unwrap();
+            fs::create_dir(&p).unwrap();
+        });
+        let w = write_atomic(&f, replace(Some(id(&f.path()))), &temp_name, new).unwrap();
+        assert_eq!(
+            w.err(),
+            Some(Refusal::NotFile),
+            "{way}: a folder at the rename"
+        );
+        assert!(f.path().is_dir(), "{way}: the folder is left");
+        assert_eq!(names(&dir), ["b.txt"], "{way}: no temp file left");
+    });
+    // both ways ran: the look again everywhere, the swap where the platform has one
+    let (swaps, again) = swapped::counts();
+    eprintln!("{}", swapped::line());
+    assert!(again > 0, "the look again never ran: {}", swapped::line());
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        assert!(
+            swaps > 0,
+            "the swap never ran here (the file system refused it): {}",
+            swapped::line()
+        );
+    }
 }

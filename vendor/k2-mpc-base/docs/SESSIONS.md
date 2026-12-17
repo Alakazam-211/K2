@@ -1831,8 +1831,9 @@ no link at any component below it** (see "Paths under the root"). Otherwise `Bad
 has been quiet `write_quiet_ms` (1 s), or `write_max_delay_ms` (5 s) after the first unwritten
 change, on `flush(conn)`, on unload, and on `release()`. Each write:
 1. checks the file first: an outside edit is merged in before anything is written, so the
-   kit never overwrites content it hasn't seen (the window left is between that read and the
-   rename);
+   kit never overwrites content it hasn't seen (the window left is an edit made in the file
+   itself between that read and the rename; a delete in it is caught, and a rename-save too on
+   Unix: step 3);
 2. renders with `pack.encode` (BOM and line endings restored) and skips if the bytes equal
    what the file holds. A skipped write still brings the **disk replica** (the doc as the
    file holds it, below) up to the doc when the doc changed since the replica was synced: a
@@ -1847,11 +1848,30 @@ change, on `flush(conn)`, on unload, and on `release()`. Each write:
    the undo stack), the failure is an `AuditEvent::DiskError`, and an outside save or a
    write-back re-syncs first;
 3. is **atomic**: a temp file beside it (`.<name>.~mp<pid>-<n>.tmp`; `is_write_temp(name)`
-   tells a watcher to ignore it), the old file's permissions, fsync, rename over, fsync the
-   folder, all through the folder's handle (the temp file is created in it and renamed within
-   it). A link at the file's place, or on the way to it, is never written through: nothing is
-   written and the state is `Missing`. Temp files an interrupted write left are removed on
-   open;
+   tells a watcher to ignore it), the old file's permissions, fsync, put in the file's place,
+   fsync the folder, all through the folder's handle (the temp file is created in it and put
+   in place within it). A link at the file's place, or on the way to it, is never written
+   through: nothing is written and the state is `Missing`. Temp files an interrupted write left
+   are removed on open;
+   - a write-back **never makes the file** (v0.28.4). The temp file is **swapped** with the
+     file in one step that fails when the file isn't there (Linux `renameat2` with
+     `RENAME_EXCHANGE`, macOS `renameatx_np` with `RENAME_SWAP`, both within the folder's
+     handle; Windows `ReplaceFileW`, with the folder's id checked before and after it, as it
+     takes paths). The file swapped out is then checked to be the one the write-back read in
+     step 1 (its device and inode; on Windows, where a stat has neither, the volume and file id
+     of the file the write-back's own look found just before it wrote the temp file). So a file
+     deleted at any moment of the write-back stays deleted (as one deleted before it: below),
+     and a file another program put in its place (a rename-save) is put back and left as it
+     is: nothing is written, the write in flight is cleared, and the next write-back takes
+     that file in as an outside save first;
+   - **the gap left:** a file system that can't swap (`EINVAL`, `ENOTSUP`, `ENOSYS`; on
+     Windows one without `ReplaceFileW`), and every other Unix, gets the file looked at again
+     just before a plain rename: a delete or a replacement **between that look and the
+     rename** still goes unseen (the delete brings the file back, the replacement is written
+     over). The kit's rows run both ways on Linux and macOS (the swap, and the look again
+     forced); the Windows path is built, never run, by the kit's checks;
+   - a write meant to create a file (a conflict copy) renames as before, making the file when
+     nothing is there. The two are told apart by the caller, never guessed;
 4. records the new synced hash (keyed), position and state. The record is written **before**
    the rename and promoted after it, so a crash in between is recognised on the next open
    (the file matches the write in flight) instead of looking like an outside edit;
@@ -1862,7 +1882,10 @@ change, on `flush(conn)`, on unload, and on `release()`. Each write:
 If the file was deleted, replaced by a folder, or a link was put at its place or on the way
 to it, nothing is written: the state is `Missing`, the doc and its edits are kept,
 `AuditEvent::FileMissing { unflushed }` is emitted, and the host decides the grace period.
-When the file comes back, it is checked like any outside edit.
+When the file comes back, it is checked like any outside edit. A write-back that finds the
+file gone part-way (at its own look or at the swap, step 3) reports exactly this, the same as
+one that found it gone before it started: the same flush outcome, events and status, no write
+in flight, the doc and its history kept.
 
 **Paths under the root.** Files under a document root are opened without following links.
 Every file or folder the kit opens, reads, stats, writes, renames, removes or lists under a
@@ -3362,7 +3385,10 @@ holder has `holds_lease` and shows as an editor. Alone, the roster lists only yo
    (`changed: false`).
 4. Write-back to the file: atomic (disk sync's helper, streaming from the verified blob), the write
    in flight recorded before the rename so a crash is recognised on the next open, the file's
-   stat recorded after. A failed write-back leaves the version recorded and the disk `Dirty`;
+   stat recorded after. As a live doc's, it never makes the file and never writes over another
+   program's file put in its place ("Write-back", step 3: gone part-way, the state is `Missing`;
+   another file there, it is left and taken in by the next check). A failed write-back leaves
+   the version recorded and the disk `Dirty`;
    `tick` retries. Returns `BlobWriteResult { version, blob, size, changed, written }`.
 
 ### Recording a save the host made

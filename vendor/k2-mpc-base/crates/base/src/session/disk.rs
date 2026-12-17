@@ -409,17 +409,43 @@ pub(crate) fn clean_temps(path: &Path, root: &Path) {
 /// (the file is in place by then, so that is reported, not failed).
 pub(crate) type Wrote = (FileStat, Option<io::Error>);
 
+/// What a write may do at the file's place ([`beneath::Write`]): make it or replace it (a write
+/// meant to create a file), or replace it only (a write-back, which never makes the file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// Make the file, or replace the regular file there: a conflict copy, a new file.
+    Create,
+    /// A write-back: replace the file only while it is there and is the file `seen` describes
+    /// (the stat of the file the caller read or looked at: its identity, where the platform
+    /// gives one); never make it.
+    Replace { seen: FileStat },
+}
+
+/// Why a write put nothing in place (the temp file removed, the file at its place as it was).
+pub(crate) enum NotWritten {
+    /// The path is refused (a link, a folder at the file's place, outside the root), or, for a
+    /// write-back, the file isn't there (at the write's look, or at its rename): what a look
+    /// finds there.
+    Refused(Probe),
+    /// A write-back found another file at the file's place than the one its caller looked at
+    /// (another program put its own file there in between): that file is left as it is. The
+    /// next look at the file takes it in as an outside save.
+    Replaced,
+}
+
 /// Write `bytes` to the file at `path` atomically, beneath `root` (canonical): a temp file in
-/// the same folder, the old file's permissions, fsync, rename over, fsync the folder, all
-/// through the folder's handle (`beneath::write_atomic`). Readers see the old file or the new
-/// one, never a partial file. A link at any component below the root, or a folder at the
-/// file's place, refuses it (`Err(Probe)`): nothing is written.
+/// the same folder, the old file's permissions, fsync, put in the file's place, fsync the
+/// folder, all through the folder's handle (`beneath::write_atomic`). Readers see the old file
+/// or the new one, never a partial file. A link at any component below the root, or a folder at
+/// the file's place, refuses it: nothing is written. `place` says whether the write may make
+/// the file ([`Place`]): a write-back never does.
 pub(crate) fn atomic_write(
     path: &Path,
     root: &Path,
+    place: Place,
     bytes: &[u8],
-) -> io::Result<Result<Wrote, Probe>> {
-    atomic_write_with(path, root, |f| f.write_all(bytes))
+) -> io::Result<Result<Wrote, NotWritten>> {
+    atomic_write_with(path, root, place, |f| f.write_all(bytes))
 }
 
 /// [`atomic_write`], with the content written by `fill` (streamed: a tier-0 blob is copied
@@ -428,11 +454,12 @@ pub(crate) fn atomic_write(
 pub(crate) fn atomic_write_with(
     path: &Path,
     root: &Path,
+    place: Place,
     fill: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<Result<Wrote, Probe>> {
+) -> io::Result<Result<Wrote, NotWritten>> {
     match beneath_of(path, root) {
-        Ok(at) => atomic_write_at(&at, fill),
-        Err(p) => Ok(Err(p)),
+        Ok(at) => atomic_write_at(&at, place, fill),
+        Err(p) => Ok(Err(NotWritten::Refused(p))),
     }
 }
 
@@ -440,8 +467,9 @@ pub(crate) fn atomic_write_with(
 /// folder).
 pub(crate) fn atomic_write_at(
     at: &Beneath,
+    place: Place,
     fill: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<Result<Wrote, Probe>> {
+) -> io::Result<Result<Wrote, NotWritten>> {
     static N: AtomicU64 = AtomicU64::new(0);
     #[cfg(test)]
     hook::fire(hook::Use::Write);
@@ -458,9 +486,17 @@ pub(crate) fn atomic_write_at(
             N.fetch_add(1, Ordering::Relaxed)
         ))
     };
-    Ok(beneath::write_atomic(at, &temp, fill)?
-        .map(|(s, dir_sync)| (FileStat::of_stat(&s), dir_sync))
-        .map_err(Probe::from))
+    let how = match place {
+        Place::Create => beneath::Write::Create,
+        Place::Replace { seen } => beneath::Write::Replace {
+            seen: seen.identity().map(|i| (i.dev, i.ino)),
+        },
+    };
+    Ok(match beneath::write_atomic(at, how, &temp, fill)? {
+        Ok(beneath::Wrote::Landed(s, dir_sync)) => Ok((FileStat::of_stat(&s), dir_sync)),
+        Ok(beneath::Wrote::Replaced) => Err(NotWritten::Replaced),
+        Err(r) => Err(NotWritten::Refused(Probe::from(r))),
+    })
 }
 
 /// Where a conflict copy at `path` is opened: beneath `root` when it is under it, else in the

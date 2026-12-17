@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.28.4
+
+A release on v0.28.3 with one fix: a save under way never brings back a file deleted meanwhile.
+The crate version is `0.28.4`; the client stays `0.27.0`. No change of the store or the wire
+format: `STORE_FORMAT` stays 6, `STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8, and v0.28.3 opens
+a store it wrote. The packs of v0.28.0 pair with it.
+
+### Fixed
+
+- **A file deleted while a save is under way stays deleted, and another program's file put in
+  its place is kept.** A delete that came after a save had looked at the file, and before it put
+  the new text in place, brought the file back with the document's text in it, and a program
+  that then saved under that name was told the file already existed. Now a save that finds the
+  file gone, at its first look or at the very end, gives up as a save after a delete does:
+  nothing is written, nothing is left beside the file, the document and its history are kept,
+  and the file is reported missing. A save that finds another file in its place (a program that
+  saved by renaming its own file over it) leaves that file as it is, and the next save takes it
+  in first, as any outside save. The new text takes the file's place in one step that fails when
+  the file isn't there (on Linux, macOS and Windows); on a file system that has no such step, the
+  file is looked at again just before it is replaced, and a delete in the moment between that
+  look and the replace can still bring it back (`docs/SESSIONS.md`, "Write-back"). Saves meant
+  to create a file (conflict copies) are unchanged.
+
 ## v0.28.3
 
 A release on v0.28.2 with one fix: a redo right after its own undo. The crate version is `0.28.3`;

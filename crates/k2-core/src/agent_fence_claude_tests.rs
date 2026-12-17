@@ -37,7 +37,7 @@ fn claude_dir(dir: &Path, wss: &[&Path]) {
 }
 
 fn view_of(home: &Path, k2: &Path, ws: &Path, tmp: &Path, env: &BTreeMap<String, String>, workspaces: Option<&[PathBuf]>) -> FenceView {
-    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None, launchers: &[], workspaces };
+    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, given: env, own_secrets: None, launchers: &[], workspaces };
     default_view_in(&i, &[]).expect("the fenced view")
 }
 
@@ -183,7 +183,7 @@ fn prepare_makes_its_own_project_folder_and_never_through_a_link() {
     let (root, home, k2, a, b, tmp) = scratch_in(&std::env::temp_dir(), "prep");
     let env = BTreeMap::new();
     let both = vec![a.clone(), b.clone()];
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &a, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(both.as_slice()) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &a, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(both.as_slice()) };
     prepare_claude_home(&i);
     let cfg = home.join(".claude");
     assert!(cfg.join("projects").join(name_of(&a)).is_dir());
@@ -196,7 +196,7 @@ fn prepare_makes_its_own_project_folder_and_never_through_a_link() {
     std::fs::create_dir_all(home2.join(".claude")).unwrap();
     std::fs::create_dir_all(home2.join("target")).unwrap();
     symlink(home2.join("target"), home2.join(".claude/projects")).unwrap();
-    let i = ViewInputs { home: &home2, k2_home: &k2b, workspace: &a2, tmp_dir: &tmp2, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home2, k2_home: &k2b, workspace: &a2, tmp_dir: &tmp2, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     prepare_claude_home(&i);
     assert_eq!(std::fs::read_dir(home2.join("target")).unwrap().count(), 0, "nothing made through the link");
     let _ = std::fs::remove_dir_all(&root);
@@ -260,7 +260,7 @@ fn a_fenced_process_reaches_only_its_own_claude_project_folder_on_a_real_kernel(
     let workspaces = vec![a.clone(), b.clone(), x.clone(), y.clone()];
     // Runs `ops` fenced with the view of `ws`; each op's result, in order.
     let run = |ws: &Path, env: &BTreeMap<String, String>, ops: &[(&str, PathBuf)]| -> Vec<String> {
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, env, own_secrets: None, launchers: &[], workspaces: Some(workspaces.as_slice()) };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, given: env, own_secrets: None, launchers: &[], workspaces: Some(workspaces.as_slice()) };
         prepare_claude_home(&i);
         let view = default_view_in(&i, &[]).expect("the fenced view");
         let ops_json: Vec<(String, PathBuf)> = ops.iter().map(|(k, p)| (k.to_string(), p.clone())).collect();
@@ -384,7 +384,7 @@ fn fenced_claude_code_runs_turns_on_a_real_kernel() {
     std::fs::write(home.join(".claude.json"), &claude_json).unwrap();
     let workspaces = vec![a.clone(), b.clone()];
     let env = BTreeMap::new();
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &a, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(workspaces.as_slice()) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &a, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(workspaces.as_slice()) };
     prepare_claude_home(&i);
     let mut view = default_view_in(&i, &[]).expect("the fenced view");
     // Node and the npm install, wherever the box keeps them.

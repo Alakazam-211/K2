@@ -1647,6 +1647,8 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     // The workspace this session's passport names: one value, for the
     // passport and everything below that asks whose session this is.
     let workspace_uuid = scoped_principal_workspace(&req.agent_name, &req.cwd);
+    // The part of the environment a person set.
+    let mut owner_env;
     steps.step("session lookup and argv");
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — per-cell scoped passport + UDS.
@@ -1719,7 +1721,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         // R8: owner-set env = the request's owner part plus the canonical
         // preset's env (an Owner/Admin row); other references need a grant.
         steps.step("token mint");
-        let mut owner_env = req.owner_env.clone();
+        owner_env = req.owner_env.clone();
         // Steward M1: the canonical preset's env is the owner's only when a
         // person chose it (`agent_runtime_choice`).
         let preset_is_owners = crate::agent_runtime_choice::owner_chose(&workspace_uuid);
@@ -1729,7 +1731,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
             }
         }
         let refs_from = crate::vault::spawn::SpawnRefs {
-            owner_env,
+            owner_env: owner_env.clone(),
             others_are_data: req.env_refs_are_data,
             via: req.audit_via.clone(),
         };
@@ -1995,6 +1997,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
             }
         }
     };
+    crate::agent_isolation::give(cfg.isolation.as_mut(), &owner_env, llm_login.as_ref().map(|g| g.login.env.as_slice()));
     {
         let args_for_id = cfg.durable_args.clone().unwrap_or_else(|| cfg.args.clone());
         cfg.ptyd_meta = Some(crate::ptyd_adopt::spawn_meta(

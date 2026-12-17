@@ -439,6 +439,8 @@ fn spawn_agent_session_v2_with_inner(
     let mut ptyd_meta = serde_json::Map::new();
     // Agent Isolation M1 (set with the passport below).
     let spawn_isolation;
+    // The part of the environment a person set.
+    let owner_env;
     // The session's workspace: the one its caller names, else the one whose
     // folder it starts in, exactly. One value for the whole spawn: the
     // passport is made from it and Claude's bypass consent is read by it
@@ -476,12 +478,10 @@ fn spawn_agent_session_v2_with_inner(
         let mut iso = crate::agent_isolation::for_spawn(&session_id, &workspace_uuid, &req.cwd, true, minted);
         // K2 vault (KV19): this session's file/env secrets. References in
         // owner-set env resolve as the owner's; others need a grant (R8).
-        let refs_from = crate::vault::spawn::SpawnRefs {
-            // Steward M1: a preset an agent chose is never the owner's
-            // (`agent_runtime_choice`): its references need a grant.
-            owner_env: crate::agent_runtime_choice::owner_env(&workspace_uuid, req.env_owner_set, &req.env),
-            ..Default::default()
-        };
+        // Steward M1: a preset an agent chose is never the owner's
+        // (`agent_runtime_choice`): its references need a grant.
+        owner_env = crate::agent_runtime_choice::owner_env(&workspace_uuid, req.env_owner_set, &req.env);
+        let refs_from = crate::vault::spawn::SpawnRefs { owner_env: owner_env.clone(), ..Default::default() };
         let delivered = crate::vault::spawn::materialize(&mut env, &workspace_uuid, &session_id.to_string(), false, &refs_from);
         // As v2_spawn (secrets-view review V2): the fence opens the folder
         // the vault made for this session (a heartbeat's, a wake's), never
@@ -632,6 +632,7 @@ fn spawn_agent_session_v2_with_inner(
         )
         .map_err(|e| format!("LLM token: {e}"))?
     };
+    crate::agent_isolation::give(cfg.isolation.as_mut(), &owner_env, llm_login.as_ref().map(|g| g.login.env.as_slice()));
     // 0.46.9 (hb_stale): what a heartbeat session starts on, so a later
     // fire can tell when the token a new start would pick has changed.
     let hb_started_on = if canonical_key.contains(":hb:") {

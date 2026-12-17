@@ -283,6 +283,21 @@ pub fn for_spawn(sid: &SessionId, ws: &str, cwd: &str, passthrough: bool, minted
     Some(iso)
 }
 
+/// Tell a session's fence what its view takes by name
+/// ([`SessionIsolation::given`]): the `PATH` and login homes of `owner_env`
+/// (the environment a person set, [`crate::agent_runtime_choice`]) and of the
+/// login K2 chose for the start. Both spawn doors call it right before the
+/// session starts; without it the view has the server's own names only.
+pub fn give(iso: Option<&mut SessionIsolation>, owner_env: &std::collections::HashMap<String, String>, login: Option<&[(String, String)]>) {
+    let Some(iso) = iso else { return };
+    let homes = k2_core::agent_fence::login_home_vars();
+    let named = |k: &str| k == "PATH" || homes.contains(&k);
+    iso.given = owner_env.iter().filter(|(k, _)| named(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    for (k, v) in login.unwrap_or(&[]).iter().filter(|(k, _)| homes.contains(&k.as_str())) {
+        iso.given.insert(k.clone(), v.clone());
+    }
+}
+
 /// Review F1: a `k2 job` run of workspace `ws` (selector `run_sid`) gets
 /// what the agent's terminals get: its processes start through the exec
 /// helper (the agent's cgroup; the fence when on), and when the box has the
@@ -1403,7 +1418,7 @@ pub fn fence_problem(ws: &str, workspace: &Path) -> Option<String> {
     let k2_home = k2_core::paths::k2_home();
     let tmp = k2_home.join("agents").join(ws).join("tmp");
     let env = std::collections::BTreeMap::new();
-    k2_core::agent_fence::default_view(&k2_core::agent_fence::ViewInputs { home: &home, k2_home: &k2_home, workspace, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None }).err()
+    k2_core::agent_fence::default_view(&k2_core::agent_fence::ViewInputs { home: &home, k2_home: &k2_home, workspace, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: None }).err()
 }
 
 /// At boot: the daemon's copies of files it read for agents

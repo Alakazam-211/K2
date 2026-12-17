@@ -87,6 +87,7 @@ fn the_daemon_never_wraps_a_fenced_session_without_landlock() {
         workspace: Some(std::env::temp_dir()),
         scope: None,
         secrets_dir: None,
+        given: Default::default(),
         record: false,
     };
     let env = std::collections::HashMap::new();
@@ -140,7 +141,7 @@ fn a_fenced_process_cannot_sudo_even_with_a_nopasswd_rule() {
         std::fs::create_dir_all(d).unwrap();
     }
     let env = BTreeMap::new();
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     let view = default_view_in(&i, &[]).expect("the fenced view");
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "agent_fence::sudo_tests::a_fenced_process_cannot_sudo_even_with_a_nopasswd_rule", "--ignored", "--nocapture", "--test-threads=1"])

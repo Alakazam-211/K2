@@ -17,7 +17,7 @@ fn scratch_in(base: &Path, tag: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf, Pa
 
 fn view_in(home: &Path, k2: &Path, ws: &Path, tmp: &Path) -> FenceView {
     let env = BTreeMap::new();
-    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     default_view_in(&i, &[]).expect("the fenced view")
 }
 

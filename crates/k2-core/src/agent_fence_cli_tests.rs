@@ -42,7 +42,7 @@ fn gemini_dir(dir: &Path) {
 }
 
 fn inputs<'a>(home: &'a Path, k2: &'a Path, ws: &'a Path, tmp: &'a Path, env: &'a BTreeMap<String, String>) -> ViewInputs<'a> {
-    ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None, launchers: &[], workspaces: Some(&[]) }
+    ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, given: env, own_secrets: None, launchers: &[], workspaces: Some(&[]) }
 }
 
 fn opens(v: &FenceView, p: &Path) -> bool {

@@ -8,6 +8,7 @@
 # ── Folder guards: they refuse a path by the folder's name. Each moves onto
 # k2_client::paths::is_workspace_dot_dir in its own signed-off commit
 # (K5 plan, Amendment 4, G2/G3), with a .k5/.k2so/upper-case test.
+crates/k2-core/src/agent_fence.rs :: never.extend([".k2", ".k5", ".k2so"] :: folder guard (the fence: no PATH entry opens either product's home, whichever this daemon uses)
 crates/k2-core/src/clone/inventory.rs :: (w[0] == ".k2" || w[0] == ".k2so") :: folder guard (is_vault_path / is_llm_wallet_path); Amendment 4 rows 1-2
 crates/k2-core/src/clone/inventory.rs :: const AGENT_DOT_DIRS :: folder guard list (clone inventory's agent config folders); Amendment 4
 crates/k2-core/src/clone/scrub.rs :: has_dir_component(rel_path, ".k2") :: folder guard (clone scrub); Amendment 4

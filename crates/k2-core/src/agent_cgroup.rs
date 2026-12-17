@@ -590,6 +590,10 @@ pub struct SessionIsolation {
     /// The secrets folder the vault made for this session (set by the spawn
     /// path after the vault; the fence opens it read-only, review V2).
     pub secrets_dir: Option<PathBuf>,
+    /// What a person set for this session, or K2's login step chose, that its
+    /// fence's view takes by name ([`crate::agent_fence::given_names`]):
+    /// `PATH` and the harness home variables. Empty: the server's own only.
+    pub given: std::collections::BTreeMap<String, String>,
     /// 0.47.1 walls, record mode ([`crate::agent_walls::Mode::Record`]): the
     /// session gets its own scope, but nothing about it is enforced that
     /// wasn't without one: a refused placement degrades (the session runs
@@ -621,6 +625,7 @@ pub fn intent(ws: &str, passthrough: bool, fence_on: bool, workspace: Option<&Pa
         workspace: workspace.map(Path::to_path_buf),
         scope,
         secrets_dir: None,
+        given: Default::default(),
         record,
     })
 }
@@ -704,10 +709,12 @@ pub fn wrap_with(
         // all name the same folder.
         let tmp = tmp_dir(&iso.ws)?;
         let tmp = std::fs::canonicalize(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        // The harness this session runs, found on its PATH as the exec will
-        // find it: a launcher linking into its own install under $HOME gets
-        // that install read-only (`agent_fence::launcher_roots`).
-        let path = env.get("PATH").map(String::as_str).unwrap_or("");
+        let server_path = crate::terminal::login_path::augmented_path(&crate::terminal::login_path::process_path());
+        let given = crate::agent_fence::given_names(&env, &iso.given, &server_path, &home, ws)?;
+        // The harness this session runs, found on the given PATH: a launcher
+        // linking into its own install under $HOME gets that install
+        // read-only (`agent_fence::launcher_roots`).
+        let path = given.get("PATH").map(String::as_str).unwrap_or("");
         let launchers: Vec<PathBuf> = crate::terminal::agent_spawn_guard::agent_clis_run(&program, &args)
             .into_iter()
             .filter_map(|n| crate::terminal::agent_spawn_guard::locate_on_path(n, path))
@@ -724,7 +731,7 @@ pub fn wrap_with(
             k2_home: &k2_home,
             workspace: ws,
             tmp_dir: &tmp,
-            env: &env,
+            given: &given,
             own_secrets: iso.secrets_dir.as_deref(),
             launchers: &launchers,
             workspaces: workspaces.as_deref(),

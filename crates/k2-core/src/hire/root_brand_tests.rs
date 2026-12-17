@@ -21,7 +21,7 @@ use std::path::Path;
 /// made and removed while this one runs) are left out of both readings.
 fn fence_rebased(home: &Path, k2: &Path, tmp: &Path, ws: &Path, root: &Path) -> [Vec<String>; 3] {
     let env = BTreeMap::new();
-    let inputs = crate::agent_fence::ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
+    let inputs = crate::agent_fence::ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, given: &env, own_secrets: None, launchers: &[], workspaces: None };
     let v = crate::agent_fence::default_view_in(&inputs, &[]).expect("the fence of an agent under the hire root");
     let real = std::fs::canonicalize(root).expect("the hire root resolves").to_string_lossy().into_owned();
     let given = root.to_string_lossy().into_owned();

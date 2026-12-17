@@ -47,7 +47,7 @@ const SHARED_CACHES: &[&str] = &[".cargo/registry", ".cargo/git", "go/pkg/mod", 
 fn a_fenced_session_builds_into_its_own_caches() {
     let (root, home, k2, ws, tmp) = scratch_in(&std::env::temp_dir(), "cache");
     let env = programs_home(&home);
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     prepare_harness_homes(&i);
     let v = default_view_in(&i, &[]).expect("the view");
     for d in SHARED_CACHES {
@@ -107,7 +107,7 @@ fn a_cargo_config_holding_a_secret_is_never_opened() {
     std::fs::create_dir_all(home.join("ws/.cargo")).unwrap();
     std::fs::write(home.join("ws/.cargo/config.toml"), "[registries.corp]\ntoken = \"t\"\n").unwrap();
     let env = BTreeMap::new();
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     let v = default_view_in(&i, &[]).expect("the view");
     assert!(opens(&v, &home.join(".cargo/config.toml")) && !writes(&v, &home.join(".cargo/config.toml")), "the plain home config: {:?}", v.ro);
     assert!(!opens(&v, &home.join(".cargo/credentials.toml")), "credentials.toml: {:?}", v.ro);
@@ -129,7 +129,7 @@ fn writes(v: &FenceView, p: &Path) -> bool {
 fn program_folders_and_path_entries_are_read_only() {
     let (root, home, k2, ws, tmp) = scratch_in(&std::env::temp_dir(), "view");
     let env = programs_home(&home);
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     let v = default_view_in(&i, &[]).expect("the view");
     for p in [".local/bin/claude", ".cargo/bin", ".bun/bin", ".bun/install/cache", ".npm/bin", "tools/bin"] {
         let p = home.join(p);
@@ -172,7 +172,7 @@ fn a_fenced_process_cant_change_program_folders_on_a_real_kernel() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/k2-prog-fence-tests");
     let (root, home, k2, ws, tmp) = scratch_in(&base, "ll");
     let env = programs_home(&home);
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     prepare_harness_homes(&i);
     let view = default_view_in(&i, &[]).expect("the view");
     let cache = fence_cache_dir(&tmp);
@@ -283,7 +283,7 @@ fn a_fenced_build_uses_its_own_caches_on_a_real_kernel() {
     std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n# Its own workspace root.\n[workspace]\n\n[dependencies]\nitoa = \"1\"\n").unwrap();
     std::fs::write(proj.join("src/main.rs"), "fn main() { println!(\"built {}\", itoa::Buffer::new().format(42)); }\n").unwrap();
     let env = BTreeMap::from([("PATH".to_string(), std::env::var("PATH").unwrap())]);
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     prepare_harness_homes(&i);
     let mut view = default_view_in(&i, &[]).expect("the view");
     // The job's toolchain, wherever the box keeps it.

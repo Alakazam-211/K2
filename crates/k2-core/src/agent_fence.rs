@@ -120,9 +120,10 @@ pub struct ViewInputs<'a> {
     pub workspace: &'a Path,
     /// The agent's private temp dir (made by the daemon, 0700).
     pub tmp_dir: &'a Path,
-    /// The session's environment as the daemon built it (the harness home
-    /// variables name the login slot this session runs on).
-    pub env: &'a BTreeMap<String, String>,
+    /// What the daemon gives the view by name ([`given_names`]): `PATH`, the
+    /// program folders, and each harness home variable, the login this
+    /// session runs on. Never the session's environment.
+    pub given: &'a BTreeMap<String, String>,
     /// The secrets folder the vault made for this session (review V2: never
     /// taken from the environment, which a spawn caller can set).
     pub own_secrets: Option<&'a Path>,
@@ -561,19 +562,102 @@ pub fn cargo_config_closed_note(p: &Path, why: &str) -> String {
     )
 }
 
+/// What a view takes by name for one session ([`ViewInputs::given`]):
+/// `PATH`, the folders a person put in this session's own `PATH` and then the
+/// server's login `PATH`; and the login home each harness variable of the
+/// session names, when it is one this session was given. `set_for` holds what
+/// a person, or K2's login step, set for this session
+/// ([`crate::agent_cgroup::SessionIsolation::given`]); `session` is its
+/// environment, which decides nothing here: a harness variable in it that
+/// names another login is refused, not followed.
+pub fn given_names(
+    session: &BTreeMap<String, String>,
+    set_for: &BTreeMap<String, String>,
+    server_path: &str,
+    home: &Path,
+    workspace: &Path,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    let own = set_for.get("PATH").map(String::as_str).unwrap_or("");
+    let path: Vec<&str> = own.split(':').chain(server_path.split(':')).filter(|p| !p.is_empty()).collect();
+    out.insert("PATH".to_string(), path.join(":"));
+    for (var, _, _) in HARNESS_HOMES {
+        let Some(dir) = session.get(*var).filter(|d| !d.trim().is_empty()) else { continue };
+        match login_home(var, Path::new(dir), home, workspace) {
+            LoginHome::Workspace => {}
+            LoginHome::Usual => {
+                out.insert(var.to_string(), dir.clone());
+            }
+            LoginHome::Other if set_for.get(*var) == Some(dir) => {
+                out.insert(var.to_string(), dir.clone());
+            }
+            LoginHome::Other => {
+                return Err(format!(
+                    "{var} points at {dir}, a login this agent wasn't given: take {var} out of the agent's start settings and choose its token in {} instead",
+                    crate::brand::PRODUCT_NAME
+                ))
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whose login folder a harness variable names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginHome {
+    /// The tool's own home, or the one the daemon itself was started with.
+    Usual,
+    /// A folder inside the session's own workspace.
+    Workspace,
+    /// Any other folder: another login slot, another agent's folder.
+    Other,
+}
+
+/// The variables that name a harness's login folder.
+pub fn login_home_vars() -> Vec<&'static str> {
+    HARNESS_HOMES.iter().map(|(v, _, _)| *v).chain(crate::llm_accounts::Tool::ALL.iter().map(|t| t.home_env_var())).fold(Vec::new(), |mut v, n| {
+        if !v.contains(&n) {
+            v.push(n);
+        }
+        v
+    })
+}
+
+/// [`LoginHome`] of `dir` for the harness variable `var`.
+pub fn login_home(var: &str, dir: &Path, home: &Path, workspace: &Path) -> LoginHome {
+    let dir_c = canon(dir);
+    let tool = HARNESS_HOMES.iter().find(|(v, _, _)| *v == var).is_some_and(|(_, d, _)| dir_c == canon(&home.join(d)));
+    let daemons = std::env::var(var).ok().is_some_and(|d| !d.trim().is_empty() && canon(Path::new(&d)) == dir_c);
+    if tool || daemons {
+        LoginHome::Usual
+    } else if dir_c.starts_with(canon(workspace)) && !dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        LoginHome::Workspace
+    } else {
+        LoginHome::Other
+    }
+}
+
 /// The program folders under `$HOME` for this session, resolved, those that
-/// exist: [`HOME_PROGRAMS`] and every absolute `PATH` entry under `$HOME`.
-/// Never the home itself, anything in `~/.k2` (its CLI is opened apart), the
-/// agent's own workspace or temp dir, a credential folder of [`HOME_NEVER`]
-/// or K2's secrets roots (`roots`, resolved).
+/// exist: [`HOME_PROGRAMS`] and every absolute entry of the given `PATH`
+/// ([`ViewInputs::given`]) under `$HOME`. Never the home itself, anything in
+/// K2's home folders (its CLI is opened apart), the agent's own workspace or
+/// temp dir, a credential folder of [`HOME_NEVER`] or K2's secrets roots
+/// (`roots`, resolved); and no `PATH` entry in or around another workspace.
 pub fn program_dirs(i: &ViewInputs, roots: &[PathBuf]) -> Vec<PathBuf> {
     let home = canon(i.home);
     let mut never: Vec<PathBuf> = HOME_NEVER.iter().map(|r| canon(&i.home.join(r))).collect();
     never.extend([canon(i.k2_home), canon(i.workspace), canon(i.tmp_dir)]);
+    never.extend([".k2", ".k5", ".k2so"].iter().map(|r| canon(&i.home.join(r))));
     never.extend(roots.iter().cloned());
-    let path = i.env.get("PATH").map(String::as_str).unwrap_or("");
+    // A workspace that holds the home (or is it) is no reason to close the
+    // home's own program folders.
+    let others: Vec<PathBuf> = i.workspaces.unwrap_or(&[]).iter().map(|w| canon(w)).filter(|w| !home.starts_with(w)).collect();
+    let path = i.given.get("PATH").map(String::as_str).unwrap_or("");
     let listed = HOME_PROGRAMS.iter().map(|r| i.home.join(r));
-    let on_path = path.split(':').filter(|p| Path::new(p).is_absolute()).map(PathBuf::from);
+    let on_path = path.split(':').filter(|p| Path::new(p).is_absolute()).map(PathBuf::from).filter(|p| {
+        let c = canon(p);
+        !others.iter().any(|w| c.starts_with(w) || w.starts_with(&c))
+    });
     let mut out: Vec<PathBuf> = Vec::new();
     for p in listed.chain(on_path) {
         if !p.is_dir() {
@@ -970,12 +1054,13 @@ pub fn fd_path(f: &std::fs::File) -> Option<PathBuf> {
     }
 }
 
-/// The home a session's harness variable names, when set: `(dir, slot)`.
+/// The home a given harness variable names ([`ViewInputs::given`]), when
+/// set: `(dir, slot)`.
 /// Only one login slot (`~/.k2/llm-accounts/<tool>/<id>`), the tool's own
 /// default home, or the home the daemon itself was started with for that
 /// tool (its owner's choice). Anything else refuses (review F2).
 fn pinned_home(i: &ViewInputs, slots: &Path, var: &str, tool_home: &Path) -> Result<Option<(PathBuf, bool)>, String> {
-    let Some(dir) = i.env.get(var).map(String::as_str).filter(|v| !v.trim().is_empty()) else { return Ok(None) };
+    let Some(dir) = i.given.get(var).map(String::as_str).filter(|v| !v.trim().is_empty()) else { return Ok(None) };
     let dir = PathBuf::from(dir);
     let rel = dir.strip_prefix(slots).ok().map(|r| r.components().count());
     let slot = rel == Some(2) && !dir.components().any(|c| matches!(c, std::path::Component::ParentDir));
@@ -2026,7 +2111,7 @@ mod tests {
         std::fs::write(home.join(".ssh/id_ed25519"), "KEY").unwrap();
         std::fs::write(k2.join("daemon.token"), "TOKEN").unwrap();
         let env = BTreeMap::new();
-        let view = |ws: &Path| default_view(&ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None });
+        let view = |ws: &Path| default_view(&ViewInputs { home: &home, k2_home: &k2, workspace: ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: None });
         // `.git` naming ~/.ssh.
         std::fs::write(ws.join(".git"), format!("gitdir: {}\n", home.join(".ssh").display())).unwrap();
         let r = AgentReach { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: Some(&tmp), fenced: true };
@@ -2081,7 +2166,7 @@ mod tests {
         // The view: the vault's folder is opened, read-only.
         let mut env = BTreeMap::new();
         env.insert(SECRETS_DIR_ENV.to_string(), other.display().to_string());
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&own), launchers: &[], workspaces: None };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: Some(&own), launchers: &[], workspaces: None };
         let v = default_view_in(&i, &[secrets.clone()]).unwrap();
         assert!(covers(&v.ro, &own) && !covers(&v.rw, &own), "the session's own folder is read only: {:?}", v.ro);
         for (name, rules) in [("ro", &v.ro), ("rw", &v.rw)] {
@@ -2089,15 +2174,15 @@ mod tests {
         }
         assert!(covers(&v.ro, &k2.join("hooks")), "the hooks are read and run: {:?}", v.ro);
         // No vault folder: nothing under the root opens, whatever the environment says.
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: None };
         let v = default_view_in(&i, &[secrets.clone()]).unwrap();
         assert!(!covers(&v.ro, &other) && !covers(&v.rw, &other) && !covers(&v.ro, &own), "{:?}", v.ro);
         // A folder outside every root, named as the session's own: nothing is
         // opened for it, so the view is the one that names no folder. (Is it
         // open at all? That depends on where the temp folder sits: under a
         // system rule such as /tmp or /var, it is open like the rest there.)
-        let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
-        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &env, own_secrets: Some(&other), launchers: &[], workspaces: None };
+        let unnamed = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: None, launchers: &[], workspaces: None };
+        let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &env, own_secrets: Some(&other), launchers: &[], workspaces: None };
         // Compared on this test's own folders: `root` sits under a system
         // rule (/tmp, /var), so each view also lists what sits beside `root`
         // and beside each folder above it, where other tests (in this
@@ -2246,7 +2331,7 @@ mod tests {
     }
 
     fn inputs<'a>(home: &'a Path, k2: &'a Path, ws: &'a Path, tmp: &'a Path, env: &'a BTreeMap<String, String>) -> ViewInputs<'a> {
-        ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env, own_secrets: None, launchers: &[], workspaces: None }
+        ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, given: env, own_secrets: None, launchers: &[], workspaces: None }
     }
 
     #[test]
@@ -2490,6 +2575,10 @@ mod sudo_tests;
 #[cfg(all(test, unix))]
 #[path = "agent_fence_env_tests.rs"]
 mod env_tests;
+
+#[cfg(all(test, unix))]
+#[path = "agent_fence_given_tests.rs"]
+mod given_tests;
 
 #[cfg(all(test, unix))]
 #[path = "agent_fence_codex_tests.rs"]

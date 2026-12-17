@@ -60,6 +60,7 @@ fn the_helpers_environment_holds_only_these_names() {
         workspace: Some(std::env::temp_dir()),
         scope: None,
         secrets_dir: None,
+        given: Default::default(),
         record: false,
     };
     let session = session_env();
@@ -181,7 +182,7 @@ fn a_session_variable_acts_only_after_the_fence_on_a_real_kernel() {
     }
     std::fs::write(home.join("outside"), "x\n").unwrap();
     let none = BTreeMap::new();
-    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, env: &none, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
+    let i = ViewInputs { home: &home, k2_home: &k2, workspace: &ws, tmp_dir: &tmp, given: &none, own_secrets: None, launchers: &[], workspaces: Some(&[]) };
     let view = default_view_in(&i, &[]).expect("the view");
     let session = map(&[("PATH", "/usr/bin:/bin"), ("LD_DEBUG", "statistics"), ("A_MARK", "reached")]);
     let env = helper_env(&spec_json(&plan(session.len(), Some(view))).unwrap(), &session, |_| None);

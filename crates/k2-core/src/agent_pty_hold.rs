@@ -1282,6 +1282,7 @@ mod tests {
             workspace: None,
             scope: Some(plan.clone()),
             secrets_dir: None,
+            given: Default::default(),
             record: false,
         };
         let spec = |mode: Option<crate::agent_terminals::Mode>| {

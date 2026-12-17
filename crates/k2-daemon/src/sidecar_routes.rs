@@ -1863,7 +1863,7 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
             k2_home: &k2_home,
             workspace: std::path::Path::new(&ws.path),
             tmp_dir: &tmp,
-            env: &env,
+            given: &env,
             own_secrets: None,
             launchers: &[],
             workspaces: None,

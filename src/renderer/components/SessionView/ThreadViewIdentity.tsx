@@ -100,11 +100,12 @@ function AgentPicture({ name, addr, size }: { name: string; addr: string; size: 
 /** Draws someone's picture at `size` px: a person's, in place of the agent's. */
 export type ThreadViewPictureOf = (size: number) => ReactNode
 
-/** The agent's picture (or `picture`'s), round, lifted over what is under
- *  it (and edged in Terminal). The header draws it at 36px; an empty Thread
- *  draws it larger over its message box (ThreadEmptyStart).
- *  Two boxes of one size: the outer one carries the lift (a drop-shadow
- *  filter in Glass, `data-k2-float-picture`) and never clips; the inner one
+/** The agent's picture (or `picture`'s), round, over what is under it
+ *  (and edged in Terminal), with no shadow in any look. The header draws it
+ *  at 36px; an empty Thread draws it larger over its message box
+ *  (ThreadEmptyStart).
+ *  Two boxes of one size: the outer one (`data-k2-float-picture`) carries
+ *  position, z-index and any filter a theme sets, and never clips; the inner one
  *  is the visible shape (`data-k2-float-picture-shape`: the round clip, and
  *  Terminal's edge and cut). WebKit 18 paints a filter on a box that also
  *  clips to a radius as a square layer cut at its box, so the two never

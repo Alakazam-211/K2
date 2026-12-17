@@ -317,10 +317,10 @@ describe('in the floats’ row', () => {
   })
 })
 
-describe('ThreadViewPicture: the lift and the round clip are on different boxes', () => {
+describe('ThreadViewPicture: the filter box and the round clip are on different boxes', () => {
   // WebKit 18 paints a filter on a box that also clips to a radius as a
   // square layer cut at its box: a faint square behind the round picture,
-  // its right side cut flat. So the box with the lift never clips, and the
+  // its right side cut flat. So the box with the filter never clips, and the
   // box that clips carries no filter.
   const rules = (css: string): Array<{ selectors: string[]; body: string }> =>
     [...css.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
@@ -333,11 +333,17 @@ describe('ThreadViewPicture: the lift and the round clip are on different boxes'
     .filter((r) => /(^|;)\s*filter\s*:\s*var\(--k2-float-picture-lift\)/.test(r.body))
     .flatMap((r) => r.selectors.map(local))
 
+  it('guard: the Thread picture has no shadow in any look', () => {
+    const values = globals.flatMap((r) => [...r.body.matchAll(/--k2-float-picture-lift\s*:\s*([^;]+)/g)].map((m) => m[1].trim()))
+    expect(values.length).toBeGreaterThan(0)
+    expect(values.every((v) => v === 'none')).toBe(true)
+  })
+
   for (const [label, size, testId] of [
     ['the header picture', 36, 'thread-view-picture'],
     ["the empty Thread's large picture", 72, 'thread-empty-start-picture'],
   ] as const) {
-    it(`guard: ${label}: the lift box never clips, the clipping box carries no filter`, () => {
+    it(`guard: ${label}: the filter box never clips, the clipping box carries no filter`, () => {
       renderInRoom(primary, <ThreadViewPicture name="Sales" addr="sales" size={size} testId={testId} />)
       const outer = screen.getByTestId(testId)
       expect(liftSelectors.length).toBeGreaterThan(0)

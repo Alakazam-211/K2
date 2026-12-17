@@ -2828,6 +2828,7 @@ html[data-doc-hidden] .braille-spinner::after {
   --k2-float-fill-hover: var(--color-bg-hover);
   --k2-float-fill-lit: var(--color-bg-elevated);
   --k2-float-text-shadow: none;
+  /* The Thread picture has no shadow in any look. */
   --k2-float-picture-lift: none;
 }
 html[data-style="terminal"] { --k2-float-radius: 0px; }
@@ -2842,13 +2843,11 @@ html[data-style="glass"] {
   --k2-float-fill-hover: rgba(255, 255, 255, 0.18);
   --k2-float-fill-lit: rgba(255, 255, 255, 0.24);
   --k2-float-text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
-  --k2-float-picture-lift: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
 }
 html[data-style="glass"][data-palette="veil"] {
   --k2-float-fill-hover: rgba(0, 0, 0, 0.05);
   --k2-float-fill-lit: rgba(0, 0, 0, 0.07);
   --k2-float-text-shadow: none;
-  --k2-float-picture-lift: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.18));
 }
 /* The Jump to bottom pill (ThreadJumpPill): K2 Companion's JumpPill on the
    shared Frost (the phone's .zen-glass). Its fill is the phone's 10% white
@@ -3016,8 +3015,9 @@ html[data-style="glass"] [data-page-tabs][data-tab-mode="switch"][data-tab-size=
 /* The name's object: the picture overlaps its top edge. */
 [data-k2-float="name"] { flex-shrink: 1; height: auto; padding: 11px 14px 6px; margin-top: -8px; max-width: 100%; }
 [data-compact] > [data-k2-float="name"] { height: var(--k2-float-h); padding: 0 12px 0 4px; margin-top: 0; }
-/* The picture (ThreadViewPicture): the lift on the outer box, which never
-   clips; the edge on the inner box, the visible shape. */
+/* The picture (ThreadViewPicture): the outer box carries position, z-index
+   and any filter a theme sets, and never clips; the edge is on the inner
+   box, the visible shape. */
 [data-k2-float-picture] { position: relative; z-index: 2; filter: var(--k2-float-picture-lift); }
 html[data-style="terminal"] [data-k2-float-picture-shape] { border: 1px solid var(--color-border); }
 /* The name keeps its size (ThreadViewIdentity, as on the phone): its object

@@ -31,16 +31,16 @@ TRADEMARKS.md	8d86c480f877fdf3bfa3065813f34a82a16d578356a5821a4aac1b90a68e0417	t
 # a public endpoint the program reads
 brand/k2/brand.toml	410b2861eb53991ffca4ad49e48e62914d8c39663766fa4cbfdf17b8ee3a30d0	a public endpoint the program reads
 brand/k5-preview/brand.toml	410b2861eb53991ffca4ad49e48e62914d8c39663766fa4cbfdf17b8ee3a30d0	a public endpoint the program reads
-brand/k5/brand.toml	410b2861eb53991ffca4ad49e48e62914d8c39663766fa4cbfdf17b8ee3a30d0	a public endpoint the program reads
+brand/k5/brand.toml	318d87167eeebc46d149c366b1008ea418a38b9f5b7376db8d8a9acedb5e796e	a public endpoint the program reads
 crates/k2-client/src/hosts.rs	40833ccd0b50b1260eb0e7a4b6be0793c7a1f7391a7a3fbae6361fabf0d79ec3	a public endpoint the program reads
 crates/k2-client/tests/data/brand-hosts/k2.txt	0737624efa45482282c9e25eeb53012b6b163bbc961e0c46a700a9988aeb13ce	a public endpoint the program reads
 crates/k2-client/tests/data/brand-hosts/k2.txt	2bff3ba2b57891442c92ea2a119bb50f693f608d83a4014b860480e2666ec88b	a public endpoint the program reads
-crates/k2-client/tests/data/brand-hosts/k5.txt	0737624efa45482282c9e25eeb53012b6b163bbc961e0c46a700a9988aeb13ce	a public endpoint the program reads
-crates/k2-client/tests/data/brand-hosts/k5.txt	2bff3ba2b57891442c92ea2a119bb50f693f608d83a4014b860480e2666ec88b	a public endpoint the program reads
+crates/k2-client/tests/data/brand-hosts/k5.txt	e498ed5ac354880497bd00d64bfa579d2dd6a1d2a184571e01474c2c0ca55980	a public endpoint the program reads
+crates/k2-client/tests/data/brand-hosts/k5.txt	e58c98b5f710dfdba92b201a46511388ea08cc33e29d43b632fe243f188c1636	a public endpoint the program reads
 crates/k2-core/src/product_feedback/mod.rs	05540a77a21d75b398dc0bdf6287817dfe3895dac8a5fd92ddce5b6e677a2b00	a public endpoint the program reads
 crates/k2-daemon/tests/data/brand-hosts/k2.txt	5c21045e2541b8b16ba3a694dea0ef7749fafca2d30fbf8d77e644278231a183	a public endpoint the program reads
 crates/k2-daemon/tests/data/brand-hosts/k2.txt	e1578b93fd1919daf84011c8cd02cb0f084e8558ff92aed87b5349de91fc5fe8	a public endpoint the program reads
-crates/k2-daemon/tests/data/brand-hosts/k5.txt	5c21045e2541b8b16ba3a694dea0ef7749fafca2d30fbf8d77e644278231a183	a public endpoint the program reads
+crates/k2-daemon/tests/data/brand-hosts/k5.txt	81562f1a5ca41ce9a26184d1f5967b7ee1939d17c906b25570533c250c406d40	a public endpoint the program reads
 crates/k2-daemon/tests/data/brand-hosts/k5.txt	e1578b93fd1919daf84011c8cd02cb0f084e8558ff92aed87b5349de91fc5fe8	a public endpoint the program reads
 crates/k2-daemon/tests/it_misc/product_feedback_integration.rs	ff7a171cf956c8d353e1ea93be56232f70797abf461c45ebf053df3b21d11ea1	a public endpoint the program reads
 crates/k2-root-proto/src/podman.rs	5230f95c33561d5ee32214beb254a48504c8f8563cc8bc39acc1e59eca180a2a	a public endpoint the program reads
@@ -189,7 +189,7 @@ cli/src/cli-tools-policy.sh	11333233517fab7e7341e8c3894c7181519cac0ec82070916e6f
 .github/workflows/daemon-binaries.yml	b889362c12679f60254e354311edf10a7097d5f6568a51842e071caa041512be	release path: config or text the release reads; changing it needs K2's OK
 .github/workflows/daemon-binaries.yml	c686e7470fd8e85f0ed1bf2dc53dce083043287358de9de050853a1d7bfdcddc	release path: config or text the release reads; changing it needs K2's OK
 .github/workflows/daemon-binaries.yml	d05f424dc64b4483831f2655dbf41cb0300167824101be442bc553c930bfa582	release path: config or text the release reads; changing it needs K2's OK
-.k2/ci.toml	f3691cc648e85b7fc4079a5a48c616a3f482ea478843b003277ef1b0781995b1	release path: config or text the release reads; changing it needs K2's OK
+.k2/ci.toml	7837bf1a302f5ea76e9ab093bead4ac7f27dd58514256f6dac4774ad62157d32	release path: config or text the release reads; changing it needs K2's OK
 brand/k5/brand.toml	593a6aa706a54b80435584467f814ca3b8cd86d824ac50c2a29980b4fa4905b1	release path: config or text the release reads; changing it needs K2's OK
 crates/k2-release-keys/src/lib.rs	3aa1adcb36ef1eaac4959d28024fcd0bedbea7a729744e59567763c7106ecf35	release path: config or text the release reads; changing it needs K2's OK
 crates/k2-release-keys/src/lib.rs	cb8257cfb096368138805f98354a63a8861a5b7d049a4929499e4483623d2bf6	release path: config or text the release reads; changing it needs K2's OK
@@ -309,14 +309,15 @@ scripts/lib/compute-release.sh	cf98401b6a9d57d6f656948fbc04d39c34fb38d898b677c5b
 scripts/lib/compute-release.sh	e0b9b0d8c0dfff590dbf606b4429a851b274cd78045dfd9b0e9d9c408e683e2d	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/compute-release.sh	f349a14b7ef1f28a1e3470388d4fe85b1fc1d6c01bfe38e92060447d035e19cb	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/compute-tier.sh	7b7b67b52dd2c1e3a37a457d3683da0d4bfbd9caf3cd769cb531f394d987d8ee	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/compute-tier.sh	b3fd0158d05f9a664bc00f0fe1fd0566f61964f034be2208e006cdc327b51835	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/compute-tier.sh	dbd1f47497706d90467ca5493ad32bc1c0e0d9fac89463ec6e45e1f24e195d55	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-tier.sh	746007c74c6d18a707817471c1a005a6192b96e443e92ec7f4f995930913ad92	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/compute-tier.sh	3b0b192f77e82f6b1dff05c30818c58cfd4abe9131342753ef4a88fa5c66da77	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/linux-sums-step.sh	63a954a3c71f3264f2325984942d7f5a2c7f8265cf045cadf89deae3489929b3	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/linux-sums-step.sh	fe1f88e4517bcccb20b273b296dd0fe356be21def30a1a2dc2f1574a628c734e	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/mac-app-arch.py	72ca05e66f3bf018ca27bd434a26c165215d8b8b0cd84c48f36f81deda73f880	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-gates.sh	0b0d137839fe0673d58a6cad6e37ac4be530d75dd3085f31c731fa208a339bec	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-gates.sh	bedee03687ce6606018d55397ea1f16aa215b92c4bcacde6f2f728b278976777	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-gates.sh	27086316a33ba05aebd63991ecf56528227596207878ebd185a7da16238a7499	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	1dac436d7c359a5b9089083a8adbfc12a71ae529b1f28f8082c4efe85e52c7e4	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-mac.sh	dabdcfed57b1be2f2ed45794694624cefbc10d25f3d49a3f08e6aec57ff5eda6	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-names.sh	a4a0370b7136f9a89df2c78471bdbc29ca183a85d1c349a274188cdc36ceef2a	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-names.sh	b2bfca23b92c286603216d5d4e76e7f7401fa871bdda370a19938499150cd86a	release path: config or text the release reads; changing it needs K2's OK

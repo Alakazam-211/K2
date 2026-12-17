@@ -238,6 +238,22 @@ a restart of the computer would start, and ends with that command.
 - `~/.local/state/dev.k5.app/keep-k2-home.json` exists, `~/.k2` is a folder
   (not a link), and there is no `~/.k5`.
 
+## Sew, and published sites
+
+- The move doesn't upgrade Sew (chat and calls): it keeps running as it is.
+  A call through the server's address is cut once, at the restart.
+- Upgrade Sew on K5 only when you are sure the server stays on K5. If you
+  upgraded it and want to go back to K2, roll Sew back on K5 first:
+  k5 hostchat rollback --accept-data-loss
+  The owner confirms with their password. Chat written since the upgrade
+  leaves the live chat and stays in a kept backup.
+- If you went back to K2 with the newer Sew, chat and calls keep running, but
+  K2 can't restart or manage them. Moving to K5 again fixes that.
+- If a move was cut off and a site published from the server doesn't answer
+  afterwards, run the same move command again. A move was cut off when its
+  output stops before "Moved:", the daemon's status still shows K2's version,
+  and /var/backups/k2-to-k5/.progress.json ends with "done":false
+
 ## Going back
 
 ```sh

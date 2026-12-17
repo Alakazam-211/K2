@@ -2520,6 +2520,22 @@ mod tests {
         }
     }
 
+    /// What the two say about Sew and published sites is the same, word for
+    /// word (the page spells the command as every page does).
+    #[test]
+    fn the_guide_and_the_page_say_the_same_of_sew() {
+        let study = include_str!("../../../../../cli/text/study/server-move.txt").replace("k2 hostchat", "k5 hostchat");
+        let guide = include_str!("../../../../../docs/k5-server-move.md");
+        let words = |t: &str| -> Vec<String> {
+            let t = &t[t.find("- The move doesn't upgrade Sew").expect("Sew's part")..];
+            let end = "ends with \"done\":false";
+            t[..t.find(end).expect("its end") + end.len()].split_whitespace().map(str::to_string).collect()
+        };
+        let guide = words(guide);
+        assert_eq!(guide, words(&study));
+        assert!(guide.join(" ").contains("k5 hostchat rollback --accept-data-loss The owner confirms with their password."));
+    }
+
     /// The script that puts the database copies back is the same in the guide
     /// and the study page (the real-K2 test runs it).
     #[test]

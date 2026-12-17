@@ -457,7 +457,7 @@ sed -n '/^# restore-k2-db.sh </,/^echo "Done\. /p' "$REPO/docs/k5-server-move.md
 ok "the page's restore script is the guide's"
 # As K5 prints it, the page still names K2's own things: the unit's user, the
 # command's path.
-for want in "sudo sh install-daemon.sh --user \"k2\" --version $BRIDGE --no-service" "/usr/local/bin/k2 --version as the daemon user" "UPDATE K2 (" "In the K2 app, connected"; do
+for want in "sudo sh install-daemon.sh --user \"k2\" --version $BRIDGE --no-service" "/usr/local/bin/k2 --version as the daemon user" "UPDATE K2 (" "In the K2 app, connected" "k5 hostchat rollback --accept-data-loss"; do
     printf '%s' "$out" | grep -qF -- "$want" || fail "the page as K5 prints it lacks '$want': $out"
 done
 ok "the page as K5 prints it names K2's user, path and app"

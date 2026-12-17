@@ -74114,6 +74114,68 @@ GOING BACK
     and says what to free. If it stops partway, it says what state the server
     is in and the command to run next: the same one, it goes on from there.
 
+PUTTING THE DATABASES BACK (as they were before the move)
+  Going back doesn't need it: K2 runs on the databases as they are. Only after
+  going back, and only to undo what was written since the move. It loses
+  everything since then (messages, Threads, reminders, people, secrets) and
+  ends every agent's and terminal's session. Agents then get no secret files
+  until the owner confirms in Settings → Vault. All copies go back together.
+  Save as /root/restore-k2-db.sh and run it as root, over ssh (a terminal of
+  K2's ends with the daemon), with the backup folder (and the unit's name when
+  it isn't k2-daemon.service). It starts the daemon again only when every
+  sqlite copy says ok; what was there is kept in k2-before-restore-<time>/ in
+  the daemon user's home:
+
+    # restore-k2-db.sh <backup folder> [<unit>]
+    set -eu
+    umask 077
+    no() { echo "$1: nothing was changed"; exit 1; }
+    [ "$(id -u)" -eq 0 ] || no "Run this as root"
+    [ -n "${1:-}" ] || no "Give the backup folder"
+    B="$(cd "$1" && pwd -P)" || no "$1 isn't a folder"
+    UNIT="${2:-k2-daemon.service}"
+    cd /
+    command -v sqlite3 >/dev/null || no "sqlite3 isn't installed"
+    [ -f "$B/move.json" ] || no "$B has no move.json"
+    U="$(systemctl show "$UNIT" -p User --value)"
+    pw="$(getent passwd "${U:-?}")" || no "$UNIT runs as no user of this computer"
+    grep -qF "\"unit\":\"$UNIT\",\"user\":\"$U\"" "$B/move.json" || no "$B isn't a backup of $UNIT run by $U"
+    grep -qF '"databaseOrder":"redb-before-sqlite"' "$B/move.json" || no "$B doesn't say in which order its copies were made"
+    home="$(printf '%s\n' "$pw" | cut -d: -f6)"
+    H="$home/.k2"; A="$home/k2-before-restore-$(date +%s)"
+    [ -n "$home" ] && [ -d "$H" ] && [ ! -L "$H" ] && [ -f "$H/k2.db" ] || no "There is no K2 home at $H"
+    bin="$(sed -n 's/.*"exec":"\([^"]*\)".*/\1/p' "$B/move.json")"
+    as() { runuser -u "$U" -- "$@"; }
+    as test -f "$bin" && as test -r "$bin" || no "There is no daemon at $bin that $U can read"
+    m=K5_BRAND_MARK; found=0
+    as grep -aqF "$m=k5" "$bin" || found=$?
+    [ "$found" != 0 ] || no "K5 is what runs here, go back to K2 first"
+    [ "$found" = 1 ] || no "Can't tell whose daemon $bin is"
+    [ -f "$B/db/k2.db" ] && [ -f "$B/db/k2-threads.redb" ] || no "$B has no copy of both k2.db and k2-threads.redb"
+    for c in "$B"/db/*; do
+        [ -f "$c" ] && [ ! -L "$c" ] || no "$c isn't a plain file"
+        case "$c" in *..*) no "$c has .. in its name" ;; esac
+    done
+    [ ! -e "$A" ] && [ ! -L "$A" ] || no "$A is there already"
+    systemctl stop "$UNIT"
+    trap 'echo "Stopped partway. $UNIT is left stopped; what was there before is in $A. Put right what failed and run this again."' EXIT
+    as mkdir -m 700 "$A"
+    for c in "$B"/db/*; do
+        n="$(basename "$c" | tr % /)"; d="$(dirname "$n")"
+        as mkdir -p "$A/$d" "$H/$d"
+        for s in "" -wal -shm -journal; do
+            if [ -e "$H/$n$s" ] || [ -L "$H/$n$s" ]; then as mv "$H/$n$s" "$A/$n$s"; fi
+        done
+        as sh -c 'umask 077; cat >"$1"' sh "$H/$n" <"$c"
+        case "$n" in *.redb) continue ;; esac
+        r="$(as sqlite3 -init /dev/null "$H/$n" 'PRAGMA integrity_check')" || r="sqlite3 failed"
+        echo "$n: $r"
+        [ "$r" = ok ] || exit 1
+    done
+    systemctl start "$UNIT"
+    trap - EXIT
+    echo "Done. What was there before is in $A"
+
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the
   daemon your own session runs under. After the move, check

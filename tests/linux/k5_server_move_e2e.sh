@@ -449,6 +449,12 @@ k5 study server-move
 printf '%s' "$out" | grep -qF "running it with --version still answers with K2's version." || fail "study page: the going-back version line: $out"
 printf '%s' "$out" | grep -qF -- "k5 --version still answers" && fail "study page: the going-back line names k5 --version: $out"
 ok "k5 study server-move prints the page"
+# The restore script K5's page prints is the guide's, name for name (the
+# real-K2 test runs the guide's).
+printf '%s\n' "$out" | sed -n '/^    # restore-k2-db.sh </,/^    echo "Done\. /p' | sed 's/^    //' >"$WORK/restore.page"
+sed -n '/^# restore-k2-db.sh </,/^echo "Done\. /p' "$REPO/docs/k5-server-move.md" >"$WORK/restore.guide"
+[ -s "$WORK/restore.guide" ] && cmp "$WORK/restore.page" "$WORK/restore.guide" || fail "the page's restore script isn't the guide's"
+ok "the page's restore script is the guide's"
 # As K5 prints it, the page still names K2's own things: the unit's user, the
 # command's path.
 for want in "sudo sh install-daemon.sh --user \"k2\" --version $BRIDGE --no-service" "/usr/local/bin/k2 --version as the daemon user" "UPDATE K2 (" "In the K2 app, connected"; do
@@ -1004,6 +1010,7 @@ done
 for want in "--user \"k2\" --version $BRIDGE --no-service" "/usr/local/bin/k2 --version as the daemon user"; do
     printf '%s' "$v" | grep -qF -- "$want" || fail "/usr/local/bin/k5 study server-move lacks '$want': $v"
 done
+printf '%s\n' "$v" | sed -n '/^    # restore-k2-db.sh </,/^    echo "Done\. /p' | sed 's/^    //' | cmp - "$WORK/restore.guide" || fail "/usr/local/bin/k5 study server-move: its restore script isn't the guide's"
 printf '%s' "$v" | grep -qF -- "k5 --version still answers" && fail "/usr/local/bin/k5 study server-move names k5 --version on the going-back line: $v"
 ok "/usr/local/bin/k5 study server-move (the installed shell CLI) names K2 and K5 as two products, the command as k5"
 ok "commands: /usr/local/bin/k5 is K5 $VER's CLI (0755, the daemon user's, as K2's k2 was); /usr/local/bin/k2 -> k5; ~/.local/bin/k2 -> /usr/local/bin/k5; k2 and k5 resolve to it and k2 --version says $VER in the unit's PATH and a login shell's"

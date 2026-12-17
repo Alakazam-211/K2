@@ -579,6 +579,85 @@ $err"
         gw_check "K2 $v (back)" "$d/bin/k2-daemon" "$gw_before" && ok "K2 $v (back): the skin gateway runs again from K2's binary and answers"
     fi
 
+    # The guide's own script puts the database copies back: the real K2 runs
+    # on them, with what was there at the move and nothing from after it, in
+    # every store; what was there is kept.
+    sed -n '/^# restore-k2-db.sh </,/^```$/p' "$REPO/docs/k5-server-move.md" | grep -v '^```$' >"$S/restore-k2-db.sh"
+    grep -q '^systemctl start' "$S/restore-k2-db.sh" || fail "the guide has no restore script"
+    # As root plays it here.
+    mkdir -p "$S/rootid"; printf '#!/bin/sh\n[ "$*" = -u ] && { echo 0; exit 0; }\nexec %s "$@"\n' "$(command -v id)" >"$S/rootid/id"; chmod +x "$S/rootid/id"
+    restore() { PATH="$S/rootid:$SHIMS:$REAL_PATH" sh "$S/restore-k2-db.sh" "$@" >"$S/restore.out" 2>&1; }
+    no_restore() { # no_restore <what> <want>: the last run refused before it stopped anything
+        grep -qF -- "$2" "$S/restore.out" && grep -qF "nothing was changed" "$S/restore.out" && [ "$(cat "$SD/pid")" = "$was_pid" ] && kill -0 "$was_pid" && ! ls -d "$H"/k2-before-restore-* >/dev/null 2>&1 \
+            || fail "K2 $v: the restore script, $1: $(cat "$S/restore.out")"
+    }
+    local was_pid; was_pid="$(cat "$SD/pid")"
+    ! PATH="$SHIMS:$REAL_PATH" sh "$S/restore-k2-db.sh" "$B" >"$S/restore.out" 2>&1 || fail "K2 $v: the restore script runs without root"
+    no_restore "not root" "Run this as root"
+    ! restore "$B" no-such.service || fail "K2 $v: the restore script takes another unit"
+    no_restore "another unit" "no-such.service"
+    sed -i 's/"user":"k2"/"user":"someone"/' "$B/move.json"
+    ! restore "$B" || fail "K2 $v: the restore script takes another user's backup"
+    no_restore "another user's backup" "isn't a backup of k2-daemon.service run by k2"
+    sed -i 's/"user":"someone"/"user":"k2"/; s/"databaseOrder":"redb-before-sqlite"/"databaseOrder":"unknown"/' "$B/move.json"
+    ! restore "$B" || fail "K2 $v: the restore script takes Threads that may be newer than k2.db"
+    no_restore "no note of the order" "doesn't say in which order its copies were made"
+    sed -i 's/"databaseOrder":"unknown"/"databaseOrder":"redb-before-sqlite"/' "$B/move.json"
+    ln -s /etc/hostname "$B/db/leak.db"
+    ! restore "$B" || fail "K2 $v: the restore script follows a link"
+    no_restore "a link in db/" "leak.db isn't a plain file"
+    rm "$B/db/leak.db"
+    cp "$B/db/skin.db" "$B/db/..%skin.db"
+    ! restore "$B" || fail "K2 $v: the restore script takes a name with .. in it"
+    no_restore "a name with .. in it" "has .. in its name"
+    rm "$B/db/..%skin.db"
+    # A daemon it can't read isn't taken for K2's.
+    chmod 0111 "$H/.local/bin/k2-daemon"
+    ! restore "$B" || fail "K2 $v: the restore script takes a daemon it can't read"
+    no_restore "a daemon it can't read" "can read"
+    chmod 0755 "$H/.local/bin/k2-daemon"
+    ! restore || fail "K2 $v: the restore script runs with no folder"
+    no_restore "no folder" "Give the backup folder"
+    # A copy that doesn't pass integrity_check: the daemon stays stopped.
+    cp "$B/db/skin.db" "$S/skin.keep"; python3 - "$B/db/skin.db" <<'PY5'
+import sys
+p=sys.argv[1]; b=bytearray(open(p,"rb").read())
+for i in range(4096, len(b)): b[i] ^= 0x5a
+open(p,"wb").write(b)
+PY5
+    ! restore "$B" || fail "K2 $v: the restore script takes a damaged copy"
+    grep -qF "Stopped partway. k2-daemon.service is left stopped" "$S/restore.out" && ! kill -0 "$was_pid" 2>/dev/null || fail "K2 $v: a damaged copy doesn't leave the daemon stopped: $(cat "$S/restore.out")"
+    cp "$S/skin.keep" "$B/db/skin.db"
+    # A subfolder that is gone is made again.
+    rm -rf "$H/.k2/usage"; sleep 1
+    restore "$B" || { cat "$S/restore.out" >&2; fail "K2 $v: the guide's restore script"; }
+    grep -qx "k2.db: ok" "$S/restore.out" && ! grep -v '^Done\. ' "$S/restore.out" | grep -qv ': ok$' || fail "K2 $v: the restore script's checks: $(cat "$S/restore.out")"
+    ready_as K2 "$v" 120 || { tail -30 "$SD/daemon.log" >&2; fail "K2 $v: not ready on the restored databases"; }
+    check_data "K2 $v (restored)" "made on K2 before the move"
+    ! printf '%s' "$rl" | grep -qF "made on K5 after the move" || fail "K2 $v: the restored databases have what K5 wrote: $rl"
+    ! printf '%s' "$(cli k2 workspace list --json 2>&1)" | grep -qF "$ws2" || fail "K2 $v: the restored databases have K5's workspace"
+    local th; th="$(CWD="$ws1" cli k2 thread ws-one 2>&1)"
+    has "K2 $v (restored): thread" "$th" "thread made on K2 $v"
+    ! printf '%s' "$th" | grep -qF "thread made on K5 after the move" || fail "K2 $v: the restored Threads have what K5 wrote: $th"
+    # The next post's number is above every line's, whatever was posted while
+    # the copies were made, and no line goes.
+    CWD="$ws1" cli k2 thread ws-one "thread after the restore" >"$S/th.out" 2>&1 || { cat "$S/th.out" >&2; fail "K2 $v (restored): thread"; }
+    CWD="$ws1" cli k2 thread ws-one >"$S/th.after" 2>&1 || fail "K2 $v (restored): reading the Threads: $(cat "$S/th.after")"
+    printf '%s\n' "$th" >"$S/th.before"
+    python3 - "$S/th.before" "$S/th.after" <<'PY4' || fail "K2 $v: after the restore a new post doesn't come after every line"
+import re, sys
+def lines(p):
+    return {int(m[1]): m[2] for m in re.finditer(r"^\[(\d+)\] (.*)$", open(p).read(), re.M)}
+before, after = lines(sys.argv[1]), lines(sys.argv[2])
+new = [n for n, t in after.items() if "thread after the restore" in t]
+print("  Threads restored:", before, "then", new)
+lost = {n: t for n, t in before.items() if after.get(n) != t}
+sys.exit(0 if before and len(new) == 1 and new[0] > max(before) and not lost else 1)
+PY4
+    ls "$H"/k2-before-restore-*/k2.db "$H"/k2-before-restore-*/k2-threads.redb >/dev/null || fail "K2 $v: the replaced databases weren't kept"
+    n="$(dbs_sound)" || fail "K2 $v (restored): a database fails integrity_check"
+    ok "K2 $v: the guide's restore script puts every copy back; the real K2 has what was there at the move, nothing since, and a new Thread post keeps the old lines"
+
     # Stop this server before the next.
     kill "$(cat "$SD/pid")" 2>/dev/null || true
     pkill -f "$S/" 2>/dev/null || true

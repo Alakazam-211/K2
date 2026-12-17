@@ -2389,6 +2389,7 @@ fn put_back(t: &BackPlan) -> Step<()> {
     say(&format!("Back on K2 {k2v}: {unit_name} runs {exec_s}; every file the backup saved is as it has it."));
     if backup.join("db").is_dir() {
         say(&format!("  The database copies from before the move are in {}/db (root's). They aren't needed: {FROM_NAME} runs on the databases as they are.", backup.display()));
+        say(&format!("  Putting them back loses everything since the move, and agents then get no secret files until the owner confirms in Settings \u{2192} Vault: {CLI} study server-move (PUTTING THE DATABASES BACK)."));
     }
     say("  ~/.k2 was never moved; keep-k2-home.json stays (K2 ignores it; a later move finds the decision made).");
     if backup.join(tunnel_files::DIR).is_dir() {
@@ -2516,6 +2517,32 @@ mod tests {
             let rest = text.replace(bridge, "").replace(&last, "");
             assert!(!rest.contains("0.46."), "{name} names a K2 0.46.x other than the bridge {bridge}");
             assert!(!text.contains("k2 update` as the") && !text.contains("k2 update brings"), "{name} says K2's update command installs something");
+        }
+    }
+
+    /// The script that puts the database copies back is the same in the guide
+    /// and the study page (the real-K2 test runs it).
+    #[test]
+    fn the_guide_and_the_page_have_one_restore_script() {
+        let study = include_str!("../../../../../cli/text/study/server-move.txt");
+        let guide = include_str!("../../../../../docs/k5-server-move.md");
+        let from = |t: &str, indent: &str| -> String {
+            let t = &t[t.find("# restore-k2-db.sh <").expect("the script")..];
+            let t = &t[..t.find("echo \"Done. What was there before is in $A\"").expect("its end")].trim_end();
+            t.lines().map(|l| format!("{}\n", l.strip_prefix(indent).unwrap_or(l))).collect()
+        };
+        let script = from(guide, "");
+        assert_eq!(script, from(study, "    "));
+        for want in ["-wal -shm -journal", "tr % /", "k2-threads.redb", "systemctl stop", "integrity_check", "-init /dev/null", "[ \"$r\" = ok ] || exit 1", "id -u", "databaseOrder"] {
+            assert!(script.contains(want), "the script lacks {want:?}");
+        }
+        for t in [study, guide] {
+            assert!(t.contains("Settings \u{2192} Vault"), "the vault's confirm isn't said");
+        }
+        // Everything that can refuse does so before the daemon is stopped.
+        let stop = script.find("systemctl stop").expect("stop");
+        for check in ["id -u", "command -v sqlite3", "getent passwd", "\"user\\\":", "databaseOrder", "$m=k5", "isn't a plain file"] {
+            assert!(script.find(check).unwrap_or_else(|| panic!("no {check:?}")) < stop, "{check} after the stop");
         }
     }
 

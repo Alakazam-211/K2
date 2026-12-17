@@ -290,6 +290,88 @@ vault's key, settings, `docs-blobs/`) is not copied, and neither is what lives
 outside it (Apps' data, hosted mail, Postgres, voice and chat): the move
 changes none of it.
 
+### Putting the databases back as they were before the move
+
+Going back doesn't need this: K2 runs on the databases as they are. Do it only
+to undo what was written since the move, and only after going back to K2.
+
+- **Everything written since the move is lost**: messages and Threads,
+  reminders, tickets, people and sign-ins, vault secrets, on K5 and on K2
+  since. It ends the agents' and terminals' sessions (the daemon is stopped).
+- **All the copies go back together.** Threads' lines are in
+  `k2-threads.redb` and their numbering in `k2.db`. The move copies the lines
+  first and the numbering after them, so a number is never given twice (a post
+  made in between leaves a gap), and notes that in `move.json`. The script
+  refuses a backup without that note, or with either copy missing.
+- **Agents get no secret files afterwards** until the owner confirms the vault
+  in **Settings → Vault** (it sees that it is older than it was).
+
+A copy's name holds its path with `%` for `/` (`vault%vault.db` is
+`~/.k2/vault/vault.db`). The files that are there, with their `-wal` and `-shm`
+files (sqlite applies a leftover one to the copy, which brings the newer data
+back), are moved to `k2-before-restore-<time>/` in the daemon user's home,
+never deleted. Save this as `/root/restore-k2-db.sh` and run, as root, over ssh
+(not in a K2 terminal: that ends with the daemon),
+`sh /root/restore-k2-db.sh /var/backups/k2-to-k5/<time>` (and the unit's name
+after it when it isn't `k2-daemon.service`). It checks everything it can before
+it stops the daemon, and starts the daemon again only when every sqlite copy
+says `ok`:
+
+```sh
+# restore-k2-db.sh <backup folder> [<unit>]
+set -eu
+umask 077
+no() { echo "$1: nothing was changed"; exit 1; }
+[ "$(id -u)" -eq 0 ] || no "Run this as root"
+[ -n "${1:-}" ] || no "Give the backup folder"
+B="$(cd "$1" && pwd -P)" || no "$1 isn't a folder"
+UNIT="${2:-k2-daemon.service}"
+cd /
+command -v sqlite3 >/dev/null || no "sqlite3 isn't installed"
+[ -f "$B/move.json" ] || no "$B has no move.json"
+U="$(systemctl show "$UNIT" -p User --value)"
+pw="$(getent passwd "${U:-?}")" || no "$UNIT runs as no user of this computer"
+grep -qF "\"unit\":\"$UNIT\",\"user\":\"$U\"" "$B/move.json" || no "$B isn't a backup of $UNIT run by $U"
+grep -qF '"databaseOrder":"redb-before-sqlite"' "$B/move.json" || no "$B doesn't say in which order its copies were made"
+home="$(printf '%s\n' "$pw" | cut -d: -f6)"
+H="$home/.k2"; A="$home/k2-before-restore-$(date +%s)"
+[ -n "$home" ] && [ -d "$H" ] && [ ! -L "$H" ] && [ -f "$H/k2.db" ] || no "There is no K2 home at $H"
+bin="$(sed -n 's/.*"exec":"\([^"]*\)".*/\1/p' "$B/move.json")"
+as() { runuser -u "$U" -- "$@"; }
+as test -f "$bin" && as test -r "$bin" || no "There is no daemon at $bin that $U can read"
+m=K5_BRAND_MARK; found=0
+as grep -aqF "$m=k5" "$bin" || found=$?
+[ "$found" != 0 ] || no "K5 is what runs here, go back to K2 first"
+[ "$found" = 1 ] || no "Can't tell whose daemon $bin is"
+[ -f "$B/db/k2.db" ] && [ -f "$B/db/k2-threads.redb" ] || no "$B has no copy of both k2.db and k2-threads.redb"
+for c in "$B"/db/*; do
+    [ -f "$c" ] && [ ! -L "$c" ] || no "$c isn't a plain file"
+    case "$c" in *..*) no "$c has .. in its name" ;; esac
+done
+[ ! -e "$A" ] && [ ! -L "$A" ] || no "$A is there already"
+systemctl stop "$UNIT"
+trap 'echo "Stopped partway. $UNIT is left stopped; what was there before is in $A. Put right what failed and run this again."' EXIT
+as mkdir -m 700 "$A"
+for c in "$B"/db/*; do
+    n="$(basename "$c" | tr % /)"; d="$(dirname "$n")"
+    as mkdir -p "$A/$d" "$H/$d"
+    for s in "" -wal -shm -journal; do
+        if [ -e "$H/$n$s" ] || [ -L "$H/$n$s" ]; then as mv "$H/$n$s" "$A/$n$s"; fi
+    done
+    as sh -c 'umask 077; cat >"$1"' sh "$H/$n" <"$c"
+    case "$n" in *.redb) continue ;; esac
+    r="$(as sqlite3 -init /dev/null "$H/$n" 'PRAGMA integrity_check')" || r="sqlite3 failed"
+    echo "$n: $r"
+    [ "$r" = ok ] || exit 1
+done
+systemctl start "$UNIT"
+trap - EXIT
+echo "Done. What was there before is in $A"
+```
+
+If it stops partway, run it again: each run starts from the backup, and each
+keeps what it found in a folder of its own.
+
 The alternative, without the backup: K2's `install-daemon.sh` with an
 explicit downgrade to the K2 the server ran (`move.json`'s `k2Version`),
 `sudo sh install-daemon.sh --user k2 --version <that version> --no-service`,

@@ -332,7 +332,9 @@ async fn serve_own_workspace(
     params.insert(crate::caller_workspace::CELL_SESSION_KEY.to_string(), v.session_id.clone());
     crate::caller_workspace::stamp_principal(&mut params, &v.principal);
     let path = path.to_string();
-    let r = crate::rt::blocking(move || crate::own_workspace_routes::serve(&path, is_post, &params, &body, &v.principal));
+    let r = crate::rt::blocking(move || {
+        crate::caller_workspace::with_request_session(&v.session_id, || crate::own_workspace_routes::serve(&path, is_post, &params, &body, &v.principal))
+    });
     http::send_response(stream, r.status, r.content_type, &r.body).await;
     true
 }

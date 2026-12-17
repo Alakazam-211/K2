@@ -197,6 +197,12 @@ pub struct SpawnOpts {
     /// reusing it, so the new spawn runs the login pick (0.46.9: a stale
     /// heartbeat session, `hb_stale`).
     pub replace: bool,
+    /// The role file has another launch block now, which this start doesn't
+    /// use yet ([`crate::role_launch`]): said once it runs.
+    pub held_back: bool,
+    /// The role file's `cwd:` leads outside the project of a fenced agent,
+    /// so it starts in its project folder: said once it runs.
+    pub cwd_left_out: bool,
 }
 
 /// [`spawn_agent_session_v2_blocking`] with [`SpawnOpts`].
@@ -714,6 +720,16 @@ fn spawn_agent_session_v2_with_inner(
         // Plan 4b v6: the workspace whose accept put the pair on, if one did.
         consent.then_some(workspace_uuid.clone()),
     );
+    if canonical_key == workspace_uuid {
+        if let Some(path) = project_path_for_id(&workspace_uuid) {
+            crate::role_launch::started(&workspace_uuid, &path);
+        }
+    }
+    for (said, words) in [(opts.held_back, crate::role_launch::HELD_BACK_WORDS), (opts.cwd_left_out, crate::role_launch::CWD_WORDS)] {
+        if said {
+            log_debug!("[agent-start] {canonical_key}: {words}");
+        }
+    }
     if !left_out.is_empty() {
         log_debug!("[agent-start] {canonical_key}: {}", crate::start_env::left_out_words(&left_out, !req.env_owner_set));
     }

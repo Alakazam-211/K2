@@ -2227,6 +2227,9 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         bypass_workspace,
     );
 
+    if is_canonical {
+        crate::role_launch::started(&req.agent_name, &req.cwd);
+    }
     if !left_out.is_empty() {
         log_debug!("[agent-start] {}: {}", req.agent_name, crate::start_env::left_out_words(&left_out, false));
     }

@@ -765,14 +765,16 @@ mod unix_impl {
                 // (mail/DNS POST handlers read JSON `project`, not the stamped
                 // params map). Cleared when the closure returns.
                 crate::caller_workspace::with_request_principal(Some(principal.clone()), || {
-                    dispatch_cell_verb_flagged(
-                        &method_owned,
-                        &path_owned,
-                        &params,
-                        &body,
-                        &principal,
-                        &sid_for_dispatch,
-                    )
+                    crate::caller_workspace::with_request_session(&sid_for_dispatch, || {
+                        dispatch_cell_verb_flagged(
+                            &method_owned,
+                            &path_owned,
+                            &params,
+                            &body,
+                            &principal,
+                            &sid_for_dispatch,
+                        )
+                    })
                 })
             }),
             slow_trace,

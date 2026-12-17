@@ -68,7 +68,8 @@ where
 /// now, on the request's thread.
 pub fn carry_acting<R>(f: impl FnOnce() -> R) -> impl FnOnce() -> R {
     let acting = k2_core::terminal::write_floor::acting();
-    move || k2_core::terminal::write_floor::with_acting(acting, f)
+    let credential = k2_core::terminal::write_floor::credential();
+    move || k2_core::terminal::write_floor::with_credential(credential, || k2_core::terminal::write_floor::with_acting(acting, f))
 }
 
 /// `tokio::task::spawn_blocking`, carrying the login the current request
@@ -79,8 +80,7 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
-    let acting = k2_core::terminal::write_floor::acting();
-    tokio::task::spawn_blocking(move || k2_core::terminal::write_floor::with_acting(acting, f))
+    tokio::task::spawn_blocking(carry_acting(f))
 }
 
 /// Run blocking work (a wait on the database lock, a file walk) from an

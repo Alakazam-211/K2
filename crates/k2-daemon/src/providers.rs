@@ -14,7 +14,6 @@ use k2_core::awareness::{AgentAddress, AgentSignal, InjectProvider, WakeProvider
 use k2_core::log_debug;
 
 use crate::session_lookup;
-use crate::spawn::spawn_agent_session_v2_blocking;
 
 /// Looks up the target agent's session handle across BOTH the
 /// legacy `session_map` (Kessel-T0) and `v2_session_map`
@@ -203,25 +202,15 @@ fn try_auto_launch(agent: &str, signal: &AgentSignal) -> Result<(), String> {
     // patterns, custom resume logic) still author an explicit
     // `launch:` block in AGENT.md and override these defaults
     // field-by-field.
-    let profile = {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        match k2_core::workspace::agent_resolve::resolve_launch_profile(
-            &conn,
-            &project_path,
-            agent,
-        ) {
-            Ok(p) => p,
-            Err(e) => return Err(format!("launch profile parse failed: {e}")),
-        }
-    };
+    // Which block of the role file: `role_launch`.
+    let crate::role_launch::Start { profile, held_back, cwd_left_out } = crate::role_launch::for_start(workspace_id, &project_path, agent)?;
 
     // Pass the BARE agent_name + workspace_id; the spawn helper
     // builds the canonical key. Both this auto-launch path and the
     // /cli/agents/launch path now feed the helper the same shape,
     // so they converge on a single slot per (workspace, agent).
     let req = crate::canonical_session::launch_request_for(agent, workspace_id, &project_path, &profile);
-    let outcome = spawn_agent_session_v2_blocking(req)
+    let outcome = crate::spawn::spawn_agent_session_v2_with(req, crate::spawn::SpawnOpts { held_back, cwd_left_out, ..Default::default() })
         .map_err(|e| format!("spawn failed: {e}"))?;
 
     // Write a workspace_sessions DB row so the canonical session is

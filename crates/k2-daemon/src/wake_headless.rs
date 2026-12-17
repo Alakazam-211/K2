@@ -293,7 +293,7 @@ fn spawn_wake_headless_with(
         env_owner_set: true,
         launch_prompt: None,
         label: None,
-    }, SpawnOpts { replace })
+    }, SpawnOpts { replace, ..Default::default() })
     .map_err(WakeFireError::SpawnFailed)?;
 
     let terminal_id = outcome.session_id.to_string();

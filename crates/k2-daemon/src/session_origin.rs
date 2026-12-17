@@ -447,6 +447,14 @@ pub fn register_write_check() {
 pub fn name_request(tokens: &[Option<&str>]) {
     register_write_check();
     k2_core::terminal::write_floor::set_request(tokens.iter().find_map(|t| below_admin_login(*t)));
+    k2_core::terminal::write_floor::set_credential(tokens.iter().flatten().find(|t| !t.is_empty()).map(|t| t.to_string()));
+}
+
+/// Who the current request is, when a person's credential made it: `owner`
+/// or `login:<username>`. `None`: K2's own work, or no person's credential.
+pub fn request_opener() -> Option<String> {
+    let token = k2_core::terminal::write_floor::credential()?;
+    opener_of(Some(&token), k2_core::hook_config::get_token())
 }
 
 /// Run `f` (blocking work) acting for `member`, a login below Admin: every

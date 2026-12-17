@@ -176,6 +176,30 @@ pub fn with_request_principal<R>(
     f()
 }
 
+thread_local! {
+    static REQUEST_SESSION: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with the session whose passport made this request (its PTY id),
+/// beside its principal: which of a workspace's sessions asks. Cleared
+/// afterward; unset, an agent's request counts as from no known session.
+pub fn with_request_session<R>(session_id: &str, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            REQUEST_SESSION.with(|c| *c.borrow_mut() = prev);
+        }
+    }
+    let _restore = Restore(REQUEST_SESSION.with(|c| c.replace(Some(session_id.to_string()))));
+    f()
+}
+
+/// The session set by [`with_request_session`], if any.
+pub fn request_session() -> Option<String> {
+    REQUEST_SESSION.with(|c| c.borrow().clone())
+}
+
 /// The principal installed by [`with_request_principal`], if any.
 pub fn request_principal() -> Option<HookPrincipal> {
     REQUEST_PRINCIPAL.with(|c| c.borrow().clone())

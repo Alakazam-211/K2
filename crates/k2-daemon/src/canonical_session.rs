@@ -68,9 +68,9 @@
 //!   logic. Wake and proactive ensure converge on the same code.
 
 use k2_core::log_debug;
-use k2_core::workspace::launch_profile::{resolve_cwd, resolve_cwd_inside, LaunchProfile};
+use k2_core::workspace::launch_profile::{resolve_cwd, LaunchProfile};
 
-use crate::spawn::{spawn_agent_session_v2_blocking, SpawnWorkspaceSessionRequest};
+use crate::spawn::{SpawnOpts, SpawnWorkspaceSessionRequest};
 
 /// Build the canonical `v2_session_map` key for a workspace.
 ///
@@ -153,18 +153,8 @@ pub fn ensure_canonical_session(project_path: &str) -> Result<EnsureOutcome, Str
     //    AppSettings.default_agent → literal claude. Replaces the
     //    hardcoded default_launch_profile() so workspace/global
     //    defaults govern the canonical fresh spawn.
-    let mut profile = {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        match k2_core::workspace::agent_resolve::resolve_launch_profile(
-            &conn,
-            project_path,
-            &agent_name,
-        ) {
-            Ok(p) => p,
-            Err(e) => return Err(format!("launch profile parse failed: {e}")),
-        }
-    };
+    //    Which block of the role file: `role_launch`.
+    let crate::role_launch::Start { mut profile, held_back, cwd_left_out } = crate::role_launch::for_start(&project_id, project_path, &agent_name)?;
 
     // 3b. Resume-aware canonical chat. A bare profile command spawned
     //     here on a daemon restart / boot-sweep starts a FRESH
@@ -272,7 +262,7 @@ pub fn ensure_canonical_session(project_path: &str) -> Result<EnsureOutcome, Str
 
     // 4. Spawn via the canonical-keyed v2 helper.
     let req = launch_request_for(&agent_name, &project_id, project_path, &profile);
-    let outcome = spawn_agent_session_v2_blocking(req).map_err(|e| format!("spawn failed: {e}"))?;
+    let outcome = crate::spawn::spawn_agent_session_v2_with(req, SpawnOpts { held_back, cwd_left_out, ..Default::default() }).map_err(|e| format!("spawn failed: {e}"))?;
 
     // 5. Persist workspace_sessions row. Best-effort — the PTY is
     //    alive regardless. Mirrors what `try_auto_launch` and the
@@ -319,7 +309,7 @@ pub fn launch_request_for(
     profile: &LaunchProfile,
 ) -> SpawnWorkspaceSessionRequest {
     let project_root = std::path::Path::new(project_path);
-    let cwd = start_folder(workspace_id, project_root, profile).to_string_lossy().into_owned();
+    let cwd = resolve_cwd(project_root, profile.cwd.as_deref()).to_string_lossy().into_owned();
     SpawnWorkspaceSessionRequest {
         agent_name: agent.to_string(),
         project_id: Some(workspace_id.to_string()),
@@ -342,19 +332,6 @@ pub fn launch_request_for(
         launch_prompt: None,
         label: None,
     }
-}
-
-/// The folder a launch profile starts in. A fenced agent starts inside its
-/// project: a `cwd:` that leads anywhere else is not used, and it starts in
-/// the project folder.
-fn start_folder(workspace_id: &str, project_root: &std::path::Path, profile: &LaunchProfile) -> std::path::PathBuf {
-    if !crate::agent_isolation::is_fenced(workspace_id) {
-        return resolve_cwd(project_root, profile.cwd.as_deref());
-    }
-    resolve_cwd_inside(project_root, profile.cwd.as_deref()).unwrap_or_else(|why| {
-        log_debug!("[daemon/canonical] {}: the role file's cwd is not used ({why}); this agent's folder fence is on, so it starts in its project folder", project_root.display());
-        project_root.to_path_buf()
-    })
 }
 
 /// `projects.id` lookup by `projects.path`. Returns None when the

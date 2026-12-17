@@ -51,10 +51,39 @@ static CHECK: OnceLock<Check> = OnceLock::new();
 
 tokio::task_local! {
     static REQUEST: RefCell<Option<String>>;
+    /// The credential this request carries ([`set_credential`]).
+    static CREDENTIAL: RefCell<Option<String>>;
 }
 
 thread_local! {
     static THREAD: RefCell<Option<String>> = const { RefCell::new(None) };
+    static THREAD_CREDENTIAL: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Keep the credential this request carries, so work it starts can say who
+/// asked (an agent start's record). Memory only. Outside a [`scope`], a
+/// no-op.
+pub fn set_credential(token: Option<String>) {
+    let _ = CREDENTIAL.try_with(|c| *c.borrow_mut() = token);
+}
+
+/// The credential of the request the current work belongs to.
+pub fn credential() -> Option<String> {
+    THREAD_CREDENTIAL.with(|c| c.borrow().clone()).or_else(|| CREDENTIAL.try_with(|c| c.borrow().clone()).ok().flatten())
+}
+
+/// Run `f` on this thread for the request that carried `token`; the thread's
+/// previous value comes back after.
+pub fn with_credential<R>(token: Option<String>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            THREAD_CREDENTIAL.with(|c| *c.borrow_mut() = prev);
+        }
+    }
+    let _restore = Restore(THREAD_CREDENTIAL.with(|c| c.replace(token)));
+    f()
 }
 
 /// Register the daemon's check (once; later calls are ignored).
@@ -64,7 +93,7 @@ pub fn set_check(check: Check) {
 
 /// Run `fut` (one request) with its own cell for the login it acts for.
 pub async fn scope<F: Future>(fut: F) -> F::Output {
-    REQUEST.scope(RefCell::new(None), fut).await
+    CREDENTIAL.scope(RefCell::new(None), REQUEST.scope(RefCell::new(None), fut)).await
 }
 
 /// Name the login this request acts for (`None`: not one below Admin).

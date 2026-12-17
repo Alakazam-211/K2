@@ -283,6 +283,7 @@ part_web() {
         "bash tests/packaging/mail-helper-k5-fallback.sh" \
         "bash tests/packaging/release-wait-and-preflight.sh" \
         "bash tests/packaging/build-once.sh" \
+        "bash tests/packaging/dmg-support.sh" \
         "bash tests/packaging/build-paths.sh" \
         "bash tests/packaging/release-r3-sign-pin.sh" \
         "bash tests/packaging/release-r3-preflight-and-ttl.sh"

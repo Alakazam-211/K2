@@ -2549,6 +2549,19 @@ the macOS app. crates.io 0.57.0 still unwraps those.
 | **License** | **Apache-2.0 OR MIT** (Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy) — full text in `third_party/wry/LICENSE-MIT`, `third_party/wry/LICENSE-APACHE`, and `third_party/wry/LICENSE.spdx` |
 | **K2 code** | Is **MIT**. The vendored crate does **not** relicense the product. |
 
+## Third-party: create-dmg, the Mac disk image script (MIT; Apache-2.0 OR MIT)
+
+The release makes the Mac disk image, with its picture and icon positions,
+with Tauri's fork of create-dmg. It runs when a release is built; it does not
+ship in the app.
+
+| | |
+|--|--|
+| **What** | `scripts/lib/dmg/`: `bundle_dmg.sh` and `support/template.applescript`, unmodified (versions, sources and sha256s in `scripts/lib/dmg/UPSTREAM.txt`) |
+| **Upstream** | [create-dmg](https://github.com/create-dmg/create-dmg) v1.2.1; its fork in [tauri-bundler](https://crates.io/crates/tauri-bundler/2.10.0) 2.10.0 |
+| **License** | create-dmg: **MIT** (Copyright (c) 2008-2014 Andrey Tarantsov, (c) 2020 Andrew Janke). The fork: **Apache-2.0 OR MIT** (Copyright 2019-2024 Tauri Programme within The Commons Conservancy), used here under MIT — full texts in `scripts/lib/dmg/LICENSE-create-dmg` and `scripts/lib/dmg/LICENSE-tauri-MIT` |
+| **K2 code** | Is **MIT**. The script does **not** relicense the product. |
+
 ## Third-party: Sew native voice crates (MIT OR Apache-2.0; Apache-2.0)
 
 K2's desktop app can carry voice calls with Sew's client crates (the `native-voice` build feature), from crates.io (their source is Sew's public mirror, [Alakazam-211/sew-crates](https://github.com/Alakazam-211/sew-crates)), pinned by version in `src-tauri/Cargo.toml` and `Cargo.lock`.
@@ -5552,6 +5565,61 @@ PackageDownloadLocation: git://github.com/tauri-apps/wry
 PackageDownloadLocation: git+https://github.com/tauri-apps/wry.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
+~~~~
+<!-- END FILE -->
+
+### create-dmg and Tauri's fork of it (the Mac disk image script, `scripts/lib/dmg`)
+
+<!-- BEGIN FILE: scripts/lib/dmg/LICENSE-create-dmg -->
+~~~~text
+The MIT License (MIT)
+
+Copyright (c) 2008-2014 Andrey Tarantsov
+Copyright (c) 2020 Andrew Janke
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~
+<!-- END FILE -->
+
+<!-- BEGIN FILE: scripts/lib/dmg/LICENSE-tauri-MIT -->
+~~~~text
+MIT License
+
+Copyright (c) 2017 - Present Tauri Apps Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ~~~~
 <!-- END FILE -->
 

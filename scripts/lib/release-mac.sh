@@ -168,6 +168,44 @@ k2_dmg_background() {
         || { echo "FATAL: brand-values.mjs dmg-background failed for $K2_BRAND_DIR (above)" >&2; return 1; }
 }
 
+# A disk image made without its picture (the plain hdiutil fallback). The
+# release goes on, but says so in red when it happens and again in the final
+# summary. Kept in a file, one disk image name a line: the Intel image may be
+# made in a background shell, and a resumed run may skip the step that made it.
+k2_dmg_plain_file() { printf '%s\n' "${K2_DMG_PLAIN_FILE:-${PROJECT_DIR:-.}/target/release/dmg-plain.txt}"; }
+
+# k2_dmg_styled <dmg>: made with its picture; forget an earlier plain one.
+k2_dmg_styled() {
+    local f name rest
+    f="$(k2_dmg_plain_file)" name="$(basename "$1")"
+    [ -f "$f" ] || return 0
+    rest="$(grep -vxF "$name" "$f" || true)"
+    if [ -n "$rest" ]; then printf '%s\n' "$rest" > "$f"; else rm -f "$f"; fi
+}
+
+# k2_dmg_plain <dmg>: say it now, and keep it for the summary.
+k2_dmg_plain() {
+    local f name
+    f="$(k2_dmg_plain_file)" name="$(basename "$1")"
+    printf '\033[1;31m  ✗ %s HAS NO PICTURE: bundle_dmg.sh failed or is missing (above). Falling back to plain hdiutil.\033[0m\n' "$name"
+    k2_dmg_styled "$1"
+    { mkdir -p "$(dirname "$f")" && printf '%s\n' "$name" >> "$f"; } \
+        || printf '\033[1;31m  ✗ %s could not be written: the final summary will not repeat this.\033[0m\n' "$f"
+}
+
+# k2_dmg_plain_summary <dmg name...>: a red line in the final summary for each
+# of this release's disk images that has no picture.
+k2_dmg_plain_summary() {
+    local f name
+    f="$(k2_dmg_plain_file)"
+    [ -f "$f" ] || return 0
+    for name in "$@"; do
+        if [ -n "$name" ] && grep -qxF "$name" "$f"; then
+            printf '\033[1;31m  ✗  THE MAC INSTALLER %s HAS NO PICTURE (plain disk image): it installs, but its window is bare. Why: the bundle_dmg.sh output at Step 6 (Intel: Step 7.2)\033[0m\n' "$name"
+        fi
+    done
+}
+
 # k2_mac_make_dmg <app> <dmg out> <bundle_dmg.sh>
 # Step 6: the disk image from the notarized app, staged beside an
 # /Applications link (`ditto` keeps the signature and the stapled ticket),
@@ -192,8 +230,9 @@ k2_mac_make_dmg() {
         --hide-extension "$K2RN_APP" \
         "$out" "$stage"; then
         echo "  Styled DMG created (background + layout)."
+        k2_dmg_styled "$out"
     else
-        echo "  WARN: styled DMG failed or bundle_dmg.sh missing — falling back to plain hdiutil."
+        k2_dmg_plain "$out"
         ln -s /Applications "$stage/Applications"
         hdiutil create -volname "$K2RN_PRODUCT" \
             -srcfolder "$stage" \

@@ -3048,8 +3048,9 @@ if [ -x "$BUNDLE_DMG" ] && bash "$BUNDLE_DMG" \
     --hide-extension "$K2RN_APP" \
     "$DMG_OUT" "$DMG_STAGE"; then
     echo "  Styled DMG created (background + layout)."
+    k2_dmg_styled "$DMG_OUT"
 else
-    echo "  WARN: styled DMG failed or bundle_dmg.sh missing — falling back to plain hdiutil."
+    k2_dmg_plain "$DMG_OUT"
     ln -s /Applications "$DMG_STAGE/Applications"
     hdiutil create -volname "$K2RN_PRODUCT" \
         -srcfolder "$DMG_STAGE" \
@@ -4508,6 +4509,7 @@ fi
 [ -n "$K2_COMPUTE_FELL_BACK" ] && echo "  ⚠  K2 COMPUTE FELL BACK TO GITHUB — ${K2_COMPUTE_FELL_BACK}"
 [ -n "${K2_INTEL_COMPUTE_FELL_BACK:-}" ] && echo "  ⚠  THE INTEL MAC APP WAS BUILT ON THIS MAC, NOT ON COMPUTE — ${K2_INTEL_COMPUTE_FELL_BACK}"
 [ -n "$K5_FEEDS_DEFERRED" ] && echo "  ⏸  K5 FEEDS HELD FOR THE DEFERRED LEGS: ${VERSION}'s files are on dl.k5.dev; latest.json, daemon-latest.json, k5-feed and release-complete.json did not move."
+k2_dmg_plain_summary "${K2RN_DMG}" "${K2RN_DMG_X64:-}"
 # Deferred legs (scripts/release-exceptions.tsv): said again, last.
 if [ "$K2RN_INTEL_DEFERRED" = 1 ]; then echo "  ⚠ NO INTEL MAC APP for ${VERSION} (exception file)"; fi
 if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then echo "  ⚠ NO LINUX BUILDS for ${VERSION} (exception file): LINUX DAEMONS NOT SIGNED (none built)"; fi

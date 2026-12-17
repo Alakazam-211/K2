@@ -1,0 +1,26 @@
+# Where the files in this folder come from. All are byte for byte as released.
+# tests/packaging/dmg-support.sh checks every row: a missing or changed file
+# fails it.
+#
+# bundle_dmg.sh is Tauri's fork of create-dmg (it says version 1.2.1), from
+# tauri-bundler 2.10.0, the version the pinned @tauri-apps/cli 2.12.0 uses.
+#   tauri-bundler 2.10.0
+#     https://static.crates.io/crates/tauri-bundler/tauri-bundler-2.10.0.crate
+#     sha256 2fa01b9e9371e723ca8e687aa390c06b3d20ee65af1869e1dc0d9b6baf966d4b
+#     its licence: https://github.com/tauri-apps/tauri/blob/tauri-bundler-v2.10.0/LICENSE-MIT
+#   create-dmg v1.2.1
+#     https://github.com/create-dmg/create-dmg/archive/refs/tags/v1.2.1.tar.gz
+#     sha256 434746a84ed7e4a04b1d1977503e2a23ff79dac480cb86b24aae7b112e3b7524
+#
+# .this-is-the-create-dmg-repo makes bundle_dmg.sh read support/ beside itself.
+# Without it the script looks in ../share/create-dmg/support and stops, and the
+# release makes a plain disk image with no picture.
+# support/eula-resources-template.xml is left out: only --eula reads it, and the
+# release never passes that.
+#
+# <sha256><TAB><file><TAB><source and path there>
+dce473d510339f1a3f8009d84191ad2bf716d8cdbe12eb6e1f821771cf8f960f	bundle_dmg.sh	tauri-bundler 2.10.0  src/bundle/macos/dmg/bundle_dmg
+13727c7930c50be639a1eb191e893f1ebc72c270268d4611391b41410a3e862a	support/template.applescript	create-dmg v1.2.1  support/template.applescript (tauri-bundler 2.10.0 has the same bytes)
+fb2494eb10146a84bbb20ebb198c2a09fb72aed119706dc55b6ec3644018383f	.this-is-the-create-dmg-repo	create-dmg v1.2.1  .this-is-the-create-dmg-repo
+4bdb61f5fac69fd5cc0308535fecbc4f22bb75a3e615adbd5d7392372f0a0cc3	LICENSE-create-dmg	create-dmg v1.2.1  LICENSE
+9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d	LICENSE-tauri-MIT	tauri repository, tag tauri-bundler-v2.10.0  LICENSE-MIT (the crate carries no licence text)

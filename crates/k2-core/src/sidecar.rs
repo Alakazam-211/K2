@@ -295,8 +295,10 @@ pub fn resolve_preset(conn: &Connection, harness: &str) -> Result<HarnessPreset,
     let env = hit
         .env
         .as_deref()
-        .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(raw).ok())
-        .unwrap_or_default();
+        .and_then(|raw| crate::workspace::agent_resolve::preset_env(raw).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let danger_flags = hit
         .danger_flags
         .as_deref()

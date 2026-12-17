@@ -2166,6 +2166,22 @@ mod tests {
     }
 
     /// Review B#7: secrets in commands and URLs are masked in details.
+    /// The fingerprint covers a role file's whole launch block: its
+    /// environment and folder as well as its command and arguments.
+    #[test]
+    fn the_fingerprint_covers_a_launch_blocks_environment() {
+        let d = dir("launchenv");
+        let role = |env: &str, cwd: &str| {
+            put(&d.0, ".k2/agent/ROLE.md", &format!("---\nname: bot\nlaunch:\n  command: claude\n  cwd: {cwd}\n  env:\n    {env}\n---\n"));
+            scan(&d.0).fingerprint.expect("a launch block is a finding")
+        };
+        let first = role("A: \"1\"", ".");
+        assert_eq!(role("A: \"1\"", "."), first);
+        for (env, cwd) in [("A: \"2\"", "."), ("B: \"1\"", "."), ("A: \"1\"", "app")] {
+            assert_ne!(role(env, cwd), first, "{env} {cwd}");
+        }
+    }
+
     /// Review round 2 M1: whole env families a tool or runtime reads are
     /// findings in Claude's settings env and the root `.env`; Gemini's own
     /// `.env` flags every key but a short harmless list.

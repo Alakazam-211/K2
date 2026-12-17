@@ -200,7 +200,7 @@ pub(crate) const AGENT_SET_FIELDS: &[&str] = &[
 /// Every key a request names a workspace with. A key ending in `id` /
 /// `Id` names it by id (or handle); the others by folder (or handle, or
 /// id).
-const WORKSPACE_KEYS: &[&str] = &[
+pub(crate) const WORKSPACE_KEYS: &[&str] = &[
     "project",
     "project_path",
     "projectPath",
@@ -218,6 +218,12 @@ const WORKSPACE_KEYS: &[&str] = &[
 /// `project_id`). Set only by the server: [`keep_claims`] drops any the
 /// request sent.
 const CLAIM_PREFIX: &str = "client_claim.";
+
+/// `k` holds what a request itself named as its workspace ([`keep_claims`],
+/// [`CLIENT_PROJECT_KEY`]).
+pub(crate) fn is_claim_key(k: &str) -> bool {
+    k.starts_with(CLAIM_PREFIX) || k == CLIENT_PROJECT_KEY
+}
 
 /// The refusal codes of the steps a person makes for the agent (the
 /// permission cards teach them).

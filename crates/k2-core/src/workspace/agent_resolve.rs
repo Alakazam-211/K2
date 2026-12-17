@@ -263,12 +263,18 @@ fn parse_flags_json(raw: Option<&str>, preset_id: &str) -> Option<Vec<String>> {
     }
 }
 
+/// A preset's environment as every start reads it: the one parser, for the
+/// starts, the save and the checks on both.
+pub fn preset_env(raw: &str) -> serde_json::Result<BTreeMap<String, String>> {
+    serde_json::from_str(raw)
+}
+
 /// Parse a metadata TEXT column holding a JSON string→string object.
 /// NULL or malformed JSON → `None` (no env; a corrupt row must never
 /// panic a spawn path). Values are never logged.
 fn parse_env_json(raw: Option<&str>, preset_id: &str) -> Option<BTreeMap<String, String>> {
     let raw = raw?;
-    match serde_json::from_str::<BTreeMap<String, String>>(raw) {
+    match preset_env(raw) {
         Ok(env) => Some(env),
         Err(e) => {
             crate::log_debug!(

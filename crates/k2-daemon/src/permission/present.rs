@@ -439,6 +439,8 @@ pub(crate) fn batchable(r: &Registered) -> bool {
     r.spec.proof.batchable()
         && !super::actions::password_reset::is_reveal(r.spec.id)
         && r.spec.id != super::actions::box_login_grant::ACTION
+        // One exact request, read on its own card.
+        && r.spec.id != super::actions::request_once::ACTION
         && r.spec.id != super::actions::chat_refresh::REFRESH.id
         && r.spec.id != super::actions::chat_refresh_other::REFRESH_OTHER.id
         && !super::actions::compute::never_batched(r.spec.id)

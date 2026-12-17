@@ -208,8 +208,7 @@ fn generic_card_changed_body_replay_and_late_allow_are_refused() {
     let _home = crate::test_support::TempHome::new();
     let _reset = NoRunner;
     let ws = seed("gcb");
-    // A body longer than the card's preview: the change sits past what the
-    // card shows, so only the request's hash can catch it.
+    // A long body: the request's hash catches a change anywhere in it.
     // Words, not one long token: a 40+ character token reads as a secret.
     let long = "pad ".repeat(150);
     let body = json!({"team": "design", "note": format!("{long}-first")});
@@ -519,4 +518,141 @@ fn generic_card_beta_updates_asks_an_owner_or_admin() {
         assert_eq!(p["approvers"], "owner or admin", "{body}: {p}");
         assert!(p.get("never").is_none(), "{body}: {p}");
     }
+}
+
+/// The card shows the whole request, query and body, or there is no card.
+#[test]
+fn generic_card_shows_the_whole_request_or_there_is_none() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let ws = seed("gcf");
+    let consequences = |v: &Value| -> String {
+        let card = v["card"].as_str().expect("card");
+        let view = overlay::card_action(&ws.conv, card).expect("db").expect("action").view.expect("view");
+        // One request is the card; more of them are its items.
+        let items = view["items"].as_array().cloned().unwrap_or_else(|| vec![view.clone()]);
+        items.iter().map(|i| i["consequences"].as_str().unwrap_or_else(|| panic!("no words: {view}"))).collect::<Vec<_>>().join("\n")
+    };
+    let words = "word ".repeat(300);
+    let body = json!({"team": "design", "note": format!("{words}the end")});
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[("a", words.as_str()), ("z", "last")], Some(body), owner_only());
+    let (_, v) = ask(&ws, &p);
+    let said = consequences(&v);
+    assert!(said.contains("z=last") && said.contains("the end") && !said.contains('…'), "{said}");
+    // A character nobody would see, or that turns text around, is spelled out.
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(json!({"team": "a\u{202e}b\u{200b}c"})), owner_only());
+    let said = consequences(&ask(&ws, &p).1);
+    assert!(said.contains("a\\u{202e}b\\u{200b}c"), "{said}");
+    // Too long to show: refused, with the reason, whichever part is long.
+    let long = "word ".repeat(1000);
+    for (q, b) in [(vec![], Some(json!({"team": long.clone()}))), (vec![("a", long.as_str())], Some(json!({"team": "x"}))), (vec![("a", long.as_str())], None)] {
+        let p = wire(&ws, "POST", "/cli/agent-templates/add", &q, b, owner_only());
+        assert_eq!(p["requestable"], false, "{p}");
+        assert!(p["hint"].as_str().is_some_and(|h| h.contains("shows the whole request") && h.contains("too long to show")), "{p}");
+    }
+}
+
+/// One exact request is read on its own card, never under "Allow all".
+#[test]
+fn generic_card_is_never_part_of_allow_all() {
+    let r = super::super::present::find_action(request_once::ACTION).expect("registered");
+    assert!(!super::super::present::batchable(&r));
+}
+
+/// No one-off card runs a route that acts with a person's badge; each says
+/// why, in one plain line.
+#[test]
+fn generic_card_never_carries_a_persons_badge() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let ws = seed("gcp");
+    for n in super::super::badge_routes::BADGE_ROUTES {
+        let NeverMatch::Exact { path, .. } = n.matches else { panic!("{}", n.reason) };
+        let params = HashMap::new();
+        let response = owner_only();
+        let req = Refused { status: 403, method: "POST", path, params: &params, body: None, response: &response, workspace_id: &ws.id };
+        let v = fallthrough(&req);
+        assert_eq!((&v["requestable"], &v["never"], &v["hint"]), (&json!(false), &json!(true), &json!(n.reason)), "{path}");
+        assert!(n.reason.chars().count() <= 200 && n.reason.ends_with('.') && !n.reason.contains("Settings"), "{path}");
+    }
+    // Reading the same families isn't that.
+    let p = fallthrough(&Refused { status: 403, method: "GET", path: "/cli/sessions/past", params: &HashMap::new(), body: None, response: &owner_only(), workspace_id: &ws.id });
+    assert_eq!(p["action"], request_once::ACTION, "{p}");
+}
+
+/// A request that names another workspace, under any key, gets no card.
+#[test]
+fn generic_card_reads_every_workspace_key() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let (ws, other) = (seed("gco"), seed("gcq"));
+    let ask_with = |q: &[(&str, &str)], b: Option<Value>| wire(&ws, "POST", "/cli/agent-templates/add", q, b, owner_only());
+    for key in crate::own_workspace_routes::WORKSPACE_KEYS {
+        for named in [other.id.as_str(), other.handle.as_str()] {
+            assert_eq!(ask_with(&[(*key, named)], None)["never"], true, "{key}={named}");
+            assert_eq!(ask_with(&[], Some(json!({ *key: named })))["never"], true, "{key}: {named}");
+        }
+        assert_eq!(ask_with(&[(*key, &ws.id)], None)["action"], request_once::ACTION, "{key}: its own");
+    }
+    assert_eq!(ask_with(&[], Some(json!({ "id": other.id })))["never"], true, "another workspace's id");
+    assert_eq!(ask_with(&[], Some(json!({ "id": other.handle })))["action"], request_once::ACTION, "an id that only looks like a handle");
+    assert_eq!(ask_with(&[("client_claim.project", &other.handle), ("project", &ws.id)], None)["never"], true, "what it named before its own was set");
+}
+
+/// An agent may ask for a preset, shown whole; one that names a vault
+/// secret its workspace has no grant for gets no card, and one it may name
+/// asks an Owner.
+#[test]
+fn generic_card_preset_names_only_secrets_the_workspace_may_use() {
+    use k2_vault::{Actor, Delivery, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let ws = seed("gcv");
+    let v = crate::vault::ensure_test_vault();
+    let put = |scope: Scope| {
+        let name = format!("GCV_{}", uuid::Uuid::new_v4().simple().to_string()[..10].to_ascii_uppercase());
+        let mut r = PutRequest::new(Namespace::User, scope, &name, Kind::ApiKey);
+        r.hosts = vec!["api.example.com".into()];
+        r.default_delivery = Some(Delivery::Env);
+        r.delivery_ceiling = Some(Delivery::Env);
+        v.put(r, SecretBytes::from_slice(b"k2test_gcv"), &Actor::Owner).expect("put");
+        name
+    };
+    let save = |env: Option<String>| wire(&ws, "POST", "/cli/presets/create", &[], Some(json!({"label": "mine", "command": "codex", "env": env})), owner_only());
+    let plain = save(None);
+    assert_eq!((&plain["action"], &plain["approvers"]), (&json!(request_once::ACTION), &json!("owner or admin")), "{plain}");
+    let theirs = put(Scope::server());
+    let p = save(Some(json!({ "KEY": format!("k2v://server/{theirs}") }).to_string()));
+    assert_eq!(p["never"], true, "{p}");
+    assert!(p["hint"].as_str().is_some_and(|h| h.contains(&theirs) && h.contains("no grant")), "{p}");
+    // However the environment's text spells it.
+    let hex = format!("\\u{:04x}{}", theirs.as_bytes()[0], &theirs[1..]);
+    for spelled in [format!(r#"{{"KEY":"\u006b2v://server/{theirs}"}}"#), format!(r#"{{"KEY":"k2v:\/\/server\/{theirs}"}}"#), format!(r#"{{"KEY":"k2v://server/{hex}"}}"#)] {
+        let p = save(Some(spelled.clone()));
+        assert!(p["never"] == true && p["hint"].as_str().is_some_and(|h| h.contains(&theirs)), "{spelled}: {p}");
+    }
+    let own = put(Scope::workspace(ws.id.clone()));
+    let p = save(Some(json!({ "KEY": format!("k2v://ws/{}/{own}", ws.handle) }).to_string()));
+    assert_eq!((&p["action"], &p["approvers"]), (&json!(request_once::ACTION), &json!("owner")), "{p}");
+    // A saved preset that names one: its command is an Owner's to change,
+    // its name an Admin's.
+    let env = json!({ "KEY": format!("k2v://server/{theirs}") }).to_string();
+    let saved = k2_core::db_ops::presets_create_full(None, "kept", "codex", None, None, Some(&env), None).expect("saved");
+    let update = |b: Value| wire(&ws, "POST", "/cli/presets/update", &[], Some(b), owner_only());
+    assert_eq!(update(json!({ "id": saved.id, "command": "codex --yolo" }))["approvers"], "owner");
+    assert_eq!(update(json!({ "id": saved.id, "label": "renamed" }))["approvers"], "owner or admin");
+    // With a grant for every workspace, as an Admin's own save: an Admin's.
+    let grant = k2_vault::GrantRequest {
+        selector: crate::vault::selector_for_ref(&format!("k2v://server/{theirs}")).expect("selector"),
+        consumer: k2_vault::Consumer::all_workspaces(),
+        delivery: Delivery::Env,
+        env_name: None,
+        file_name: None,
+        hosts_narrowed: None,
+        expires_at: None,
+        version: None,
+    };
+    v.grant(grant, &Actor::Owner).expect("grant");
+    assert_eq!(update(json!({ "id": saved.id, "command": "codex --yolo" }))["approvers"], "owner or admin");
+    assert_eq!(save(Some(env))["approvers"], "owner or admin");
 }

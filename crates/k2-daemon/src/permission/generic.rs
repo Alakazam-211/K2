@@ -34,6 +34,7 @@
 //! and the never-list keep their admin-off answer (PRD tiers §4).
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use k2_core::permission::catalog::{Floor, WallMethod};
 use k2_core::permission::request::PermissionRefusal;
@@ -466,19 +467,27 @@ fn other_workspace(req: &Refused<'_>) -> bool {
     if req.workspace_id.is_empty() {
         return false;
     }
-    let Some(named) = request_value(req, "workspace").filter(|s| !s.is_empty()) else {
-        return false;
-    };
-    match super::routes::workspace_id_of(&named) {
-        Some(id) => id != req.workspace_id,
-        None => false,
+    let names_other = |named: &str| super::routes::workspace_id_of(named).is_some_and(|id| id != req.workspace_id);
+    // What the agent's request named itself, before its own workspace was
+    // set on it.
+    let claimed = req.params.iter().filter(|(k, _)| crate::own_workspace_routes::is_claim_key(k)).map(|(_, v)| v.trim().to_string());
+    let named = crate::own_workspace_routes::WORKSPACE_KEYS.iter().filter_map(|k| request_value(req, k));
+    if named.chain(claimed).filter(|v| !v.is_empty()).any(|v| names_other(&v)) {
+        return true;
     }
+    // Keys that name other things too: only a workspace's own id or folder
+    // counts there.
+    ["id", "q", "path"]
+        .iter()
+        .filter_map(|k| request_value(req, k))
+        .filter(|v| Path::new(v).is_absolute() || uuid::Uuid::parse_str(v).is_ok())
+        .any(|v| names_other(&v))
 }
 
 /// The never row this refused request falls under, if any.
 pub(crate) fn never_for(req: &Refused<'_>) -> Option<&'static Never> {
     let code = refusal_code(req.response);
-    NEVER.iter().find(|n| match n.matches {
+    NEVER.iter().chain(super::badge_routes::BADGE_ROUTES).find(|n| match n.matches {
         NeverMatch::Route { prefix, method } => req.path.starts_with(prefix) && method_ok(method, req.method),
         NeverMatch::Exact { path, method } => req.path == path && method_ok(method, req.method),
         NeverMatch::RouteWith { prefix, method, key, value } => {
@@ -581,14 +590,13 @@ pub(crate) fn fallthrough(req: &Refused<'_>) -> Value {
         return never_permission(n);
     }
     if carries_secret(req.params, req.body) {
-        let mut v = serde_json::to_value(PermissionRefusal::not_requestable("never a card")).expect("PermissionRefusal serializes");
-        if let Value::Object(m) = &mut v {
-            m.insert("hint".into(), Value::String(SECRET_REASON.to_string()));
-            m.insert("never".into(), Value::Bool(true));
-        }
-        return v;
+        return not_a_card(SECRET_REASON.to_string());
     }
-    let floor = approver_floor(req.path, req.method);
+    if let Some(why) = super::request_refs::refusal(req.workspace_id, req.path, req.params, req.body) {
+        return not_a_card(why);
+    }
+    // A preset with a secret not every workspace may use is an Owner's.
+    let floor = if super::request_refs::needs_owner(req.path, req.body) { Floor::Owner } else { approver_floor(req.path, req.method) };
     match super::actions::request_once::keep(req, floor) {
         Ok(kept) => {
             let mut params = Map::new();
@@ -598,17 +606,20 @@ pub(crate) fn fallthrough(req: &Refused<'_>) -> Value {
             let tail = super::walls::ask_tail(action, &params);
             serde_json::to_value(PermissionRefusal::requestable(action, params, floor.label(), tail)).expect("PermissionRefusal serializes")
         }
-        Err(why) => {
-            // The request couldn't be kept (too big): it can't be bound
-            // to a card, and the line says why.
-            let mut v = serde_json::to_value(PermissionRefusal::not_requestable("never a card")).expect("PermissionRefusal serializes");
-            if let Value::Object(m) = &mut v {
-                m.insert("hint".into(), Value::String(why));
-                m.insert("never".into(), Value::Bool(true));
-            }
-            v
-        }
+        // The request couldn't be kept (the card can't show all of it): it
+        // can't be bound to a card, and the line says why.
+        Err(why) => not_a_card(why),
     }
+}
+
+/// A refusal no card can ask for, with its reason as the line.
+fn not_a_card(why: String) -> Value {
+    let mut v = serde_json::to_value(PermissionRefusal::not_requestable("never a card")).expect("PermissionRefusal serializes");
+    if let Value::Object(m) = &mut v {
+        m.insert("hint".into(), Value::String(why));
+        m.insert("never".into(), Value::Bool(true));
+    }
+    v
 }
 
 /// The agent's own `tickets ask` line for turning its Admin cards on, with

@@ -71,4 +71,6 @@ pub(crate) mod waiting;
 // C · teach
 pub(crate) mod walls;
 /// 0.47.1: the generic card behind the never-list (the walls' fallthrough).
+pub(crate) mod badge_routes;
 pub(crate) mod generic;
+pub(crate) mod request_refs;

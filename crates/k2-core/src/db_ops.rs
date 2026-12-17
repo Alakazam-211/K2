@@ -1049,7 +1049,7 @@ fn validate_preset_metadata(
         }
     }
     if let Some(raw) = env {
-        let map: std::collections::BTreeMap<String, String> = serde_json::from_str(raw)
+        let map = crate::workspace::agent_resolve::preset_env(raw)
             .map_err(|e| format!("env must be a JSON object of string values: {e}"))?;
         for key in map.keys() {
             if key.is_empty() || key.contains('=') || key.contains('\0') {

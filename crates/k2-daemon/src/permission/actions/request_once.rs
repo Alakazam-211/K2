@@ -3,7 +3,8 @@
 //! specific maps the refusal (`permission::generic`), K2 keeps the exact
 //! request for 15 minutes and the refusal teaches this card.
 //!
-//! - **What the card says:** the exact method, path, query and body, a
+//! - **What the card says:** the exact method, path, query and body, all of
+//!   them (a request too long to show gets no card: [`SHOWN_MAX_CHARS`]), a
 //!   plain line for the route's family (`generic::describe`) and the
 //!   request's sha256. K2's words only; the agent's `--why` sits beside them.
 //! - **Who answers:** the route's own login floor (`generic::approver_floor`):
@@ -42,8 +43,9 @@ pub(crate) const ACTION: &str = "request.once";
 
 /// How long the exact request is kept, and the card's whole life.
 pub(crate) const TTL_SECS: i64 = 15 * 60;
-/// The largest body a card carries (the JSON as text).
-pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024;
+/// The longest request a card shows (its query and body as text). The card
+/// shows all of what it runs, so a longer one gets no card.
+pub(crate) const SHOWN_MAX_CHARS: usize = 4000;
 /// Requests kept at once; the oldest goes first.
 const MAX_KEPT: usize = 512;
 /// The answer's length on the card and in the agent's turn.
@@ -145,11 +147,12 @@ impl Kept {
 /// same open request from the same workspace keeps its first `ref`.
 pub(crate) fn keep(req: &Refused<'_>, floor: Floor) -> Result<Kept, String> {
     let body = req.body.cloned();
-    if body.as_ref().is_some_and(|b| b.to_string().len() > MAX_BODY_BYTES) {
-        return Err(format!("This request's body is over {} KiB, too big to carry on a card: send a smaller one.", MAX_BODY_BYTES / 1024));
-    }
     let query: BTreeMap<String, String> =
         req.params.iter().filter(|(k, _)| !crate::permission::generic::is_stamp_key(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let size = shown_detail(&query, body.as_ref()).chars().count();
+    if size > SHOWN_MAX_CHARS {
+        return Err(format!("A card shows the whole request, and this one is too long to show ({size} characters, at most {SHOWN_MAX_CHARS}): send a shorter one, or ask your person to do it."));
+    }
     let method = req.method.to_ascii_uppercase();
     let hash = content_hash(&method, req.path, &query, body.as_ref());
     let now = now();
@@ -207,6 +210,9 @@ fn usable(ctx: &Ctx) -> Result<Kept, &'static str> {
     if k.hash != hash || k.hash_now() != hash {
         return Err(CHANGED);
     }
+    if crate::permission::request_refs::refusal(&k.workspace_id, &k.path, &HashMap::new(), k.body.as_ref()).is_some() {
+        return Err(crate::permission::request_refs::NO_LONGER);
+    }
     Ok(k)
 }
 
@@ -246,6 +252,25 @@ fn clip(s: &str, max: usize) -> String {
     out
 }
 
+/// The request's query and body as the card shows them: all of both. A
+/// character that wouldn't be seen, or would reorder what is around it, is
+/// spelled out.
+fn shown_detail(query: &BTreeMap<String, String>, body: Option<&Value>) -> String {
+    let q = query_string(query);
+    let text = match (q.is_empty(), body) {
+        (true, None) => "with no query or body".to_string(),
+        (false, None) => format!("query {q}"),
+        (true, Some(b)) => format!("body {b}"),
+        (false, Some(b)) => format!("query {q}, body {b}"),
+    };
+    text.chars().flat_map(|c| if is_unseen(c) { c.escape_unicode().collect::<Vec<_>>() } else { vec![c] }).collect()
+}
+
+fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{AD}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
 /// `{method}`, `{route}`, `{what}`, `{detail}` and `{short}` from the kept
 /// request, never the agent's words.
 pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
@@ -265,13 +290,7 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
             "<sha256>".to_string(),
         ),
         Some(k) => {
-            let q = query_string(&k.query);
-            let detail = match (q.is_empty(), k.body.as_ref()) {
-                (true, None) => "with no query or body".to_string(),
-                (false, None) => format!("query {}", clip(&q, 300)),
-                (true, Some(b)) => format!("body {}", clip(&b.to_string(), 400)),
-                (false, Some(b)) => format!("query {}, body {}", clip(&q, 300), clip(&b.to_string(), 400)),
-            };
+            let detail = shown_detail(&k.query, k.body.as_ref());
             (k.method.clone(), k.path.clone(), crate::permission::generic::describe(&k.path), detail, k.hash[..12].to_string())
         }
         None => ("?".to_string(), "(gone)".to_string(), GONE.to_string(), "-".to_string(), "-".to_string()),

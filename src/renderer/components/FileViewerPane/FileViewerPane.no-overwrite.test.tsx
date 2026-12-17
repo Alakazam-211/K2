@@ -13,6 +13,8 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
+import { sha256Hex } from '@/lib/editor/save-model/write'
+import { useToastStore } from '@/stores/toast'
 
 const daemonCliGet = vi.hoisted(() => vi.fn())
 const daemonCliPost = vi.hoisted(() => vi.fn())
@@ -60,6 +62,7 @@ import {
   TEXT_LOCK_KEPT_MESSAGE,
   TEXT_LOCK_MESSAGES,
   isContentTypeReadError,
+  leaveKeptMessage,
   isNotFoundReadError,
   textLockForReadError,
 } from './textLock'
@@ -111,8 +114,11 @@ beforeEach(() => {
   daemonCliPost.mockImplementation(async () => ({ success: true }))
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  // A pane left mounted flushes its edit as it unmounts here; the checked
+  // write hashes first, so let it land before the next test's mocks reset.
+  await new Promise((r) => setTimeout(r, 20))
   useTabsStore.setState({ tabs: [], activeTabId: null, splitCount: 1, extraGroups: [], activeGroupIndex: 0 })
 })
 
@@ -212,8 +218,9 @@ describe('file viewer: a file that does not exist yet still opens as a new file'
     await screen.findByText('Modified')
 
     view.unmount()
-    expect(writes()).toHaveLength(1)
-    expect(writes()[0][2]).toEqual({ path: '/ws/new-note.txt', content: 'hello' })
+    // Checked: it creates the file only while there's still none.
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0][2]).toEqual({ path: '/ws/new-note.txt', content: 'hello', expect: 'absent' })
   })
 
   it('the save handle writes a new file', async () => {
@@ -327,8 +334,13 @@ describe('file viewer: a re-read failure after edits keeps the edits', () => {
 
     expect(writes()).toEqual([])
     view.unmount()
-    expect(writes()).toHaveLength(1)
-    expect(writes()[0][2]).toEqual({ path: FILE, content: 'line one\nmy unsaved line\nand more\n' })
+    // Checked against the text last read: an outside change is never written over.
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0][2]).toEqual({
+      path: FILE,
+      content: 'line one\nmy unsaved line\nand more\n',
+      expect: await sha256Hex('line one\n'),
+    })
   })
 
   it('a later good read clears the banner and keeps the edits', async () => {
@@ -356,7 +368,11 @@ describe('file viewer: a file deleted or moved after it was read', () => {
     expect(tabDirty()).toBe(true)
     expect(screen.queryByTestId('file-viewer-text-lock')).toBeNull()
 
+    useToastStore.setState({ toasts: [] })
     view.unmount()
+    // The person is told the edit wasn't written, and where it's kept.
+    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1))
+    expect(useToastStore.getState().toasts[0].message).toBe(leaveKeptMessage('notes.txt', null))
     expect(writes()).toEqual([])
   })
 
@@ -371,8 +387,9 @@ describe('file viewer: a file deleted or moved after it was read', () => {
     const view = await editThenRefresh({ err: refused('File not found', 'not_found') })
     useTabsStore.getState().markTabsSaveConfirmed(['t'])
     view.unmount()
-    expect(writes()).toHaveLength(1)
-    expect(writes()[0][2]).toEqual({ path: FILE, content: 'line one\nmy unsaved line\n' })
+    // Only while it's still missing: a file that came back isn't written over.
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0][2]).toEqual({ path: FILE, content: 'line one\nmy unsaved line\n', expect: 'absent' })
   })
 
   it('an explicit save writes it back and clears the banner', async () => {

@@ -86,3 +86,17 @@ export function textLockForReadError(err: unknown): TextLock | null {
 export function textLockForBinaryContent(keptText: string | null = null): TextLock {
   return { reason: 'unreadable', detail: 'The file contains NUL bytes, so it looks binary.', keptText }
 }
+
+/** The toast's button that copies the kept edit (the old file viewer doesn't
+ *  offer a kept draft back on the next open; the editor frame does). */
+export const LEAVE_KEPT_COPY_LABEL = 'Copy my edit'
+
+/** Closing a tab with unsaved edits wrote nothing: the file changed or was
+ *  removed outside K2 (`reason` null), or the save failed (`reason` says why).
+ *  The edit is kept on this computer as a draft. */
+export function leaveKeptMessage(fileName: string, reason: string | null): string {
+  const where = `it's kept on this computer, and ${LEAVE_KEPT_COPY_LABEL} puts it on the clipboard.`
+  return reason === null
+    ? `${fileName} changed or was removed outside ${PRODUCT_NAME}, so your edit wasn't written; ${where}`
+    : `Couldn't save ${fileName} as its tab closed (${reason}), so your edit wasn't written; ${where}`
+}

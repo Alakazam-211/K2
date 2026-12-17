@@ -60,21 +60,32 @@ export async function writeChecked(scope: ServerScope, path: string, text: strin
   }
 }
 
+/** How a leave write ended: written, or kept as a draft because the disk
+ *  check refused it (`code`) or the write failed (`error`). */
+export type LeaveResult =
+  | { written: true }
+  | { written: false; code: ConflictCode; error?: undefined }
+  | { written: false; code: null; error: unknown }
+
 /** The tab closed (or the workspace switched) with unsaved words: the same
  *  checked write. If it lands the draft goes; if not (an outside save, a
  *  missing file, any failure) nothing is overwritten and the words stay as
- *  this computer's draft, so the file's next open brings them back. */
-export async function leaveWrite(scope: ServerScope, path: string, text: string, base: string | null): Promise<void> {
+ *  this computer's draft, so the file's next open in the editor frame brings
+ *  them back. Resolves to what happened, so the caller can say so. */
+export async function leaveWrite(scope: ServerScope, path: string, text: string, base: string | null): Promise<LeaveResult> {
+  let kept: LeaveResult
   try {
     const r = await writeChecked(scope, path, text, base)
     if (r.ok) {
       await clearDraft(scope.hostKey, path)
-      return
+      return { written: true }
     }
-  } catch {
-    /* kept below */
+    kept = { written: false, code: r.code }
+  } catch (error) {
+    kept = { written: false, code: null, error }
   }
   await putDraft(scope.hostKey, path, text, base)
+  return kept
 }
 
 /** Why a write failed, in words for the bar ("Couldn't save README.md: <reason>."). */

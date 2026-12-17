@@ -37,7 +37,9 @@ import {
   REREAD_KEPT_MESSAGE,
   TEXT_LOCK_KEPT_MESSAGE,
   TEXT_LOCK_MESSAGES,
+  LEAVE_KEPT_COPY_LABEL,
   isContentTypeReadError,
+  leaveKeptMessage,
   isNotFoundReadError,
   textLockForBinaryContent,
   textLockForReadError,
@@ -72,7 +74,10 @@ import {
   type ViewMode,
 } from './fileCategory'
 import { isNewUntitledFile, saveNewUntitledFile, untitledNamesInUse } from '@/lib/untitled-file'
-import { leaveWrite } from '@/lib/editor/save-model/write'
+import { failureReason, leaveWrite } from '@/lib/editor/save-model/write'
+import { putDraft } from '@/lib/editor/save-model/drafts'
+import { useToastStore } from '@/stores/toast'
+import { copyToClipboard } from '@/components/common/chat-copy'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
 export { getFileCategory, getDefaultViewMode, type FileCategory, type ViewMode } from './fileCategory'
@@ -81,6 +86,21 @@ import { EditorErrorBoundary, getFileName, hasSelectionWithin, type FileViewerPa
 export { hasSelectionWithin, type FileViewerHandle } from './file-viewer-parts'
 
 // ── Component ────────────────────────────────────────────────────────────
+
+/** How long the "your edit wasn't written" toast stays: its button is the
+ *  way to get the edit back in this viewer. */
+const LEAVE_KEPT_TOAST_MS = 30_000
+
+/** A closed tab's edit wasn't written (the file changed or went away outside
+ *  K2, or the save failed): say so, with a button that copies the edit. */
+function tellLeaveKept(path: string, text: string, reason: string | null): void {
+  useToastStore.getState().addToast(leaveKeptMessage(getFileName(path), reason), 'warning', LEAVE_KEPT_TOAST_MS, {
+    label: LEAVE_KEPT_COPY_LABEL,
+    onClick: () => {
+      void copyToClipboard(text).catch((err) => console.error('[file-viewer] copy kept edit failed:', err))
+    },
+  })
+}
 
 const BoardFilePane = lazy(() => import('./BoardFilePane').then((m) => ({ default: m.BoardFilePane })))
 
@@ -171,9 +191,9 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
   const category = getFileCategory(filePath)
   const editorKind = useEditorFrameKind(category)
   // Latest buffer values for callbacks that outlive a render (the
-  // autosave-on-leave cleanup, the read-failure handler). `checked`: the editor frame's leave write checks the disk.
-  const flushRef = useRef({ filePath, editedContent, content, checked: false })
-  flushRef.current = { filePath, editedContent, content, checked: editorKind !== null }
+  // autosave-on-leave cleanup, the read-failure handler).
+  const flushRef = useRef({ filePath, editedContent, content })
+  flushRef.current = { filePath, editedContent, content }
   const [viewMode, setViewMode] = useState<ViewMode>(getDefaultViewMode(category))
   // A locked pane can't save. It reports unsaved changes only when it
   // holds edits made before the file stopped being text (`keptText`), so
@@ -393,7 +413,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
   useEffect(() => {
     mountHostKeyRef.current = room.scope.connectionKey
     return () => {
-      const { filePath: fp, editedContent: edited, content: onDisk, checked } = flushRef.current
+      const { filePath: fp, editedContent: edited, content: onDisk } = flushRef.current
       // Drain the leave guard's per-tab flags whatever happens below.
       const tabsState = room.tabs.getState()
       const discarded = tabsState.consumeDiscardPending(tabId)
@@ -405,17 +425,39 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
       if (edited === null || edited === undefined || edited === onDisk) return
       // User chose Discard for this tab — drop the edit, don't write.
       if (discarded) return
-      // The file was deleted or moved outside K2 after it was read: don't
-      // recreate it on our own. Save in the leave guard says to.
-      if (deletedRef.current && !saveConfirmed) return
       // Host switch unmount: do not POST the old machine's path to the new daemon.
       if (room.scope.connectionKey !== mountHostKeyRef.current) return
+      // The file was deleted or moved outside K2 after it was read: don't
+      // recreate it on our own (Save in the leave guard says to). The edit
+      // stays on this computer, and the person is told.
+      const deleted = deletedRef.current
+      if (deleted && !saveConfirmed) {
+        void putDraft(room.scope.hostKey, fp, edited, onDisk)
+        tellLeaveKept(fp, edited, null)
+        return
+      }
       const flush = async (): Promise<void> => {
         // A first save still running decides where this goes.
         const target = firstSaveRef.current ? await firstSaveRef.current.catch(() => fp) : fp
-        if (isNewUntitledFile(target, readOkPathRef.current)) await firstSave(target, edited)
-        else if (checked) await leaveWrite(room.scope, target, edited, readOkPathRef.current === target ? onDisk : null)
-        else await daemonCliPost(room.scope, 'fs/write-file', { path: target, content: edited })
+        if (isNewUntitledFile(target, readOkPathRef.current)) {
+          await firstSave(target, edited)
+          return
+        }
+        // Whichever editor shows the file, the leave write is checked against
+        // the disk (`expect`: the text last read, or "absent"). A file deleted,
+        // renamed or replaced outside K2 since is refused, never written over;
+        // the edit stays as this computer's draft. Save in the leave guard for
+        // a file K2 saw deleted writes it back only while it's still missing.
+        const base = deleted ? null : readOkPathRef.current === target ? onDisk : null
+        const r = await leaveWrite(room.scope, target, edited, base)
+        if (r.written) return
+        if (r.code !== null) {
+          tellLeaveKept(target, edited, null)
+          return
+        }
+        if (isHostSwitchedError(r.error)) return
+        console.error('[file-viewer] autosave-on-leave failed:', r.error)
+        tellLeaveKept(target, edited, failureReason(r.error))
       }
       void flush().catch((err) => {
         if (isHostSwitchedError(err)) return

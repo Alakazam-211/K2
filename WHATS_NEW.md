@@ -3,6 +3,18 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.6-rc.2 — Agents share documents, and a safer move to K5
+
+- **The second test release of 0.47.6.** It has everything listed under 0.47.6 below. It isn't offered as an update; it's installed by hand.
+- **Agents can share documents.** An agent can share files and folders of its own workspace with another workspace, to read or to edit.
+- **A file you delete stays deleted,** even while it's being saved.
+- **Postal leaves a message alone** when it's on hold or in a state this version doesn't know.
+- **Threads go on after a full disk** as soon as there's space again, without a restart.
+- **A server's move to K5 checks for free space first,** before it changes anything. If the move is cut off, run the same command again: it finishes the move or says what to do next.
+- **Chat and voice run Sew 0.11.11.**
+- **The agent's picture in a Thread is cleanly round on macOS 15.**
+- **New CAD drawings open as drawings.**
+
 ## 0.47.6-rc.1 — Test release
 
 - **The first test release of 0.47.6,** for trying it before everyone else. It has everything listed under 0.47.6 below. It isn't offered as an update; it's installed by hand.

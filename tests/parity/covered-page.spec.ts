@@ -219,6 +219,53 @@ for (const [which, { text, field, busy }] of Object.entries(DIALOGS)) {
   })
 }
 
+// A dialog at work that a page covers is inert there: Tab never lands in it and Enter or Space can't press its
+// buttons. Back on the workspace it takes the keys again, with the cursor where it had it.
+for (const which of ['a clone at work', 'a merge with conflicts'] as const) {
+  test(`guard: ${which}: no key reaches it behind a page, and it takes them again after`, async ({ page }) => {
+    await boot(page)
+    await openDialog(page, which)
+    const { text } = DIALOGS[which]
+    await expect.poll(() => atMiddle(page, text)).toBe(true)
+    const box = page.locator('[data-dialog-box]', { hasText: text }).first()
+    const inBox = (): Promise<boolean> => box.evaluate((b) => b.contains(document.activeElement))
+    const inert = (): Promise<boolean> => box.evaluate((b) => b.closest('[inert]') !== null)
+    // A clone at work has nothing to press (its button says Working…); a merge with conflicts has Abort and Resolve Later.
+    const live = box.locator('button:not(:disabled)')
+    const buttons = await live.count()
+    let was: string | null = null
+    if (buttons > 0) {
+      await live.last().focus()
+      expect(await inBox()).toBe(true)
+      was = await live.last().textContent()
+    }
+    // A page opens over it, as a notice opens one.
+    await page.evaluate(async () => (await import('/stores/page-view.ts')).usePageViewStore.getState().setPage('wiki' as never))
+    await page.waitForTimeout(700)
+    expect(await atMiddle(page, text)).toBe(false)
+    expect(await inert()).toBe(true)
+    // The button that had the cursor is out of reach: Enter and Space press nothing behind the page.
+    expect(await inBox()).toBe(false)
+    for (const key of ['Enter', 'Space']) await page.keyboard.press(key)
+    await page.waitForTimeout(300)
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Tab')
+      expect([i, await inBox()]).toEqual([i, false])
+    }
+    // Still there, unanswered, when the workspace is back, and keys reach it again.
+    await back(page)
+    await expect.poll(() => atMiddle(page, text)).toBe(true)
+    expect(await inert()).toBe(false)
+    if (buttons > 0) {
+      // With the cursor where it had it.
+      expect(await inBox()).toBe(true)
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(was)
+      await live.first().focus()
+      expect(await inBox()).toBe(true)
+    }
+  })
+}
+
 test('guard: a press outside the timer’s note keeps it, half written', async ({ page }) => {
   await boot(page)
   await openDialog(page, 'timer')

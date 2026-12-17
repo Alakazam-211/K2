@@ -84,14 +84,24 @@ it('guard: started over a page, the clone stays above it with its progress and r
       expect([stage, Math.min(...layers()) > SETTINGS_OVERLAY_Z]).toEqual([stage, true])
     }
     expect(commandHeld()).toBe(true)
+    // The cursor in it, on one of its buttons.
+    const button = document.querySelector<HTMLElement>('[data-testid="clone-dialog"] button')!
+    button.focus()
+    const inert = (): boolean[] => ['[data-testid="clone-dialog-scrim"]', '[data-dialog-box]'].map((sel) => document.querySelector(sel)!.closest('[inert]') !== null)
+    expect(inert()).toEqual([false, false])
     // Another page opens over it: it lies under the pages, dim and box, and nothing waits on it there.
     act(() => usePageViewStore.setState({ page: 'wiki' }))
     expect(layers()).toEqual([WORKING_DIALOG_Z, WORKING_DIALOG_Z])
     expect(commandHeld()).toBe(false)
-    // Back on the workspace it is on top again, and its result is asked about first.
+    // Nor can a key reach it: scrim and box are inert behind the page.
+    expect(inert()).toEqual([true, true])
+    button.blur()
+    // Back on the workspace it is on top again, its result asked about first, and the cursor is where it was.
     act(() => usePageViewStore.setState({ page: 'agents' }))
     expect(Math.min(...layers())).toBeGreaterThan(SETTINGS_OVERLAY_Z)
     expect(commandHeld()).toBe(true)
+    expect(inert()).toEqual([false, false])
+    expect(document.activeElement).toBe(button)
   } finally {
     stop()
     act(() => usePageViewStore.setState({ page: 'agents' }))

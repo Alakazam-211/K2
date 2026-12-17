@@ -659,7 +659,7 @@ async fn any_places_only_on_covered_nodes() {
         d.port,
         "/cli/vault/grant",
         OWNER,
-        json!({"id": secret_id, "to": format!("compute:anyw/csec-tenant-node"), "as": "env", "confirmToken": confirm}),
+        json!({"id": secret_id, "to": "compute:anyw/csec-tenant-node".to_string(), "as": "env", "confirmToken": confirm}),
     )
     .await;
     assert_eq!(r.status, 200, "{}", r.body);

@@ -101,7 +101,7 @@ fn with_temp_home<F: FnOnce(&Path)>(f: F) {
     std::env::set_var("K2_PUBLISH_HELPER_EXIT_WITH_PARENT", "1");
     // The daemon's startup grace for a helper: generous, so a busy test
     // node starting a helper slowly isn't a failed publish.
-    std::env::set_var("K2_PUBLISH_PROBE_MS", &WAIT_MS.to_string());
+    std::env::set_var("K2_PUBLISH_PROBE_MS", WAIT_MS.to_string());
     // Only this debug switch still makes a new --skin site.
     std::env::set_var("K2_PUBLISH_NEW_SKIN", "allow");
     f(&tmp);

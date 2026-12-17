@@ -311,11 +311,12 @@ async fn thread_frame(ws: &mut Ws, what: &str, body: &str) -> J {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let msg = timeout(left, ws.next())
-            .await
-            .unwrap_or_else(|_| panic!("{what}: no Thread frame for {body:?} within 10 s"))
-            .unwrap_or_else(|| panic!("{what}: overlay WS closed before {body:?}"))
-            .unwrap_or_else(|e| panic!("{what}: overlay WS error: {e}"));
+        let msg = match timeout(left, ws.next()).await {
+            Err(_) => panic!("{what}: no Thread frame for {body:?} within 10 s"),
+            Ok(None) => panic!("{what}: overlay WS closed before {body:?}"),
+            Ok(Some(Err(e))) => panic!("{what}: overlay WS error: {e}"),
+            Ok(Some(Ok(m))) => m,
+        };
         match msg {
             Message::Text(t) => {
                 let f: J = serde_json::from_str(&t).unwrap_or_else(|e| panic!("frame JSON ({e}): {t}"));

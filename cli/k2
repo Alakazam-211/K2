@@ -26313,9 +26313,11 @@ THE FOLDER FENCE (per agent, off by default, the owner's switch; experimental)
   unfenced. An agent can't turn its own fence off. Inside the fence, the
   settings, hooks and plugins of Claude Code, Codex and Grok can't be
   changed, nor the shell set-up files they share between sessions, nor
-  the programs in your home folder (tool managers, and every folder of
-  yours on the agent's PATH); of Claude Code's project folders only the
-  agent's own opens. A fenced agent builds with caches of its own
+  the programs in your home folder (tool managers, and the folders of
+  yours on this server's own PATH or on a PATH you set in a preset; a PATH
+  from a role file opens none); of Claude Code's project folders only the
+  agent's own opens. A role file's launch block starts a fenced agent
+  inside its project only. A fenced agent builds with caches of its own
   (~/.k2/agents/<workspace>/cache: cargo, Go, pip, uv, yarn, pnpm, bun).
   Inside a fenced Gemini session, Gemini's own settings stay writable, and
   a change there applies to your later Gemini sessions too, including ones

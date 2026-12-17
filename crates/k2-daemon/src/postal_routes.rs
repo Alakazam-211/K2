@@ -1246,10 +1246,13 @@ pub(crate) fn who_of(a: &crate::permission::actions::Answerer) -> Who {
 
 /// Tests: hold the server's Postal switch at `on` until the guard drops
 /// (one test at a time; the switch is process-wide).
+/// Takes the shared env lock FIRST (`k2_core::test_env::serial`), so a
+/// test may combine it with `PostalKit`, `TempHome`, `EnvVar` or
+/// `AgentShim` in either order.
 #[cfg(test)]
 pub(crate) fn switch_for_test(on: bool) -> SwitchGuard {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let g = k2_core::test_env::serial(&LOCK);
     let prev = k2_core::postal::enabled();
     k2_core::postal::set_enabled(on);
     SwitchGuard { _g: g, prev }
@@ -1257,7 +1260,7 @@ pub(crate) fn switch_for_test(on: bool) -> SwitchGuard {
 
 #[cfg(test)]
 pub(crate) struct SwitchGuard {
-    _g: std::sync::MutexGuard<'static, ()>,
+    _g: k2_core::test_env::SerialGuard,
     prev: bool,
 }
 

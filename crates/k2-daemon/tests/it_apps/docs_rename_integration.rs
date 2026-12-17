@@ -1383,13 +1383,24 @@ impl Rig {
 impl HeldSave {
     /// Let it go on; the restore that asked for it answers 200.
     async fn release(self) {
+        let bytes = self.bytes.clone();
+        self.end(&bytes).await;
+    }
+
+    /// Let it fail: what it reads isn't the version. The restore answers 200
+    /// all the same, and its version waits for the next save.
+    async fn fail(self) {
+        self.end(b"").await;
+    }
+
+    async fn end(self, reads: &[u8]) {
         use std::io::Write as _;
         // The blob is an ordinary file again for whoever reads it next.
         let back = self.blob.with_extension("back");
         std::fs::write(&back, &self.bytes).expect("the blob");
         std::fs::rename(&back, &self.blob).expect("in place of the pipe");
         let mut pipe = self.pipe;
-        pipe.write_all(&self.bytes).expect("fill the pipe");
+        pipe.write_all(reads).expect("fill the pipe");
         drop(pipe);
         let r = self.asked.await.expect("the restore");
         assert_eq!(r.status, 200, "{}", r.body);
@@ -1464,25 +1475,53 @@ async fn l_a_file_another_program_moves_away_during_its_save_leaves_its_name_fre
     assert_eq!(std::fs::read(rig.ws.path.join("away/beta.png")).expect("moved"), png(3), "the moved file is as it was");
 }
 
-/// A program that saves by putting its own file in place keeps its save; the
-/// document takes it in as its next version.
+/// Another program's file put in place of `shared/beta.png` while a save of it
+/// is held. `lands`: the save goes on to its last step and finds that file;
+/// else it fails before it, so the next save starts with the file replaced.
+/// Either way both are kept: their file under its name and as a version, the
+/// document's own as a version and as a copy in the workspace's conflicts
+/// folder.
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn l_another_programs_file_put_in_place_during_a_save_is_kept() {
+async fn both_are_kept(lands: bool) {
     let rig = Rig::new().await;
     rig.blob_doc("shared/beta.png", b"\x89PNG\r\n").await;
+    // A workspace with no `.k2` gets the copy beside the file instead.
+    let dot = k2_core::workspace_dot_dir(&rig.ws.path);
+    std::fs::create_dir_all(&dot).expect("the workspace's own folder");
     let file = rig.ws.path.join("shared/beta.png");
     let save = rig.hold_a_save("shared/beta.png").await;
     let theirs = b"\x89PNG\r\nsaved by another program".to_vec();
     rig.write("shared/beta.new", &theirs);
     std::fs::rename(rig.ws.path.join("shared/beta.new"), &file).expect("their save");
-    save.release().await;
+    match lands {
+        true => save.release().await,
+        false => save.fail().await,
+    }
     rig.file_of("shared/beta.png").await;
     assert_eq!(std::fs::read(&file).expect("the file"), theirs, "their file is kept");
     rig.doc("flush", "shared/beta.png", json!({})).await;
     assert_eq!(std::fs::read(&file).expect("the file"), theirs, "and the next save doesn't go over it");
     rig.kept_whole("shared/beta.png", 5).await;
-    assert_eq!(rig.names("shared"), ["beta.png"]);
+    assert_eq!(rig.names("shared"), ["beta.png"], "nothing is left beside it");
+    let copies: Vec<_> = std::fs::read_dir(dot.join("conflicts"))
+        .expect("the conflicts folder")
+        .map(|e| e.expect("entry").path())
+        .filter(|p| p.file_name().is_some_and(|n| n != ".gitignore"))
+        .collect();
+    assert_eq!(copies.len(), 1, "one copy: {copies:?}");
+    assert_eq!(std::fs::read(&copies[0]).expect("the copy"), png(1), "of the version that wasn't in the file yet");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_another_programs_file_put_in_place_during_a_save_is_kept_and_so_is_the_edit() {
+    both_are_kept(true).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn l_another_programs_file_put_in_place_before_a_save_is_kept_and_so_is_the_edit() {
+    both_are_kept(false).await;
 }
 
 /// The file list's move of a document whose save is running: the save lands,

@@ -161,7 +161,7 @@ fn error_json(status: &'static str, code: &str, hint: impl std::fmt::Display) ->
         content_type: "application/json",
         body: serde_json::json!({
             "ok": false,
-            "error": { "code": code, "hint": hint.to_string() },
+            "error": { "code": code, "hint": overlay::store::plain_words(hint.to_string()) },
         })
         .to_string(),
     }
@@ -196,7 +196,7 @@ fn refuse_if_imported(resolved: &ResolvedOverlay, doc_id: Option<&str>) -> Optio
     match k2_core::overlay::transfer::is_read_only(&resolved.conversation_id, doc_id) {
         Ok(false) => None,
         Ok(true) => Some(imported_read_only()),
-        Err(e) => Some(error_json("500 Internal Server Error", "overlay", e)),
+        Err(e) => Some(error_json("500 Internal Server Error", "store", e)),
     }
 }
 
@@ -2403,7 +2403,7 @@ fn handle_ask(params: &HashMap<String, String>, session_author: &str) -> CliResp
             if let Some(hint) = options_hint { body["hint"] = serde_json::Value::String(hint); }
             CliResponse::ok_json(with_moved_from(card_meta::with_meta(body, choice), &resolved))
         }
-        Err(e) => error_json("400 Bad Request", "usage", e),
+        Err(e) => card_error(e),
     }
 }
 
@@ -2570,7 +2570,7 @@ fn create_secret_card(
         Some(overlay::now_secs() + k2_vault::vault::REQUEST_EXPIRY_DAYS * 24 * 60 * 60),
         author,
     )
-    .map_err(|e| error_json("400 Bad Request", "usage", e))?;
+    .map_err(card_error)?;
     drop(conn);
     let req = k2_vault::vault::SecretRequest {
         card_id: item.id.clone(),
@@ -3443,7 +3443,7 @@ fn handle_answer(params: &HashMap<String, String>, session_author: &str) -> CliR
             }
             CliResponse::ok_json(with_moved_from(body, &resolved))
         }
-        Err(e) if e == overlay::CARD_NOT_PENDING => expired_or_not_pending(&resolved.conversation_id, &card_id),
+        Err(overlay::CardError::Refused(e)) if e == overlay::CARD_NOT_PENDING => expired_or_not_pending(&resolved.conversation_id, &card_id),
         Err(e) => card_error(e),
     }
 }
@@ -3707,9 +3707,9 @@ fn answer_permission_card(
     }
     match overlay::get_thread_doc(&resolved.conversation_id, card_id) {
         Ok(Some(d)) if d.is_pending_choice() => {}
-        Ok(Some(_)) => return card_error(overlay::CARD_NOT_PENDING.to_string()),
+        Ok(Some(_)) => return card_error(overlay::CardError::refused(overlay::CARD_NOT_PENDING)),
         Ok(None) => return not_found(format!("card not found: {card_id}")),
-        Err(e) => return card_error(e),
+        Err(e) => return card_error(overlay::CardError::Store(e)),
     }
     let who = crate::permission::present::answerer_for(session_author);
     let by = card_actor_author(params, session_author);
@@ -3843,7 +3843,7 @@ fn answer_action_card(
     let doc = match overlay::get_thread_doc(&resolved.conversation_id, card_id) {
         Ok(Some(d)) => d,
         Ok(None) => return not_found(format!("card not found: {card_id}")),
-        Err(e) => return card_error(e),
+        Err(e) => return card_error(overlay::CardError::Store(e)),
     };
     let Some(choice) = doc.choice.as_ref() else {
         return usage("that card has no options");
@@ -3956,7 +3956,7 @@ fn answer_action_card(
             ))
         }
         // Someone else's tap closed it between our check and this write.
-        Err(e) if e == overlay::CARD_NOT_PENDING => {
+        Err(overlay::CardError::Refused(e)) if e == overlay::CARD_NOT_PENDING => {
             log("closed by another tap meanwhile");
             card_not_pending_response(&resolved.conversation_id, card_id)
         }
@@ -3974,7 +3974,7 @@ pub(crate) fn person_card_author(session_author: &str) -> overlay::PostAuthor {
 /// Close a waiting action card as answered with `label` (a decision made
 /// elsewhere, or a stale card whose question was already decided), keep
 /// `result` on it, and send the frame to every open view.
-pub(crate) fn close_action_card_as(conversation_id: &str, card_id: &str, label: &str, by: overlay::PostAuthor, result: serde_json::Value) -> Result<(), String> {
+pub(crate) fn close_action_card_as(conversation_id: &str, card_id: &str, label: &str, by: overlay::PostAuthor, result: serde_json::Value) -> Result<(), overlay::CardError> {
     let cb = overlay::close_action_card(conversation_id, card_id, label, Some(by))?;
     let cb = match overlay::record_action_result(conversation_id, card_id, result) {
         Ok(with_result) => with_result,
@@ -3987,9 +3987,14 @@ pub(crate) fn close_action_card_as(conversation_id: &str, card_id: &str, label: 
     Ok(())
 }
 
-/// Map a card store error: a card that is no longer pending is 409
-/// `card_not_pending` (its answer is final); anything else is usage.
-fn card_error(e: String) -> CliResponse {
+/// Map a card error: the store failed (500 `store`, worth another try), a
+/// card that is no longer pending (409 `card_not_pending`, its answer is
+/// final), or any other rule (400 `usage`).
+pub(crate) fn card_error(e: overlay::CardError) -> CliResponse {
+    let e = match e {
+        overlay::CardError::Store(e) => return error_json("500 Internal Server Error", "store", e),
+        overlay::CardError::Refused(why) => why,
+    };
     if e == overlay::IMPORTED_READ_ONLY {
         return imported_read_only();
     }
@@ -4095,7 +4100,7 @@ fn handle_void(params: &HashMap<String, String>, session_author: &str) -> CliRes
                     }
                 }
                 Ok(None) => return not_found(format!("card not found: {card_id}")),
-                Err(e) => return card_error(e),
+                Err(e) => return card_error(overlay::CardError::Store(e)),
             }
             overlay::CLOSED_WITHDRAWN
         }
@@ -4154,7 +4159,7 @@ fn handle_void(params: &HashMap<String, String>, session_author: &str) -> CliRes
                 &resolved,
             ))
         }
-        Err(e) if e == overlay::CARD_NOT_PENDING => card_not_pending_response(&resolved.conversation_id, &card_id),
+        Err(overlay::CardError::Refused(e)) if e == overlay::CARD_NOT_PENDING => card_not_pending_response(&resolved.conversation_id, &card_id),
         Err(e) => card_error(e),
     }
 }
@@ -4226,7 +4231,7 @@ fn dismiss_action_card(
         Ok(Some(d)) if d.is_pending_choice() => {}
         Ok(Some(_)) => return card_not_pending_response(&resolved.conversation_id, card_id),
         Ok(None) => return not_found(format!("card not found: {card_id}")),
-        Err(e) => return card_error(e),
+        Err(e) => return card_error(overlay::CardError::Store(e)),
     }
     let by = card_actor_author(params, session_author);
     if permission {
@@ -4265,7 +4270,7 @@ fn dismiss_action_card(
                 resolved,
             ))
         }
-        Err(e) if e == overlay::CARD_NOT_PENDING => card_not_pending_response(&resolved.conversation_id, card_id),
+        Err(overlay::CardError::Refused(e)) if e == overlay::CARD_NOT_PENDING => card_not_pending_response(&resolved.conversation_id, card_id),
         Err(e) => card_error(e),
     }
 }

@@ -700,7 +700,7 @@ pub(crate) fn on_decided(outbound_id: &str) {
         } else {
             let label = if row.status == "denied" { DENY } else { APPROVE };
             let by = crate::overlay_routes::person_card_author(row.decided_by.as_deref().unwrap_or(crate::session_author::OWNER_TOKEN));
-            crate::overlay_routes::close_action_card_as(&link.conversation_id, &link.card_id, label, by, json!({ "message": decision_of(&row) }))
+            crate::overlay_routes::close_action_card_as(&link.conversation_id, &link.card_id, label, by, json!({ "message": decision_of(&row) })).map_err(String::from)
         };
         if let Err(e) = closed {
             k2_core::log_debug!("ERROR [mail-card] {outbound_id}: close card {}: {e}", link.card_id);

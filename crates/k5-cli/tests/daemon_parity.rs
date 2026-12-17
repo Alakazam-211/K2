@@ -149,6 +149,7 @@ fn check_on_own_port(rig: &Rig, c: &Case) {
 fn daemon_status_answers_as_the_shell_does() {
     let rig = rig("status");
     let ptyd = || ok(r#"{"ptyd":"on\tnow","adopted":3}"#);
+    let refusing = || ok(r#"{"ptyd":"on","threadStore":{"state":"closed","detail":"Threads are \"paused\"\nnow"}}"#);
     let v = vec![
         // covers: daemon
         // The router takes `status` for a missing word (0.46.17: its
@@ -221,6 +222,30 @@ fn daemon_status_answers_as_the_shell_does() {
                 &["status", "x", "--json"],
                 &[],
                 vec![ok(r#"{"phase":"ready"}"#)],
+                files,
+                0,
+                1,
+            ),
+        ),
+        with(
+            env(&rig, "user-unit"),
+            case(
+                "why Threads refuse calls, when the daemon says so",
+                &["status"],
+                &[],
+                vec![refusing()],
+                files,
+                0,
+                1,
+            ),
+        ),
+        with(
+            env(&rig, "user-unit"),
+            case(
+                "the same in JSON",
+                &["status", "--json"],
+                &[],
+                vec![refusing()],
                 files,
                 0,
                 1,

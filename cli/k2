@@ -7773,17 +7773,34 @@ _daemon_local_post() {
     _k2_curl "$_K2_CFG" -s -X POST --connect-timeout 5 --max-time 30
 }
 
+# This machine's daemon's /boot-status (port $1): the full view on
+# loopback, so no token is sent. Nothing when it doesn't answer.
+_daemon_boot_status() {
+    [ -n "$1" ] || return 0
+    _K2_CURL_TRIES=1 _k2_curl "" -s --connect-timeout 2 --max-time 4 "http://127.0.0.1:${1}/boot-status" 2>/dev/null || true
+}
+
+# Why Threads refuse calls now (a full disk, a damaged store), from the
+# /boot-status in $1; nothing while they work.
+_daemon_status_threads() {
+    printf '%s' "$1" | python3 -c '
+import json, sys
+try:
+    b = json.loads(sys.stdin.read() or "null")
+except Exception:
+    sys.exit(0)
+t = b.get("threadStore") if isinstance(b, dict) else None
+if isinstance(t, dict) and isinstance(t.get("detail"), str):
+    print(t["detail"].replace("\t", " ").replace("\n", " "))
+' 2>/dev/null || true
+}
+
 # The k2-ptyd numbers `k2 daemon survive status` shows: whether agents
-# survive restarts here, and how many came back at the last boot. The
-# daemon on this machine answers /boot-status with the full view on
-# loopback, so no token is sent. Prints "<ptyd line><TAB><adopted>", or
-# nothing when the daemon doesn't answer or reports no ptyd (switch off and
-# nothing adopted).
+# survive restarts here, and how many came back at the last boot, from the
+# /boot-status in $1. Prints "<ptyd line><TAB><adopted>", or nothing when
+# it reports no ptyd (switch off and nothing adopted).
 _daemon_status_ptyd() {
-    local port="$1" body
-    [ -n "$port" ] || return 0
-    body=$(_K2_CURL_TRIES=1 _k2_curl "" -s --connect-timeout 2 --max-time 4 "http://127.0.0.1:${port}/boot-status" 2>/dev/null) || return 0
-    printf '%s' "$body" | python3 -c '
+    printf '%s' "$1" | python3 -c '
 import json, sys
 try:
     b = json.loads(sys.stdin.read() or "null")
@@ -7884,15 +7901,18 @@ cmd_daemon_status() {
         [ -n "$pid" ] && [ "$pid" != "0" ] && running="yes"
     fi
 
-    local port="" token_present="no" ptyd=""
+    local port="" token_present="no" boot="" ptyd="" threads=""
     [ -f "$_daemon_port_file" ] && port=$(cat "$_daemon_port_file" 2>/dev/null | tr -d '[:space:]')
     [ -f "$_daemon_token_file" ] && [ -s "$_daemon_token_file" ] && token_present="yes"
-    ptyd=$(_daemon_status_ptyd "$port")
+    boot=$(_daemon_boot_status "$port")
+    ptyd=$(_daemon_status_ptyd "$boot")
+    threads=$(_daemon_status_threads "$boot")
 
     if [ "$as_json" = "1" ]; then
         _daemon_status_json installed "$installed" running "$running" pid "${pid:-}" port "${port:-}" \
             token "$token_present" last_exit_code "${last_exit_code:-}" plist "$_daemon_plist" log "$_daemon_stdout_log" \
-            ptyd "$([ -n "$ptyd" ] && printf '%s' "${ptyd%%$'\t'*}")" adopted "$([ -n "$ptyd" ] && printf '%s' "${ptyd##*$'\t'}")"
+            ptyd "$([ -n "$ptyd" ] && printf '%s' "${ptyd%%$'\t'*}")" adopted "$([ -n "$ptyd" ] && printf '%s' "${ptyd##*$'\t'}")" \
+            ${threads:+threads} ${threads:+"$threads"}
         return 0
     fi
 
@@ -7904,6 +7924,7 @@ cmd_daemon_status() {
         echo "  Auth token:    $([ "$token_present" = "yes" ] && echo "present" || echo "missing")"
     fi
     _daemon_status_ptyd_lines "$ptyd"
+    [ -z "$threads" ] || echo "  Threads:       $threads"
     if [ -n "$last_exit_code" ] && [ "$last_exit_code" != "0" ]; then
         echo "  Last exit code: $last_exit_code  (launchd restarted after a non-zero exit)"
     fi
@@ -7927,13 +7948,16 @@ _daemon_status_linux() {
     fi
     [ -f "$_daemon_port_file" ] && port=$(tr -d '[:space:]' < "$_daemon_port_file" 2>/dev/null)
     [ -f "$_daemon_token_file" ] && [ -s "$_daemon_token_file" ] && token_present="yes"
-    local ptyd
-    ptyd=$(_daemon_status_ptyd "$port")
+    local boot ptyd threads
+    boot=$(_daemon_boot_status "$port")
+    ptyd=$(_daemon_status_ptyd "$boot")
+    threads=$(_daemon_status_threads "$boot")
     if [ "$as_json" = "1" ]; then
         _daemon_status_json installed "$([ -n "$unit" ] && echo yes || echo no)" \
             running "$([ "$active" = "active" ] && echo yes || echo no)" \
             pid "${pid:-}" port "${port:-}" token "$token_present" unit "${unit:-}" scope "${scope:-}" log "$_daemon_stdout_log" \
-            ptyd "$([ -n "$ptyd" ] && printf '%s' "${ptyd%%$'\t'*}")" adopted "$([ -n "$ptyd" ] && printf '%s' "${ptyd##*$'\t'}")"
+            ptyd "$([ -n "$ptyd" ] && printf '%s' "${ptyd%%$'\t'*}")" adopted "$([ -n "$ptyd" ] && printf '%s' "${ptyd##*$'\t'}")" \
+            ${threads:+threads} ${threads:+"$threads"}
         return 0
     fi
     echo "K2 Daemon"
@@ -7946,6 +7970,7 @@ _daemon_status_linux() {
     [ -n "$port" ] && echo "  Port:          $port"
     echo "  Auth token:    $([ "$token_present" = "yes" ] && echo "present" || echo "missing")"
     _daemon_status_ptyd_lines "$ptyd"
+    [ -z "$threads" ] || echo "  Threads:       $threads"
 }
 
 # `k2 daemon start` on Linux: the unit `k2 daemon status` finds. A user

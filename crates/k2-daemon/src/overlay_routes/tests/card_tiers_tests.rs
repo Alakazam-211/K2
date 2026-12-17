@@ -704,3 +704,19 @@ fn a_stale_echo_is_refused_on_the_secret_and_settings_card_paths() {
     let past = post_json("/cli/thread/answer", &HashMap::new(), serde_json::json!({ "addr": handle, "id": kid, "answer": "Not now", "shownSha256": kshown }));
     assert_error_code(&past, "409 Conflict", "action_failed");
 }
+
+/// A sample card the store can't take is the store's failure, not a wrong
+/// call.
+#[test]
+fn a_sample_card_the_store_refuses_is_a_store_failure() {
+    use k2_core::overlay::store::{self, DiskMode};
+    let _home_lock = crate::test_support::lock_home();
+    let disk = store::scoped_for_test();
+    k2_core::permission::gate::set_tiers_switch(true);
+    let (handle, project_id) = room("tiersamdisk");
+    disk.disk(DiskMode::SyncFails);
+    let r = post_json(crate::card_sample::ROUTE, &passport_params(&project_id, &handle), serde_json::json!({ "kind": "consent" }));
+    disk.disk(DiskMode::Works);
+    assert_error_code(&r, "500 Internal Server Error", "store");
+    assert!(r.body.contains("Nothing was saved"), "{}", r.body);
+}

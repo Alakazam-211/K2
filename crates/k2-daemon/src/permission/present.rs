@@ -571,11 +571,11 @@ pub(crate) fn refresh_card(conversation_id: &str, card_id: &str, close: CardClos
         if pending {
             let project_id = reqs[0].workspace_id.clone();
             let closed = match close {
-                CardClose::Answer { label, by } => overlay::close_action_card(conversation_id, card_id, label, by),
+                CardClose::Answer { label, by } => overlay::close_action_card(conversation_id, card_id, label, by).map_err(String::from),
                 CardClose::Void => overlay::void_card(conversation_id, &project_id, card_id, None),
                 CardClose::Expire => overlay::expire_card(conversation_id, card_id),
                 CardClose::Dismiss { by, reason } => {
-                    overlay::close_card_as(conversation_id, &project_id, card_id, by, Some(overlay::CLOSED_DISMISSED), reason)
+                    overlay::close_card_as(conversation_id, &project_id, card_id, by, Some(overlay::CLOSED_DISMISSED), reason).map_err(String::from)
                 }
             };
             if let Err(e) = closed {

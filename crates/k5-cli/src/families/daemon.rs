@@ -61,7 +61,7 @@ fn server_move(rest: &[&str]) -> Exit {
 use crate::daemon::{self, Settings};
 use crate::exit::Exit;
 use crate::families::Shown;
-use crate::out::json::Value;
+use crate::out::json::{Text, Value};
 use crate::out::pylib::json::loads;
 use crate::out::{self, py};
 use crate::passport;
@@ -319,10 +319,10 @@ fn token_present(home: &Path) -> bool {
     std::fs::metadata(home.join("daemon.token")).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// `_daemon_status_ptyd <port>`: `(ptyd, adopted)`, or `None`. Its
-/// `_k2_curl` sends no credential but the hand-over headers, the owner's
-/// source among them.
-fn ptyd(s: &Settings, port: &str, would_refuse: bool) -> Option<(String, String)> {
+/// `_daemon_boot_status <port>`: the daemon's `/boot-status`, or `None`.
+/// Its `_k2_curl` sends no credential but the hand-over headers, the
+/// owner's source among them.
+fn boot_status(s: &Settings, port: &str, would_refuse: bool) -> Option<Vec<(Text, Value)>> {
     if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -335,10 +335,34 @@ fn ptyd(s: &Settings, port: &str, would_refuse: bool) -> Option<(String, String)
     let r = c.get_update_version("/boot-status").ok()?;
     let raw = String::from_utf8_lossy(&r.body);
     let raw = if raw.is_empty() { "null".into() } else { raw };
-    let b = loads(&raw).ok()?;
-    let Value::Object(pairs) = &b else {
-        return None;
+    match loads(&raw).ok()? {
+        Value::Object(pairs) => Some(pairs),
+        _ => None,
+    }
+}
+
+/// `_daemon_status_threads`: why Threads refuse calls now, or empty while
+/// they work (the daemon then says nothing).
+fn threads(boot: &Option<Vec<(Text, Value)>>) -> String {
+    let store = boot.as_ref().and_then(|b| crate::families::get(b, "threadStore"));
+    let Some(Value::Object(store)) = store else {
+        return String::new();
     };
+    match crate::families::get(store, "detail") {
+        Some(d @ Value::Str(_)) => py::str_of(d).replace(['\t', '\n'], " "),
+        _ => String::new(),
+    }
+}
+
+fn threads_line(o: &mut String, threads: &str) {
+    if !threads.is_empty() {
+        o.push_str(&format!("  Threads:       {threads}\n"));
+    }
+}
+
+/// `_daemon_status_ptyd`: `(ptyd, adopted)`, or `None`.
+fn ptyd(boot: &Option<Vec<(Text, Value)>>) -> Option<(String, String)> {
+    let pairs = boot.as_ref()?;
     let Some(p @ Value::Str(_)) = crate::families::get(pairs, "ptyd") else {
         return None;
     };
@@ -405,10 +429,11 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
         }
         let port = file_text(&home.join("daemon.port"));
         let token = if token_present(home) { "yes" } else { "no" };
-        let p = ptyd(s, &port, would_refuse);
+        let boot = boot_status(s, &port, would_refuse);
+        let (p, threads) = (ptyd(&boot), threads(&boot));
         if json {
             let (pl, pa) = p.clone().unwrap_or_default();
-            return Shown::out(json_line(&[
+            let mut pairs = vec![
                 ("installed", if unit.is_empty() { "no" } else { "yes" }),
                 ("running", if active == "active" { "yes" } else { "no" }),
                 ("pid", pid.as_str()),
@@ -419,7 +444,11 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
                 ("log", &*log),
                 ("ptyd", pl.as_str()),
                 ("adopted", pa.as_str()),
-            ]));
+            ];
+            if !threads.is_empty() {
+                pairs.push(("threads", threads.as_str()));
+            }
+            return Shown::out(json_line(&pairs));
         }
         let mut o = format!("{PRODUCT} Daemon\n");
         if unit.is_empty() {
@@ -446,6 +475,7 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
             if token == "yes" { "present" } else { "missing" }
         ));
         ptyd_lines(&mut o, &p);
+        threads_line(&mut o, &threads);
         return Shown::out(o);
     }
     let user_home = std::env::var_os("HOME")
@@ -478,11 +508,12 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
     };
     let port = file_text(&home.join("daemon.port"));
     let token = token_present(home);
-    let p = ptyd(s, &port, would_refuse);
+    let boot = boot_status(s, &port, would_refuse);
+    let (p, threads) = (ptyd(&boot), threads(&boot));
     let plist = plist.to_string_lossy();
     if json {
         let (pl, pa) = p.clone().unwrap_or_default();
-        return Shown::out(json_line(&[
+        let mut pairs = vec![
             ("installed", installed),
             ("running", running),
             ("pid", pid.as_str()),
@@ -493,7 +524,11 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
             ("log", &*log),
             ("ptyd", pl.as_str()),
             ("adopted", pa.as_str()),
-        ]));
+        ];
+        if !threads.is_empty() {
+            pairs.push(("threads", threads.as_str()));
+        }
+        return Shown::out(json_line(&pairs));
     }
     let mut o = format!("{PRODUCT} Daemon\n  Installed:     {installed}  ({plist})\n");
     o.push_str(&format!(
@@ -514,6 +549,7 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
         ));
     }
     ptyd_lines(&mut o, &p);
+    threads_line(&mut o, &threads);
     if !last_exit.is_empty() && last_exit != "0" {
         o.push_str(&format!(
             "  Last exit code: {last_exit}  (launchd restarted after a non-zero exit)\n"
@@ -549,7 +585,6 @@ fn awk_value(text: &str, key: &str, tidy: impl Fn(&str) -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::out::json::Text;
 
     fn status_of(words: &[&str]) -> Option<bool> {
         match ask(words) {

@@ -3,6 +3,7 @@
 //! old daemon can let go of the file before the successor needs it.
 
 use super::*;
+use std::time::Instant;
 
 const TABLE: TableDefinition<&str, &str> = TableDefinition::new("probe");
 
@@ -123,7 +124,7 @@ fn a_failed_open_is_not_cached() {
     let db = slot.get(|| path.clone()).expect("after the gap the store opens");
     round_trip(&db);
     let again = slot.get(|| path.clone()).expect("then it stays open");
-    assert!(Arc::ptr_eq(&db, &again), "one handle, kept once open");
+    assert!(db.same(&again), "one handle, kept once open");
     let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
 }
 

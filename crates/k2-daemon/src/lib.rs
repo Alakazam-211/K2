@@ -351,6 +351,8 @@ pub(crate) mod held_messages;
 pub(crate) mod held_messages_tests;
 // Thread push trigger + per-(Thread, person) coalescer (S3).
 pub mod thread_push;
+// Threads refuse calls (a full disk, a damaged store): status and the owner's notice.
+pub mod thread_store_watch;
 // push-content-available-v1 (0.46.7): stale hints for Thread changes that never alert.
 pub mod stale_hint;
 pub mod thread_attachments;

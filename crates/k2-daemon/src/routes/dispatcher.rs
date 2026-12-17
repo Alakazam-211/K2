@@ -2014,16 +2014,15 @@ async fn handle_one_request(
             .await;
         }
         "/health" => {
-            // Unauthenticated liveness probe the behavior test suite
-            // polls before it does anything. Mirrors the body shape
-            // src-tauri's agent_hooks server returns so tests can talk
-            // to either process without branching.
+            // Unauthenticated liveness probe the behavior test suite polls
+            // first, in the body shape src-tauri's agent_hooks server returns.
+            // `degraded` while Threads refuse calls: no reason to a stranger.
             let _ = stream.read(&mut buf).await;
             super::http::send_response(
                 &mut *stream,
                 "200 OK",
                 "application/json",
-                r#"{"status":"ok"}"#,
+                crate::thread_store_watch::health_body(),
             )
             .await;
         }
@@ -2102,12 +2101,13 @@ async fn handle_one_request(
             // `instanceId` (0.40.48): same per-process id `/boot-status`
             // reports, for token-holding callers that already poll /status.
             let body = format!(
-                r#"{{"version":"{}","uptime_secs":{},"pid":{},"port":{},"instanceId":"{}"}}"#,
+                r#"{{"version":"{}","uptime_secs":{},"pid":{},"port":{},"instanceId":"{}"{}}}"#,
                 env!("CARGO_PKG_VERSION"),
                 uptime_secs,
                 pid,
                 state.port,
                 crate::boot_status::instance_id(),
+                crate::thread_store_watch::status_member(),
             );
             super::http::send_response(&mut *stream, "200 OK", "application/json", &body).await;
         }

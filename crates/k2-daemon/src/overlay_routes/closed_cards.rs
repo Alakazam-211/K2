@@ -79,6 +79,6 @@ pub(super) fn expired_or_not_pending(conversation_id: &str, card_id: &str) -> Cl
         Ok(Some(doc)) if doc.choice.as_ref().is_some_and(|c| c.status == "expired") => {
             error_json("409 Conflict", "card_not_pending", closed_card_words(&doc))
         }
-        _ => card_error(overlay::CARD_NOT_PENDING.to_string()),
+        _ => card_error(overlay::CardError::refused(overlay::CARD_NOT_PENDING)),
     }
 }

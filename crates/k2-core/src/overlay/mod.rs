@@ -16,6 +16,8 @@ pub mod link_preview;
 pub mod options;
 pub mod project;
 pub mod store;
+mod store_slot;
+mod card_error;
 pub mod summary;
 pub mod thumbs;
 pub mod ticket;
@@ -28,6 +30,7 @@ use rusqlite::Connection;
 use crate::product_name;
 
 pub use doc::{CardAction, ChoiceBody, ChoiceOption, CLOSED_DISMISSED, CLOSED_WITHDRAWN, CLOSE_REASON_MAX_CHARS, CollectedMeta, DesignOrigin, HandoffCardBody, ImportedMeta, OverlayDoc, OverlayItem, OverlayLink, PostAuthor, ReplyTo, SecretBody, SecretInject, SecretProposal, ThreadChangedFile, ThreadChanges, NoticeAction, SystemNotice, ThreadContext, THREAD_CHANGES_MAX_FILES, WidgetOrigin, WidgetPlacementClaim};
+pub use card_error::CardError;
 pub use approval::{mark_approval, post_approval, ApprovalCardBody};
 pub use attachments::ThreadAttachment;
 pub use options::{check_ask_caps, parse_ask_options, parse_options_value, split_ask_options, split_options_csv, AskOptions};
@@ -404,7 +407,8 @@ pub fn post_thread_keyed(
     };
     doc.link_preview = preview;
     let write = client.map(|c| store::ClientIdWrite { key: &c.key, at_ms: c.at_ms, body_hash: &c.body_hash });
-    store::commit_write_keyed_image(&doc, Some((conversation_id, seq)), &[], None, write, image.as_deref())?;
+    let extras = store::CommitExtras { client: write, image: image.as_deref(), ..Default::default() };
+    store::commit_write_with(&doc, Some((conversation_id, seq)), &[], None, extras)?;
     let item = OverlayItem {
         collection: "thread".to_string(),
         seq,
@@ -488,10 +492,8 @@ pub fn post_system_notice(
         notice.actions.insert(0, NoticeAction::resend(&to, &id));
     }
     let doc = OverlayDoc::system_text(id.clone(), to, body.to_string(), via, notice);
-    store::commit_write(&doc, Some((conversation_id, seq)), &[], None)?;
-    if let Some(job) = resend {
-        store::notice_resend_put(&id, job)?;
-    }
+    let extras = store::CommitExtras { resend, ..Default::default() };
+    store::commit_write_with(&doc, Some((conversation_id, seq)), &[], None, extras)?;
     Ok(item_and_thread_link(conversation_id, seq, id, doc))
 }
 
@@ -719,7 +721,7 @@ pub fn post_choice_by(
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, ChoiceExtra::default())
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, ChoiceExtra::default()).map_err(String::from)
 }
 
 /// [`post_choice_by`] for one person (`k2 thread ask --for`), checked by
@@ -738,7 +740,7 @@ pub fn post_choice_for(
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
     card_for: Option<doc::CardFor>,
-) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
+) -> Result<(OverlayItem, Vec<OverlayLink>), CardError> {
     post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, None, author, meta, ChoiceExtra { card_for, ..Default::default() })
 }
 
@@ -768,7 +770,7 @@ pub fn post_choice_with_action_general(
     general: serde_json::Value,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
     let extra = ChoiceExtra { general: Some(general), ..ChoiceExtra::default() };
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, Some(action), None, None, extra)
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, Some(action), None, None, extra).map_err(String::from)
 }
 
 /// [`post_choice_by`] with the daemon's own tags (never from a request
@@ -787,7 +789,7 @@ pub fn post_choice_tagged(
     author: Option<PostAuthor>,
     origin: Option<String>,
     general: Option<serde_json::Value>,
-) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
+) -> Result<(OverlayItem, Vec<OverlayLink>), CardError> {
     post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, false, expires_at, None, author, None, ChoiceExtra { origin, general, card_for: None })
 }
 
@@ -807,7 +809,7 @@ pub fn post_choice_with_action(
     expires_at: Option<i64>,
     action: Option<CardAction>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, action, None, None, ChoiceExtra::default())
+    post_choice_inner(conn, conversation_id, project_id, from, to, prompt, options, allow_custom, expires_at, action, None, None, ChoiceExtra::default()).map_err(String::from)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -825,17 +827,17 @@ fn post_choice_inner(
     author: Option<PostAuthor>,
     meta: Option<card_meta::CardMeta>,
     extra: ChoiceExtra,
-) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
+) -> Result<(OverlayItem, Vec<OverlayLink>), CardError> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
-        return Err("ask prompt must not be empty".to_string());
+        return Err(CardError::refused("ask prompt must not be empty"));
     }
     if options.is_empty() {
-        return Err("ask requires at least one option".to_string());
+        return Err(CardError::refused("ask requires at least one option"));
     }
-    refuse_system_author(author.as_ref())?;
+    refuse_system_author(author.as_ref()).map_err(CardError::Refused)?;
     let _guard = WRITE.lock();
-    let seq = catalog::next_thread_seq(conn, conversation_id, project_id)?;
+    let seq = catalog::next_thread_seq(conn, conversation_id, project_id).map_err(CardError::Store)?;
     let id = uuid::Uuid::new_v4().to_string();
     let mut doc = OverlayDoc::choice(
         id.clone(),
@@ -862,10 +864,8 @@ fn post_choice_inner(
         c.card_for = extra.card_for;
     }
     doc.author = author;
-    store::commit_write(&doc, Some((conversation_id, seq)), &[], None)?;
-    if let Some(at) = expires_at {
-        store::index_card_expiry(&id, conversation_id, at)?;
-    }
+    let extras = store::CommitExtras { card_expires_at: expires_at, ..Default::default() };
+    store::commit_write_with(&doc, Some((conversation_id, seq)), &[], None, extras).map_err(CardError::Store)?;
     Ok(item_and_thread_link(conversation_id, seq, id, doc))
 }
 
@@ -884,7 +884,7 @@ pub fn post_secret(
     proposal: SecretProposal,
     expires_at: Option<i64>,
 ) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    post_secret_by(conn, conversation_id, project_id, from, to, name, prompt, proposal, expires_at, None)
+    post_secret_by(conn, conversation_id, project_id, from, to, name, prompt, proposal, expires_at, None).map_err(String::from)
 }
 
 /// [`post_secret`] stamped with who asked (`thread/secret`, 0.46.13): the
@@ -901,11 +901,11 @@ pub fn post_secret_by(
     proposal: SecretProposal,
     expires_at: Option<i64>,
     author: Option<PostAuthor>,
-) -> Result<(OverlayItem, Vec<OverlayLink>), String> {
-    vault::validate_name(name)?;
-    refuse_system_author(author.as_ref())?;
+) -> Result<(OverlayItem, Vec<OverlayLink>), CardError> {
+    vault::validate_name(name).map_err(CardError::Refused)?;
+    refuse_system_author(author.as_ref()).map_err(CardError::Refused)?;
     let _guard = WRITE.lock();
-    let seq = catalog::next_thread_seq(conn, conversation_id, project_id)?;
+    let seq = catalog::next_thread_seq(conn, conversation_id, project_id).map_err(CardError::Store)?;
     let id = uuid::Uuid::new_v4().to_string();
     let prompt = prompt
         .map(str::trim)
@@ -923,10 +923,8 @@ pub fn post_secret_by(
         s.expires_at = expires_at;
     }
     doc.author = author;
-    store::commit_write(&doc, Some((conversation_id, seq)), &[], None)?;
-    if let Some(at) = expires_at {
-        store::index_card_expiry(&id, conversation_id, at)?;
-    }
+    let extras = store::CommitExtras { card_expires_at: expires_at, ..Default::default() };
+    store::commit_write_with(&doc, Some((conversation_id, seq)), &[], None, extras).map_err(CardError::Store)?;
     Ok(item_and_thread_link(conversation_id, seq, id, doc))
 }
 
@@ -1075,24 +1073,24 @@ pub const CARD_NOT_PENDING: &str = "card is not pending";
 
 /// The action on `card_id` in this conversation (any status), or None for a
 /// card without one.
-pub fn card_action(conversation_id: &str, card_id: &str) -> Result<Option<CardAction>, String> {
+pub fn card_action(conversation_id: &str, card_id: &str) -> Result<Option<CardAction>, CardError> {
     Ok(thread_item(conversation_id, card_id)?.doc.choice.and_then(|c| c.action))
 }
 
 /// Store what an answered action card's action did (`result`, with the
 /// `message` clients show under the chosen option). The card must already
 /// be answered and carry an action.
-pub fn record_action_result(conversation_id: &str, card_id: &str, result: serde_json::Value) -> Result<CardCallback, String> {
+pub fn record_action_result(conversation_id: &str, card_id: &str, result: serde_json::Value) -> Result<CardCallback, CardError> {
     let _guard = WRITE.lock();
     let item = thread_item(conversation_id, card_id)?;
     let mut doc = item.doc;
-    let choice = doc.choice.as_mut().ok_or("not a choice card")?;
+    let choice = doc.choice.as_mut().ok_or_else(|| CardError::refused("not a choice card"))?;
     if choice.status != "answered" {
-        return Err("the card isn't answered".to_string());
+        return Err(CardError::refused("the card isn't answered"));
     }
-    let action = choice.action.as_mut().ok_or("the card has no action")?;
+    let action = choice.action.as_mut().ok_or_else(|| CardError::refused("the card has no action"))?;
     action.result = Some(result);
-    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    store::put_card_doc(conversation_id, item.seq, &doc).map_err(CardError::Store)?;
     Ok(CardCallback { conversation_id: conversation_id.to_string(), doc_id: doc.id.clone(), seq: item.seq, doc, inject_line: String::new() })
 }
 
@@ -1158,29 +1156,29 @@ pub fn rewrite_pending_action_card(
 /// the label need not be one of the stored options: the options a person
 /// sees are projected per viewer (`Close` exists only in the projection).
 /// No inject line: the daemon sends the `[permission:]` turn itself.
-pub fn close_action_card(conversation_id: &str, card_id: &str, answer: &str, by: Option<PostAuthor>) -> Result<CardCallback, String> {
+pub fn close_action_card(conversation_id: &str, card_id: &str, answer: &str, by: Option<PostAuthor>) -> Result<CardCallback, CardError> {
     let answer = answer.trim();
     if answer.is_empty() {
-        return Err("answer required".to_string());
+        return Err(CardError::refused("answer required"));
     }
     let _guard = WRITE.lock();
     let item = thread_item(conversation_id, card_id)?;
     let mut doc = item.doc;
     if doc.imported.is_some() {
-        return Err(IMPORTED_READ_ONLY.to_string());
+        return Err(CardError::refused(IMPORTED_READ_ONLY));
     }
     if doc.is_due(doc::now_secs()) || !doc.is_pending_choice() {
-        return Err(CARD_NOT_PENDING.to_string());
+        return Err(CardError::refused(CARD_NOT_PENDING));
     }
     let choice = doc.choice.as_mut().expect("pending choice");
     if choice.action.is_none() {
-        return Err("the card has no action".to_string());
+        return Err(CardError::refused("the card has no action"));
     }
     choice.status = "answered".to_string();
     choice.answer = Some(answer.to_string());
     choice.answered_by = by;
     choice.answered_at = Some(doc::now_secs());
-    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    store::put_card_doc(conversation_id, item.seq, &doc).map_err(CardError::Store)?;
     Ok(CardCallback { conversation_id: conversation_id.to_string(), doc_id: doc.id.clone(), seq: item.seq, doc, inject_line: String::new() })
 }
 
@@ -1244,7 +1242,7 @@ pub fn pending_action_cards(conversation_id: &str, action_id: &str, dedupe: &str
 }
 
 /// Whether `card_id` in this conversation is a secret card (any status).
-pub fn card_is_secret(conversation_id: &str, card_id: &str) -> Result<bool, String> {
+pub fn card_is_secret(conversation_id: &str, card_id: &str) -> Result<bool, CardError> {
     Ok(thread_item(conversation_id, card_id)?.doc.secret.is_some())
 }
 
@@ -1258,26 +1256,26 @@ pub fn answer_card(
     choice_answer: Option<&str>,
     secret_bytes: Option<&[u8]>,
     by: Option<PostAuthor>,
-) -> Result<CardCallback, String> {
+) -> Result<CardCallback, CardError> {
     let _guard = WRITE.lock();
     let item = thread_item(conversation_id, card_id)?;
     let mut doc = item.doc;
     if doc.imported.is_some() {
-        return Err(IMPORTED_READ_ONLY.to_string());
+        return Err(CardError::refused(IMPORTED_READ_ONLY));
     }
     if doc.is_due(doc::now_secs()) {
         // Past its time: the sweep (or [`expire_if_due`]) closes it.
-        return Err(CARD_NOT_PENDING.to_string());
+        return Err(CardError::refused(CARD_NOT_PENDING));
     }
     let inject_line = if doc.is_pending_choice() {
         let answer = choice_answer
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| "answer required".to_string())?;
+            .ok_or_else(|| CardError::refused("answer required"))?;
         let choice = doc.choice.as_mut().expect("pending choice");
         let in_options = choice.options.iter().any(|o| o.label == answer);
         if !in_options && !choice.allow_custom {
-            return Err(format!("'{answer}' is not an option on this card"));
+            return Err(CardError::refused(format!("'{answer}' is not an option on this card")));
         }
         choice.status = "answered".to_string();
         choice.answer = Some(answer.to_string());
@@ -1289,11 +1287,11 @@ pub fn answer_card(
         // the vault and then calls [`mark_secret`]. Nothing here writes a
         // value anywhere.
         let _ = (project_id, secret_bytes);
-        return Err(concat!("secret cards are answered through the ", product_name!(), " vault").to_string());
+        return Err(CardError::refused(concat!("secret cards are answered through the ", product_name!(), " vault")));
     } else {
-        return Err(CARD_NOT_PENDING.to_string());
+        return Err(CardError::refused(CARD_NOT_PENDING));
     };
-    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    store::put_card_doc(conversation_id, item.seq, &doc).map_err(CardError::Store)?;
     Ok(CardCallback {
         conversation_id: conversation_id.to_string(),
         doc_id: doc.id.clone(),
@@ -1313,12 +1311,12 @@ pub fn mark_secret(
     reference: Option<String>,
     inject_line: String,
     by: Option<PostAuthor>,
-) -> Result<CardCallback, String> {
+) -> Result<CardCallback, CardError> {
     let _guard = WRITE.lock();
     let item = thread_item(conversation_id, card_id)?;
     let mut doc = item.doc;
     if !doc.is_pending_secret() {
-        return Err("card is not pending".to_string());
+        return Err(CardError::refused("card is not pending"));
     }
     if let Some(s) = doc.secret.as_mut() {
         s.status = status.to_string();
@@ -1326,7 +1324,7 @@ pub fn mark_secret(
         s.answered_by = by;
         s.answered_at = Some(doc::now_secs());
     }
-    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    store::put_card_doc(conversation_id, item.seq, &doc).map_err(CardError::Store)?;
     Ok(CardCallback {
         conversation_id: conversation_id.to_string(),
         doc_id: doc.id.clone(),
@@ -1345,7 +1343,7 @@ pub fn void_card(
     card_id: &str,
     by: Option<PostAuthor>,
 ) -> Result<CardCallback, String> {
-    close_card_as(conversation_id, project_id, card_id, by, None, None)
+    close_card_as(conversation_id, project_id, card_id, by, None, None).map_err(String::from)
 }
 
 /// Close a pending choice or secret card as `voided`, stamped with how
@@ -1361,16 +1359,16 @@ pub fn close_card_as(
     by: Option<PostAuthor>,
     closed_as: Option<&str>,
     reason: Option<&str>,
-) -> Result<CardCallback, String> {
+) -> Result<CardCallback, CardError> {
     let _guard = WRITE.lock();
     let item = thread_item(conversation_id, card_id)?;
     let mut doc = item.doc;
     let at = Some(doc::now_secs());
     if doc.imported.is_some() {
-        return Err(IMPORTED_READ_ONLY.to_string());
+        return Err(CardError::refused(IMPORTED_READ_ONLY));
     }
     if doc.is_due(doc::now_secs()) {
-        return Err(CARD_NOT_PENDING.to_string());
+        return Err(CardError::refused(CARD_NOT_PENDING));
     }
     let reason = closed_as.and(reason).map(str::trim).filter(|r| !r.is_empty());
     let why = reason.map(|r| format!(": \"{r}\"")).unwrap_or_default();
@@ -1406,9 +1404,9 @@ pub fn close_card_as(
             _ => format!("secret {name} declined"),
         }
     } else {
-        return Err(CARD_NOT_PENDING.to_string());
+        return Err(CardError::refused(CARD_NOT_PENDING));
     };
-    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    store::put_card_doc(conversation_id, item.seq, &doc).map_err(CardError::Store)?;
     Ok(CardCallback {
         conversation_id: conversation_id.to_string(),
         doc_id: doc.id.clone(),
@@ -1512,11 +1510,11 @@ pub fn expire_due_cards(now: i64) -> Result<Vec<CardCallback>, String> {
     Ok(out)
 }
 
-fn thread_item(conversation_id: &str, card_id: &str) -> Result<OverlayItem, String> {
-    store::read_thread(conversation_id, 0)?
+fn thread_item(conversation_id: &str, card_id: &str) -> Result<OverlayItem, CardError> {
+    store::read_thread(conversation_id, 0).map_err(CardError::Store)?
         .into_iter()
         .find(|i| i.id == card_id)
-        .ok_or_else(|| format!("card not found: {card_id}"))
+        .ok_or_else(|| CardError::refused(format!("card not found: {card_id}")))
 }
 
 /// thread-message-delete-v1: which message a delete names.

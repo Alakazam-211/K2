@@ -19,14 +19,16 @@
 //! Never query by scanning `docs/`. Walk a collection prefix, then point-get.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use redb::{Database, ReadableTable, TableDefinition};
 
 use super::doc::{OverlayDoc, OverlayItem};
 use super::doc_meta::DocMeta;
-use crate::brand::PRODUCT_NAME;
+use super::store_slot::{StoreHandle, StoreSlot};
+pub use super::store_slot::{plain_words, Fault, Phase, RELEASED};
+#[cfg(any(test, feature = "test-util"))]
+pub use super::store_slot::{DiskMode, TestDisk};
 
 const DOCS: TableDefinition<&str, &[u8]> = TableDefinition::new("docs");
 const THREAD: TableDefinition<&str, &str> = TableDefinition::new("thread");
@@ -96,13 +98,13 @@ const CLIENT_IDS: TableDefinition<&str, &str> = TableDefinition::new("client_ids
 const CLIENT_IDS_BY_TIME: TableDefinition<&str, &str> = TableDefinition::new("client_ids_by_time");
 /// thread-system-notice-v1: the delivery K2's "Send again" sends, by
 /// notice doc id → the daemon's delivery JSON (never served). Written
-/// with the notice ([`notice_resend_put`]); removed in the same write that
+/// with the notice ([`CommitExtras::resend`]); removed in the same write that
 /// marks the button done ([`put_notice_doc_resent`]), so a second press
 /// finds nothing to send.
 const NOTICE_RESEND: TableDefinition<&str, &str> = TableDefinition::new("notice_resend");
 /// link-preview-v1 (prd-link-previews-v1 §5.2): a Thread message's link
 /// preview picture, by doc id → K2's own JPEG (≤ 64 KiB). Written in the
-/// post's own transaction ([`commit_write_keyed_image`]); removed in the
+/// post's own transaction ([`CommitExtras::image`]); removed in the
 /// same write as the message's tombstone ([`put_card_doc`] of a deleted
 /// doc) and with its Thread ([`purge_thread`]). Rows whose doc is gone are
 /// swept ([`sweep_link_preview_images`]).
@@ -125,7 +127,7 @@ pub struct ClientIdHit {
 }
 
 /// The client key a post writes with its doc.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientIdWrite<'a> {
     /// `{ns}/{clientMsgId}`.
     pub key: &'a str,
@@ -144,17 +146,6 @@ fn parse_client_id(v: &str) -> Option<ClientIdHit> {
     let at_ms = it.next()?.parse().ok()?;
     let body_hash = it.next()?.to_string();
     Some(ClientIdHit { doc_id, conversation_id, at_ms, body_hash })
-}
-
-/// Keep the delivery a notice's "Send again" sends ([`NOTICE_RESEND`]).
-pub fn notice_resend_put(notice_id: &str, job: &str) -> Result<(), String> {
-    let db = db()?;
-    let txn = db.begin_write().map_err(|e| format!("overlay redb write: {e}"))?;
-    {
-        let mut t = txn.open_table(NOTICE_RESEND).map_err(|e| format!("overlay open notice_resend: {e}"))?;
-        t.insert(notice_id, job).map_err(|e| format!("overlay insert notice_resend: {e}"))?;
-    }
-    txn.commit().map_err(|e| format!("overlay redb commit: {e}"))
 }
 
 /// The delivery kept for a notice, if it is still there.
@@ -287,17 +278,20 @@ fn test_store_path() -> PathBuf {
     .clone()
 }
 
-fn db() -> Result<Arc<Database>, String> {
+fn db() -> Result<StoreHandle, String> {
     #[cfg(any(test, feature = "test-util"))]
     if let Some(scoped) = SCOPED.with(|s| s.borrow().clone()) {
-        return Ok(scoped);
+        return scoped.0.get(|| scoped.1.clone());
     }
     DB.get(store_path)
 }
 
 #[cfg(any(test, feature = "test-util"))]
+type ScopedStore = std::sync::Arc<(StoreSlot, PathBuf)>;
+
+#[cfg(any(test, feature = "test-util"))]
 thread_local! {
-    static SCOPED: std::cell::RefCell<Option<Arc<Database>>> =
+    static SCOPED: std::cell::RefCell<Option<ScopedStore>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -312,19 +306,29 @@ pub fn scoped_for_test() -> ScopedStoreGuard {
         std::process::id(),
         uuid::Uuid::new_v4()
     ));
-    let db = open_store(&dir.join("k2-threads.redb"), ALREADY_OPEN_WAIT)
-        .expect("scoped Thread store");
-    let db = Arc::new(db);
-    let prev = SCOPED.with(|s| s.borrow_mut().replace(db));
-    ScopedStoreGuard { dir, prev, _not_send: std::marker::PhantomData }
+    let path = dir.join("k2-threads.redb");
+    let store: ScopedStore = std::sync::Arc::new((StoreSlot::new(RETRY_GAP, ALREADY_OPEN_WAIT), path.clone()));
+    drop(store.0.get(|| path).expect("scoped Thread store"));
+    let disk = store.0.test_disk();
+    let prev = SCOPED.with(|s| s.borrow_mut().replace(store));
+    ScopedStoreGuard { dir, prev, disk, _not_send: std::marker::PhantomData }
 }
 
 /// Restores the thread's previous store on drop and removes the scoped one.
 #[cfg(any(test, feature = "test-util"))]
 pub struct ScopedStoreGuard {
     dir: PathBuf,
-    prev: Option<Arc<Database>>,
+    prev: Option<ScopedStore>,
+    disk: std::sync::Arc<TestDisk>,
     _not_send: std::marker::PhantomData<*const ()>,
+}
+
+#[cfg(any(test, feature = "test-util"))]
+impl ScopedStoreGuard {
+    /// Make this store's disk fail, or work again.
+    pub fn disk(&self, mode: DiskMode) {
+        self.disk.set(mode);
+    }
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -347,147 +351,16 @@ pub fn release_for_handoff() -> bool {
     DB.release(RELEASE_WAIT)
 }
 
-/// The refusal after [`release_for_handoff`].
-pub const RELEASED: &str =
-    "overlay store released: this daemon handed off to its successor, which owns the Thread store";
-
-/// A lazily opened redb that never caches a failed open.
-///
-/// The read path is one uncontended `RwLock` read plus an `Arc` clone.
-/// A failed open is returned, logged, and retried on a later call (at
-/// most one attempt per `retry_gap`), so a transient lock (a daemon
-/// hand-off, where the old process still holds the file for a moment)
-/// heals without a restart. Once open, the handle is kept until
-/// [`StoreSlot::release`].
-pub(crate) struct StoreSlot {
-    db: RwLock<Option<Arc<Database>>>,
-    open: Mutex<OpenState>,
-    retry_gap: Duration,
-    already_open_wait: Duration,
-}
-
-struct OpenState {
-    last_attempt: Option<Instant>,
-    last_err: Option<String>,
-    released: bool,
-}
-
-impl StoreSlot {
-    pub(crate) const fn new(retry_gap: Duration, already_open_wait: Duration) -> StoreSlot {
-        StoreSlot {
-            db: RwLock::new(None),
-            open: Mutex::new(OpenState { last_attempt: None, last_err: None, released: false }),
-            retry_gap,
-            already_open_wait,
-        }
+/// Why Threads aren't simply working now, or `None` when they are: the
+/// store did not open, its disk failed and it is being opened again, it
+/// reads but no write has worked since, or its file is damaged. For status
+/// answers and the owner's notice; every call that is refused says it too.
+pub fn trouble() -> Option<Fault> {
+    #[cfg(any(test, feature = "test-util"))]
+    if let Some(scoped) = SCOPED.with(|s| s.borrow().clone()) {
+        return scoped.0.trouble();
     }
-
-    fn current(&self) -> Option<Arc<Database>> {
-        self.db.read().unwrap_or_else(|p| p.into_inner()).clone()
-    }
-
-    pub(crate) fn get(&self, path: impl FnOnce() -> PathBuf) -> Result<Arc<Database>, String> {
-        if let Some(db) = self.current() {
-            return Ok(db);
-        }
-        let mut st = self.open.lock().unwrap_or_else(|p| p.into_inner());
-        // Another caller may have opened it while this one waited.
-        if let Some(db) = self.current() {
-            return Ok(db);
-        }
-        if st.released {
-            return Err(RELEASED.to_string());
-        }
-        if let (Some(at), Some(e)) = (st.last_attempt, st.last_err.as_ref()) {
-            if at.elapsed() < self.retry_gap {
-                return Err(e.clone());
-            }
-        }
-        st.last_attempt = Some(Instant::now());
-        let path = path();
-        match open_store(&path, self.already_open_wait) {
-            Ok(db) => {
-                let db = Arc::new(db);
-                *self.db.write().unwrap_or_else(|p| p.into_inner()) = Some(db.clone());
-                if st.last_err.take().is_some() {
-                    crate::log_debug!(
-                        "[overlay] Thread store {} opened after an earlier failure",
-                        path.display()
-                    );
-                }
-                Ok(db)
-            }
-            Err(e) => {
-                crate::log_debug!(
-                    "[overlay] WARN: Thread store {} did not open (retrying on a later call, at \
-                     most every {} ms): {e}",
-                    path.display(),
-                    self.retry_gap.as_millis()
-                );
-                st.last_err = Some(e.clone());
-                Err(e)
-            }
-        }
-    }
-
-    /// Close the handle and refuse further opens. Waits up to `wait` for
-    /// in-flight holders of the `Arc`; true when the file is closed.
-    pub(crate) fn release(&self, wait: Duration) -> bool {
-        let taken = {
-            let mut st = self.open.lock().unwrap_or_else(|p| p.into_inner());
-            st.released = true;
-            self.db.write().unwrap_or_else(|p| p.into_inner()).take()
-        };
-        let Some(db) = taken else {
-            return true;
-        };
-        let weak = Arc::downgrade(&db);
-        drop(db);
-        let deadline = Instant::now() + wait;
-        while weak.strong_count() > 0 {
-            if Instant::now() >= deadline {
-                crate::log_debug!(
-                    "[overlay] WARN: Thread store still in use {} ms into the hand-off; it closes \
-                     when the last transaction ends (the successor retries its open)",
-                    wait.as_millis()
-                );
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        true
-    }
-}
-
-/// Open (or create) the store at `path`. A file locked by another
-/// process (`DatabaseAlreadyOpen`) is retried for up to `already_open_wait`.
-fn open_store(path: &std::path::Path, already_open_wait: Duration) -> Result<Database, String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("overlay redb mkdir {}: {e}", parent.display()))?;
-    }
-    let deadline = Instant::now() + already_open_wait;
-    let db = loop {
-        match Database::create(path) {
-            Ok(db) => break db,
-            Err(redb::DatabaseError::DatabaseAlreadyOpen) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(e @ redb::DatabaseError::DatabaseAlreadyOpen) => {
-                return Err(format!(
-                    "overlay redb create {}: {e} (another process holds the file: an old daemon \
-                     still draining after a hand-off, or a second daemon on the same {PRODUCT_NAME} home)",
-                    path.display()
-                ));
-            }
-            Err(e) => return Err(format!("overlay redb create {}: {e}", path.display())),
-        }
-    };
-    // Thread message bodies: owner-only (redb is one file, no WAL).
-    if let Err(e) = crate::private_home::restrict_path(path) {
-        crate::log_debug!("[overlay] WARN {e}");
-    }
-    Ok(db)
+    DB.trouble()
 }
 
 fn seq_pad(seq: i64) -> String {
@@ -1011,19 +884,35 @@ pub fn commit_write_keyed(
     chatterlog_seq: Option<i64>,
     client: Option<ClientIdWrite<'_>>,
 ) -> Result<(), String> {
-    commit_write_keyed_image(doc, thread, chatter, chatterlog_seq, client, None)
+    commit_write_with(doc, thread, chatter, chatterlog_seq, CommitExtras { client, ..Default::default() })
 }
 
-/// [`commit_write_keyed`] plus the message's link preview picture
-/// (link-preview-v1) in the SAME transaction.
-pub fn commit_write_keyed_image(
+/// What a doc's write may carry beside the doc and its pointers, in the
+/// SAME transaction: all of it is stored, or none of it is and the write
+/// answers an error.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CommitExtras<'a> {
+    /// The post's client key (post-idempotency-v1).
+    pub client: Option<ClientIdWrite<'a>>,
+    /// The message's link preview picture (link-preview-v1).
+    pub image: Option<&'a [u8]>,
+    /// When the card on the Thread expires (unix seconds): its
+    /// [`CARD_EXPIRY`] row.
+    pub card_expires_at: Option<i64>,
+    /// The delivery this notice's "Send again" sends ([`NOTICE_RESEND`]).
+    pub resend: Option<&'a str>,
+}
+
+/// [`commit_write`] plus `extras` in the same transaction. A client key
+/// already present fails the whole write with [`CLIENT_ID_TAKEN`].
+pub fn commit_write_with(
     doc: &OverlayDoc,
     thread: Option<(&str, i64)>,
     chatter: &[(String, i64)],
     chatterlog_seq: Option<i64>,
-    client: Option<ClientIdWrite<'_>>,
-    image: Option<&[u8]>,
+    extras: CommitExtras<'_>,
 ) -> Result<(), String> {
+    let CommitExtras { client, image, card_expires_at, resend } = extras;
     let json = serde_json::to_vec(doc).map_err(|e| format!("overlay doc json: {e}"))?;
     let db = db()?;
     let txn = db
@@ -1075,6 +964,16 @@ pub fn commit_write_keyed_image(
                 .insert(pending_key(conv, &doc.id).as_str(), "")
                 .map_err(|e| format!("overlay insert pending_cards: {e}"))?;
         }
+        if let Some(at) = card_expires_at {
+            let mut expiry = txn.open_table(CARD_EXPIRY).map_err(|e| format!("overlay open card_expiry: {e}"))?;
+            expiry
+                .insert(expiry_key(at, &doc.id).as_str(), conv)
+                .map_err(|e| format!("overlay insert card_expiry: {e}"))?;
+        }
+    }
+    if let Some(job) = resend {
+        let mut t = txn.open_table(NOTICE_RESEND).map_err(|e| format!("overlay open notice_resend: {e}"))?;
+        t.insert(doc.id.as_str(), job).map_err(|e| format!("overlay insert notice_resend: {e}"))?;
     }
     if !chatter.is_empty() {
         let mut table = txn
@@ -1103,19 +1002,6 @@ pub fn commit_write_keyed_image(
 
 fn expiry_key(expires_at: i64, card_id: &str) -> String {
     format!("{:020}/{card_id}", expires_at.max(0))
-}
-
-/// Index a card that expires at `expires_at` (unix seconds).
-pub fn index_card_expiry(card_id: &str, conversation_id: &str, expires_at: i64) -> Result<(), String> {
-    let db = db()?;
-    let txn = db.begin_write().map_err(|e| format!("overlay redb write: {e}"))?;
-    {
-        let mut table = txn.open_table(CARD_EXPIRY).map_err(|e| format!("overlay open card_expiry: {e}"))?;
-        table
-            .insert(expiry_key(expires_at, card_id).as_str(), conversation_id)
-            .map_err(|e| format!("overlay insert card_expiry: {e}"))?;
-    }
-    txn.commit().map_err(|e| format!("overlay redb commit: {e}"))
 }
 
 /// One due expiry entry: (index key, card id, conversation).
@@ -2580,3 +2466,7 @@ pub mod doc_meta_test {
 #[cfg(test)]
 #[path = "store_open_tests.rs"]
 mod store_open_tests;
+
+#[cfg(test)]
+#[path = "store_disk_tests.rs"]
+mod store_disk_tests;

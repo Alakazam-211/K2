@@ -281,6 +281,11 @@ fn full_body(settings: &k2_core::app_settings::AppSettings) -> serde_json::Value
     if !unknown.is_empty() {
         body["unknownMigrations"] = serde_json::json!(unknown);
     }
+    // Threads refuse calls, or took no write since the disk failed: only
+    // then. `phase` stays `ready`: everything else answers.
+    if let Some(t) = crate::thread_store_watch::trouble_json() {
+        body["threadStore"] = t;
+    }
     // 0.46.20: the sign-in address for other brands' apps, only while the
     // Owner's switch is on (as on the public views).
     if let Some(a) = crate::cross_brand_clients::advert(settings) {

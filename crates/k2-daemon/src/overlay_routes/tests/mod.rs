@@ -4406,3 +4406,7 @@ mod thread_reason_tests;
 // A post made while its chat is paired lands where the Thread moved (0.47.6).
 #[path = "post_rekey_tests.rs"]
 mod post_rekey_tests;
+
+// Posts, reads and answers while the Thread store's disk is full, and after.
+#[path = "store_refusal_tests.rs"]
+mod store_refusal;

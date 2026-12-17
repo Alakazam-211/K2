@@ -948,7 +948,7 @@ fn close_pending(p: &gate::Pending, decided: Option<(Decision, &str, J)>) {
             let author = crate::overlay_routes::person_card_author(by);
             match crate::overlay_routes::close_action_card_as(conv, card, decision_label(decision), author, result) {
                 Ok(()) => log_debug!("[folder-trust] card {card} closed: {by} chose {} outside the card", decision.as_str()),
-                Err(e) if e == k2_core::overlay::CARD_NOT_PENDING => {}
+                Err(k2_core::overlay::CardError::Refused(e)) if e == k2_core::overlay::CARD_NOT_PENDING => {}
                 Err(e) => log_debug!("[folder-trust] close card {card}: {e}"),
             }
         }

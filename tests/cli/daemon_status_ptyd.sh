@@ -3,7 +3,8 @@
 # shows (0.46.6): whether agents survive restarts, and how many came back
 # at the last restart. Read from the local daemon's /boot-status (full view
 # on loopback, no token), here a stub on a temp port. A daemon that says
-# nothing about ptyd, or doesn't answer, adds no line. Never touches the
+# nothing about ptyd, or doesn't answer, adds no line. The same for why
+# Threads refuse calls (a full disk, a damaged store). Never touches the
 # real ~/.k2 or the running daemon (HOME is a temp dir; status only reads).
 
 set -euo pipefail
@@ -84,6 +85,15 @@ assert_absent "status: no survive line" "$out" "Agents survive"
 run --json
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["ptyd"]=="" and d["adopted"]=="", d' "$out" \
     && ok "--json: empty ptyd fields" || bad "--json: empty ptyd fields ($out)"
+
+echo "== Threads refuse calls =="
+assert_absent "status: no Threads line while they work" "$out" "hreads"
+printf '%s' '{"phase":"ready","threadStore":{"state":"closed","detail":"Threads are paused: \"full\""}}' >"$BODY_FILE"
+run
+assert_contains "status: why Threads are paused" "$out" '  Threads:       Threads are paused: "full"'
+run --json
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["threads"]=="Threads are paused: \"full\"", d' "$out" \
+    && ok "--json: threads" || bad "--json: threads ($out)"
 
 echo "== not JSON =="
 printf '%s' '<html>nope</html>' >"$BODY_FILE"

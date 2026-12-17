@@ -180,23 +180,29 @@ fn short_id(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
 }
 
+/// A ticket about the server itself for its Owners and Admins (with a
+/// phone push), from `from`, at `priority`. Returns its id.
+pub(crate) fn file_server_ticket(from: &str, title: &str, body: &str, priority: i64) -> Result<String, String> {
+    let item = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], from, title, body)?;
+    if priority != item.priority {
+        // `file_owner_notice` files at 2; urgent ones go to 1.
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        if let Err(e) = conn.execute("UPDATE feedback SET priority = ?1 WHERE id = ?2", rusqlite::params![priority, item.id]) {
+            k2_core::log_debug!("[disk-watch] ticket priority: {e}");
+        }
+    }
+    Ok(item.id)
+}
+
 /// The real rails: `file_owner_notice` (ticket + push) and the App
 /// alerts (`alerts::note` / `alerts::notify`).
 pub struct LiveSink;
 
 impl NoticeSink for LiveSink {
     fn owner_ticket(&self, title: &str, body: &str, priority: i64) {
-        match crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], NOTICE_FROM, title, body) {
-            Ok(item) if priority != item.priority => {
-                // `file_owner_notice` files at 2; refuse and critical go to 1.
-                let db = k2_core::db::shared();
-                let conn = db.lock();
-                if let Err(e) = conn.execute("UPDATE feedback SET priority = ?1 WHERE id = ?2", rusqlite::params![priority, item.id]) {
-                    k2_core::log_debug!("[disk-watch] ticket priority: {e}");
-                }
-            }
-            Ok(_) => {}
-            Err(e) => k2_core::log_debug!("[disk-watch] owner ticket: {e}"),
+        if let Err(e) = file_server_ticket(NOTICE_FROM, title, body, priority) {
+            k2_core::log_debug!("[disk-watch] owner ticket: {e}");
         }
     }
     fn agent_note(&self, workspace: &str, title: &str, text: &str) {
@@ -936,7 +942,7 @@ fn run_requested_sweep(now: i64) {
 
 // ── the thread ───────────────────────────────────────────────────────
 
-fn host() -> String {
+pub(crate) fn host() -> String {
     super::coordination::this_host().unwrap_or_else(|| "this server".into())
 }
 
@@ -954,6 +960,9 @@ pub fn spawn() {
     // 0.46.4 (Slice B): the CPU and memory trends sampler, beside the watch
     // (its own thread and cadence; it runs whatever the guard's mode).
     super::trends::spawn();
+    // The owner's notice when Threads refuse calls (most often a full disk):
+    // its own thread, whatever the guard's mode.
+    crate::thread_store_watch::spawn();
     let _ = std::thread::Builder::new().name("disk-watch".into()).spawn(|| {
         super::disk_scan::wait_for_db();
         let path = state_path();

@@ -178,7 +178,16 @@ pub(super) fn answer_secret_card(params: &HashMap<String, String>, resolved: &Re
     let card_reference = (m.scope.kind != k2_vault::ScopeKind::Session).then(|| reference.clone());
     let mut cb = match overlay::mark_secret(&resolved.conversation_id, card_id, "set", card_reference, String::new(), card_actor_author(params, session_author)) {
         Ok(cb) => cb,
-        Err(e) => return error_json("409 Conflict", "card_not_pending", e),
+        Err(e @ overlay::CardError::Refused(_)) => return error_json("409 Conflict", "card_not_pending", e),
+        // The vault has the value; only the card on the Thread is behind.
+        Err(overlay::CardError::Store(e)) => {
+            k2_core::log_debug!("[overlay] secret card {card_id}: saved in the vault, not marked set: {e}");
+            let hint = format!(
+                "{} is saved in the vault, but its card couldn't be marked as set: the server can't save Thread messages right now. Don't send it again.",
+                m.name
+            );
+            return error_json("500 Internal Server Error", "store", hint);
+        }
     };
     cb.inject_line = format!(
         "secret {} set on {} → {} ({}{}{}). Use: {}{}{}{}",

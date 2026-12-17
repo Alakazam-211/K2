@@ -90,6 +90,6 @@ pub(crate) fn handle(params: &HashMap<String, String>) -> CliResponse {
                     .to_string(),
             )
         }
-        Err(e) => refuse("400 Bad Request", "usage", &e),
+        Err(e) => crate::overlay_routes::card_error(e),
     }
 }

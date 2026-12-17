@@ -523,6 +523,15 @@ rm "$H/.k2/daemon.port"; cp "$WORK/port.keep" "$H/.k2/daemon.port"
 [ "$(snapshot)" = "$before" ] || fail "FIFO: something changed"
 ok "refused at once, nothing changed: a FIFO at ~/.k2/daemon.port"
 [ ! -e "$ROOT/var" ] || fail "a refusal made a backup folder"
+# A redb store (by its first bytes) that doesn't open: the backup fails, is
+# deleted, and the lines name the store and the way on. A file that only has
+# the name is no store.
+printf 'not a store\n' >"$H/.k2/notes.redb"
+{ printf 'redb\032\012\251\015\012'; head -c 70000 /dev/zero; } >"$H/.k2/k2-threads.redb"
+refused "a redb store that doesn't open" "$H/.k2/k2-threads.redb itself is damaged" --from-k2 "$REL"
+printf '%s' "$err" | grep -qF -- "--backup-done" && printf '%s' "$err" | grep -qF "was deleted." || fail "a damaged store: no way on, or no word of the backup: $err"
+[ ! -e "$ROOT/var" ] || fail "a damaged store left the backup: $(find "$ROOT/var")"
+rm "$H/.k2/k2-threads.redb"
 
 echo "== free disk space =="
 # The test stand-in's free space, for every disk ($ROOT/test-free-bytes).

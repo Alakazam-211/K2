@@ -62,9 +62,9 @@ THE MOVE
     by K5's rule, /usr/local/bin root's alone, nothing of K5 there yet),
     backs up to /var/backups/k2-to-k5/<time>/ (binaries, unit, drop-ins,
     root helper, daemon.toml, the commands, the tunnel certificate and key,
-    a sqlite .backup of each database with integrity_check), adds the
-    exit-77 drop-in if missing, swaps the root helper, the k2 command and
-    the daemon, then the commands, stages the App engine (K5 installs it in
+    a checked copy of each database: the sqlite ones, and the .redb ones of
+    Threads and live documents), adds the exit-77 drop-in if missing, swaps
+    the root helper, the k2 command and the daemon, then the commands, stages the App engine (K5 installs it in
     the minutes after its first start), stops each skin gateway (a --skin
     site's helper, which outlives restarts), restarts the unit (never stops
     it), waits for K5 on /boot-status, checks each gateway runs again from

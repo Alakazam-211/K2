@@ -62,6 +62,10 @@ libc = "0.2"
 # the daemon's auto-heal runs. A leaf of the workspace (minisign-verify,
 # serde, toml, libc), so Cargo.lock gains no crate.
 k2-root-proto = { path = "../k2-root-proto" }
+# The move's backup opens and checks its copies of K2's redb stores
+# (Threads, live documents). The version the daemon writes them with
+# (k2-core, k2-docs), so Cargo.lock gains no crate.
+redb = "2"
 # The move's sha256 of bytes already in hand (no sha256sum run as root, no
 # second read). The version k2-core and the daemon use: no new crate.
 sha2 = "0.10"

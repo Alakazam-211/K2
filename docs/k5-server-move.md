@@ -144,14 +144,18 @@ In order, with nothing changed until every check passes:
    the daemon and `k5` binaries, the unit file and its drop-ins, the root
    helper, `daemon.toml` and each command the move changes (`cmd-<n>`);
    `move.json` (root only) says where each came
-   from, with its sha256, and which versions moved; `db/` holds a sqlite
-   `.backup` of every database under `~/.k2`, each checked with
-   `PRAGMA integrity_check`; `tunnel/` holds `~/.k2/tunnel-cert.pem` and
-   `~/.k2/tunnel-key.pem` as they were (the server's certificate for its
-   name under K2's zone). The daemon user finds, copies and checks the
-   databases; the copies are then handed to root. If any of it fails, the move
-   deletes the folder it made (nothing else), says so, and says whether K2
-   still answers; nothing on the server has changed. It also stops when
+   from, with its sha256, and which versions moved; `db/` holds a copy of
+   every database under `~/.k2` (four folders deep; a `/` in its path is a `%`
+   in the copy's name): of the sqlite ones (`*.db`, `*.sqlite`, `*.sqlite3`:
+   `k2.db`, `vault/vault.db` and the others) a sqlite `.backup`, checked with
+   `PRAGMA integrity_check`; of the redb ones (`*.redb`: Threads in
+   `k2-threads.redb`, live documents in `docs.redb`) a copy taken while K2
+   runs, kept only when every page's checksum in it matches; `tunnel/` holds
+   `~/.k2/tunnel-cert.pem` and `~/.k2/tunnel-key.pem` as they were (the
+   server's certificate for its name under K2's zone). The daemon user finds
+   and reads the databases; the copies are root's. If any of it fails, the
+   move deletes the folder it made (nothing else), says so, and says whether
+   K2 still answers; nothing on the server has changed. It also stops when
    something else has taken the disk's space meanwhile, before the disk is
    full.
 4. **The swap**, in this order: a drop-in
@@ -262,8 +266,12 @@ version's at its next start, downloading it when it isn't staged; Apps run on
 the engine that is there until then. An air-gapped server needs K2's
 `k2-app-engine` and its `.sig` in a folder for `k2 app engine install --from`.
 The database copies stay in `<backup>/db/` (root's); restoring them (daemon
-stopped, then owned by the daemon user again) gives back the data as it was
-before the move, without what K5 wrote since.
+stopped, all of them together, then owned by the daemon user again, with no
+`-wal` or `-shm` file of the replaced one left beside it) gives back the data
+as it was before the move, without what K5 wrote since. The rest of `~/.k2`
+(the vault's key, settings, `docs-blobs/`) is not copied, and neither is what
+lives outside it (Apps' data, hosted mail, Postgres, voice and chat): the move
+changes none of it.
 
 The alternative, without the backup: K2's `install-daemon.sh` with an
 explicit downgrade to the K2 the server ran (`move.json`'s `k2Version`),
@@ -291,8 +299,8 @@ after a change, how to go back); `2` usage.
   daemon outside the home whose folders aren't all root's is written as the
   daemon user.
 - **Programs**: the move runs `systemctl`, `getent` and `runuser` as root,
-  and `cat`, `cp`, `chmod`, `mv`, `ln`, `rm`, `find`, `head` and `sqlite3`
-  (`-init /dev/null`) as the daemon user, each from
+  and `cat`, `cp`, `chmod`, `mv`, `ln`, `rm`, `mkdir`, `find`, `head`,
+  `timeout`, `kill` and `sqlite3` (`-init /dev/null`) as the daemon user, each from
   `/usr/sbin:/usr/bin:/sbin:/bin` only, by its real path, which with every
   folder above it must be root's alone. Each runs with an empty environment
   except that `PATH` and `LC_ALL=C`, with arguments only (never a shell

@@ -6483,6 +6483,7 @@ dependencies = [
  "libc",
  "proxy-env",
  "rcgen 0.13.2",
+ "redb",
  "rustls",
  "rustls-native-certs",
  "sha2 0.10.9",

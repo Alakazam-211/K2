@@ -32,8 +32,8 @@
 //!    Every disk the move writes to must have room ([`space`]).
 //! 3. A backup is taken before anything changes ([`backup`]): the binaries, the unit and
 //!    its drop-ins, the root helper and `daemon.toml` (root only), and a
-//!    sqlite `.backup` of each database under `~/.k2`, made and checked
-//!    (`integrity_check`) as the daemon user, then handed to root.
+//!    checked copy of each database under `~/.k2` ([`stores`]), read as the
+//!    daemon user and root's from then on.
 //! 4. The swap, in order: the exit-77 drop-in (only when missing), a
 //!    reload, the root helper, the k5 program, the daemon, the commands
 //!    (`k5` and `k2` on PATH run K5's CLI: [`commands`]). The unit keeps
@@ -243,8 +243,10 @@ pub fn help() -> String {
     3. Backs up, to /var/backups/k2-to-k5/<time>/ (root only): the daemon and
        {CLI} binaries, the unit and its drop-ins, the root helper, daemon.toml,
        the commands it changes, and move.json (where each came from, with its
-       sha256); and a sqlite .backup of every database under ~/.k2, each
-       passing integrity_check, made as the daemon user in <backup>/db/;
+       sha256); and a copy of every database under ~/.k2 (four folders
+       deep) in <backup>/db/, read as the daemon user: a sqlite .backup that
+       passes integrity_check, or, for Threads and live documents (*.redb),
+       a copy whose every page's checksum matches;
        and the tunnel certificate and key in <backup>/tunnel/.
        --backup-done <path> names a backup of ~/.k2 you made instead (needed
        without sqlite3). A backup that fails is deleted (only the folder this
@@ -899,9 +901,15 @@ impl Ran {
 /// enter (/root/k5-<version>), and a program run as the daemon user must be
 /// able to enter the folder it starts in (`find` fails when it can't).
 fn exec(ctx: &Ctx, exe: &Path, args: &[&str]) -> Ran {
+    exec_into(ctx, exe, args, Stdio::piped())
+}
+
+/// [`exec`], its stdout to `out` (a file takes it whole; [`Ran::out`] is
+/// empty then).
+fn exec_into(ctx: &Ctx, exe: &Path, args: &[&str], out: Stdio) -> Ran {
     use std::os::unix::process::CommandExt;
     let mut c = Command::new(exe);
-    c.args(args).env_clear().env("PATH", &ctx.path).env("LC_ALL", "C").stdin(Stdio::null()).current_dir("/");
+    c.args(args).env_clear().env("PATH", &ctx.path).env("LC_ALL", "C").stdin(Stdio::null()).stdout(out).stderr(Stdio::piped()).current_dir("/");
     // SAFETY: setsid is async-signal-safe, takes no arguments and touches no
     // memory of this process.
     unsafe {
@@ -928,17 +936,30 @@ fn run_root(ctx: &Ctx, name: &str, args: &[&str]) -> Ran {
 /// <user> -- <absolute path> args…`. Under the test stand-in (not root)
 /// the test is the daemon user, so as is.
 fn as_user(ctx: &Ctx, user: &User, name: &str, args: &[&str]) -> Ran {
+    as_user_to(ctx, user, name, args, Stdio::piped())
+}
+
+/// [`as_user`], its stdout into `out`: a file root opened, which the daemon
+/// user writes only through this one program.
+fn as_user_into(ctx: &Ctx, user: &User, name: &str, args: &[&str], out: std::fs::File) -> Ran {
+    as_user_to(ctx, user, name, args, Stdio::from(out))
+}
+
+fn as_user_to(ctx: &Ctx, user: &User, name: &str, args: &[&str], out: Stdio) -> Ran {
     let exe = match ctx.tool(name) {
         Ok(p) => p,
         Err(e) => return Ran::failed(e),
     };
     if ctx.test && ctx.me != 0 {
-        return exec(ctx, &exe, args);
+        return exec_into(ctx, &exe, args, out);
     }
     let exe_s = exe.to_string_lossy().into_owned();
     let mut all = vec!["-u", user.name.as_str(), "--", exe_s.as_str()];
     all.extend_from_slice(args);
-    run_root(ctx, "runuser", &all)
+    match ctx.tool("runuser") {
+        Ok(r) => exec_into(ctx, &r, &all, out),
+        Err(e) => Ran::failed(e),
+    }
 }
 
 fn systemctl(ctx: &Ctx, args: &[&str]) -> Ran {
@@ -1773,7 +1794,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("  backup:         {backup_s} (root only)"));
         match &o.backup_done {
             Some(p) => say(&format!("  databases:      your backup at {p} (no copies made)")),
-            None => say(&format!("  databases:      {} under {} (sqlite .backup + integrity_check, as {})", dbs.len(), k2_home.display(), user.name)),
+            None => say(&format!("  databases:      {} under {} (a checked copy of each, read as {}): {}", dbs.len(), k2_home.display(), user.name, dbs.iter().map(|d| d.rel.as_str()).collect::<Vec<_>>().join(", "))),
         }
         for (i, l) in space::ok_lines(&disks).iter().enumerate() {
             say(&format!("  {}{l}", if i == 0 { "disk space:     " } else { "                " }));

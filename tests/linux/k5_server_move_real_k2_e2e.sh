@@ -293,6 +293,21 @@ gw_check() { # gw_check <who> <binary it must run> <a pid it must not be>: late 
     late "$who: the skin gateway for App $gw_id isn't running from $bin and answering on 127.0.0.1:$gw_port (pid ${p:-none}, old ${old:-none}, exe $( [ -n "$p" ] && readlink "/proc/$p/exe"), http ${code:-none})"
     return 1
 }
+dbs_by_bytes() { # every sqlite and redb file under ~/.k2, by its first bytes
+    python3 - "$H/.k2" <<'PY'
+import os, sys
+home = sys.argv[1]
+for d, _, fs in os.walk(home):
+    for f in fs:
+        p = os.path.join(d, f)
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        with open(p, "rb") as h:
+            head = h.read(16)
+        if head == b"SQLite format 3\0" or head.startswith(b"redb\x1a\x0a\xa9\x0d\x0a"):
+            print(os.path.relpath(p, home))
+PY
+}
 dbs_sound() { # every database under ~/.k2 passes integrity_check
     python3 - "$H/.k2" <<'PY'
 import os, sqlite3, sys
@@ -394,6 +409,10 @@ except ValueError:
     elif ! term_read "$tid" "made-on-k2-$v" 20; then
         late "K2 $v: the terminal never showed what was written: $(cli k2 terminal read "$tid" --lines 20 2>&1 | tail -5)"; tid=""
     fi
+    # Threads live in a store of their own (k2-threads.redb), which the
+    # running daemon holds open.
+    CWD="$ws1" cli k2 thread ws-one "thread made on K2 $v" >"$S/th.out" 2>&1 || { cat "$S/th.out" >&2; fail "K2 $v: thread"; }
+    has "K2 $v: thread" "$(CWD="$ws1" cli k2 thread ws-one 2>&1)" "thread made on K2 $v"
     check_data() { # check_data <who> <want reminder>...
         local who="$1"; shift
         wl="$(cli k2 workspace list --json 2>&1)"; has "$who: workspace list" "$wl" "$ws1"
@@ -422,6 +441,8 @@ PY2
     gw_check "K2 $v" "$d/bin/k2-daemon" "" && ok "K2 $v: its skin gateway (App $gw_id, 127.0.0.1:$gw_port) runs from K2's binary and answers"
     gw_before="$(gw_pid)"
     before="$(rootside)"
+    dbs_by_bytes >"$S/dbs.before"
+    grep -qx k2.db "$S/dbs.before" && grep -qx k2-threads.redb "$S/dbs.before" || fail "K2 $v: its databases: $(cat "$S/dbs.before")"
 
     # The move.
     k5move --from-k2 "$REL" --wait 300
@@ -472,6 +493,22 @@ $err"; }
     # Back to the real K2.
     B="$(ls -d "$ROOT/var/backups/k2-to-k5/"* | head -n1)"
     [ -f "$B/move.json" ] || fail "K2 $v: no backup with a move.json"
+    # Every database K2 had is in the backup: the sqlite ones and the redb
+    # ones, whatever their names, found by their first bytes.
+    python3 - "$S/dbs.before" "$B" <<'PY3' || fail "K2 $v: the backup misses a database"
+import json, os, sys
+want = set(open(sys.argv[1]).read().split("\n")) - {""}
+backup = sys.argv[2]
+saved = set(json.load(open(os.path.join(backup, "move.json")))["databases"])
+files = {f.replace("%", "/") for f in os.listdir(os.path.join(backup, "db"))}
+print("  databases in the backup:", ", ".join(sorted(saved)))
+if want - saved or saved != files or "k2-threads.redb" not in saved:
+    print("missing:", sorted(want - saved), "recorded but no file:", sorted(saved - files), "a file but not recorded:", sorted(files - saved))
+    sys.exit(1)
+PY3
+    ok "K2 $v: the backup holds every database K2 had, Threads' store too"
+    CWD="$ws1" cli k2 thread ws-one "thread made on K5 after the move" >"$S/th.out" 2>&1 || { cat "$S/th.out" >&2; fail "K5 (from $v): thread"; }
+    has "K5 (from $v): thread" "$(CWD="$ws1" cli k2 thread ws-one 2>&1)" "thread made on K2 $v" "thread made on K5 after the move"
     k5move --back-to-k2 "$B" --wait 300
     [ "$rc" = 0 ] || { tail -40 "$SD/daemon.log" >&2; fail "K2 $v: back: exit $rc
 $out
@@ -502,12 +539,26 @@ $now"
     CWD="$ws1" cli k2 remind "made on K2 after going back" --on 2030-01-03 --at 09:00 --json >"$S/r.out" 2>&1 || { cat "$S/r.out" >&2; fail "K2 $v (back): remind"; }
     check_data "K2 $v (back, after a write)" "made on K2 before the move" "made on K5 after the move" "made on K2 after going back"
     ok "K2 $v (back): K2 writes and reads back on the database K5 migrated"
+    has "K2 $v (back): thread" "$(CWD="$ws1" cli k2 thread ws-one 2>&1)" "thread made on K2 $v" "thread made on K5 after the move"
     n="$(dbs_sound)" || fail "K2 $v (back): a database under ~/.k2 fails integrity_check"
     ok "K2 $v (back): $n databases under ~/.k2 pass integrity_check"
     if [ -n "$tid" ] && term_read "$tid" "made-on-k2-$v" 20; then ok "K2 $v (back): the live terminal is still readable"; else note "K2 $v (back): the live terminal (${tid:-none}) isn't readable after going back (the stand-in restart, as above)"; fi
     if [ -n "${gw_before:-}" ]; then
         gw_check "K2 $v (back)" "$d/bin/k2-daemon" "$gw_before" && ok "K2 $v (back): the skin gateway runs again from K2's binary and answers"
     fi
+
+    # The backup's copy of Threads' store, put back in place of the store as
+    # the guide says: the real K2 opens it and has what was there at the
+    # move, and nothing from after it.
+    kill "$(cat "$SD/pid")" 2>/dev/null || true
+    for _ in $(seq 1 100); do kill -0 "$(cat "$SD/pid")" 2>/dev/null || break; sleep 0.1; done
+    cp "$B/db/k2-threads.redb" "$H/.k2/k2-threads.redb"
+    sc restart k2-daemon.service || fail "K2 $v didn't start on the restored Threads' store"
+    ready_as K2 "$v" 120 || fail "K2 $v: not ready on the restored Threads' store"
+    local th; th="$(CWD="$ws1" cli k2 thread ws-one 2>&1)"
+    has "K2 $v (Threads restored)" "$th" "thread made on K2 $v"
+    ! printf '%s' "$th" | grep -qF "thread made on K5 after the move" || fail "K2 $v: the restored Threads' store has what K5 wrote: $th"
+    ok "K2 $v: the backup's copy of Threads' store opens in the real K2, as it was at the move"
 
     # Stop this server before the next.
     kill "$(cat "$SD/pid")" 2>/dev/null || true
